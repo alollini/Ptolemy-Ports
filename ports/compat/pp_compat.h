@@ -75,3 +75,11 @@ static inline char *dirname_r(const char *path, char *out) {
     return out;
 }
 #endif
+
+/* macOS's flag for memory where a program writes code to run; elsewhere asking for all three rights is enough. */
+#ifndef _WIN32
+#include <sys/mman.h>
+#endif
+#ifndef MAP_JIT
+#define MAP_JIT 0
+#endif

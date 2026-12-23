@@ -41,7 +41,3 @@ int pt_net_host_close(PtNetHost *h) {
     (void)h;
     return 0;
 }
-#ifdef PT_INTERP_ONLY
-/* No translator in this build: nothing to turn off. */
-void pt_hv_set_disabled(int disabled) { (void)disabled; }
-#endif

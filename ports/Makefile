@@ -11,14 +11,13 @@ TARGET  := $(shell $(CC) -dumpmachine)
 T       := ..
 
 # The machine: everything in src/ that is plain C (not the Mac's own files, nor the G5 to come).
-SRC := $(filter-out %_macos.c %/g5_bridge.c,$(wildcard $(T)/src/*.c)) \
+SRC := $(filter-out %_macos.c %/g5_bridge.c %/firmware.c,$(wildcard $(T)/src/*.c)) \
        $(filter-out %/cpu_guard.c %/cpu_access.c,$(wildcard $(T)/src/optics/*.c)) $(T)/src/optics/cpu_access.c $(T)/src/optics/cpu_guard.c \
        $(wildcard $(T)/src/optics/foundation/*.c) \
-       $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c exec_interp_stub.c) \
-       main.c host.c host_sdl.c
+       $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c exec_interp_stub.c jit_x86_64.c) \
+       main.c machine.c host.c host_sdl.c nohv.c
 
-# The interpreter alone. The translator (epicycle/jit_x86_64.c) joins in a later version: drop PT_INTERP_ONLY.
-DEF := -DPT_NO_MAIN -DPT_INTERP_ONLY
+DEF := -DPT_NO_MAIN
 INC := $(addprefix -iquote $(T)/,include epicycle src src/optics src/optics/foundation)
 OPT := -O2 -fno-strict-aliasing
 LIB := -lm -pthread
@@ -40,7 +39,7 @@ $(B)/ptolemy-ports$(EXE): $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) $(LIB)
 $(B)/%.o: $(T)/%.c
 	@mkdir -p $(@D)
-	$(CC) -std=gnu11 $(OPT) $(CFLAGS) $(DEF) $(INC) $(if $(findstring firmware.c,$<),-Dmain=pt_engine_main) -MMD -c $< -o $@
+	$(CC) -std=gnu11 $(OPT) $(CFLAGS) $(DEF) $(INC) -MMD -c $< -o $@
 $(B)/compat/win/pp_win.o: INC :=
 $(B)/%.o: %.c
 	@mkdir -p $(@D)

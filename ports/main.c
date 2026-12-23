@@ -27,6 +27,7 @@ static const char FIRST[] =
         "bootcd false\n"
         "ramsize 1610612736\n"
         "cpu 7447a\n"
+        "jit true\n"
         "screen win/1024/768\n"
         "ether slirp\n"
         "nosound false\n";
@@ -185,9 +186,8 @@ int main(int argc, char **argv) {
         ADD("--agent-socket"), ADD(tools);
 #endif
     ADD("--of"), ADD("auto-boot?=true");
-#ifdef PT_INTERP_ONLY
-    ADD("--interpreter");
-#endif
+    if (!strcmp(setting("jit", "true"), "false"))
+        ADD("--interpreter"); /* one instruction after the other: slow, to compare when something goes wrong */
     if (!disk || !cd || !cpu)
         return 1;
     if (*disk)

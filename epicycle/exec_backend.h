@@ -7,7 +7,7 @@
 #if defined(__arm64__) || defined(__aarch64__)
 #define PT_EXEC_HAS_HVF_JIT 1
 #define PT_EXEC_HAS_X86_64_JIT 0
-#elif defined(__x86_64__) && !defined(PT_INTERP_ONLY) /* PT_INTERP_ONLY (ports): no translator, plain C alone */
+#elif defined(__x86_64__)
 #define PT_EXEC_HAS_HVF_JIT 0
 #define PT_EXEC_HAS_X86_64_JIT 1
 #else
