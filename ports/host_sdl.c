@@ -29,7 +29,7 @@ static SDL_Rect shown; /* where the guest's picture is, in the window's points *
 static unsigned buttons;
 static double mouse_u, mouse_v; /* the mouse over the guest's picture, 0 to 1, as last sent, and when */
 static Uint32 mouse_at;
-static int edges_cut; /* see learn_edges() */
+static int edges_cut = 1; /* see learn_edges(); 1 as in 10.4.11, the likeliest guest */
 static void send_mouse(int x, int y, int wheel, int pan);
 
 /* ---- the picture ---------------------------------------------------------------------------------------------- */
@@ -74,22 +74,27 @@ static void cursor_row(const PtHwCursor *c, int cx, int cy, unsigned y, uint32_t
     }
 }
 /* Mac OS X lays a tablet on its screen in one of two ways: edge to edge (10.4.0), or without the outer 7.5 % of the
- * tablet on every side (10.4.11; measured by upstream, input_macos.m). The guest's own pointer tells which, as soon as
- * the mouse rests far enough from the middle for the two to differ. x, y: where that pointer is, on a w by h screen. */
+ * tablet on every side (10.4.11; measured by upstream, input_macos.m). The guest's own pointer tells which, once the
+ * mouse rests where the two differ enough. x, y: the corner of that pointer's picture, on a w by h screen. */
 static void learn_edges(int x, int y, int w, int h) {
-    double off[2] = {0, 0}, apart = 0;
-    if (!mouse_at || buttons || SDL_GetTicks() - mouse_at < 100)
+    double at[2][2], off[2], raw[2] = {mouse_u, mouse_v};
+    Uint32 since = SDL_GetTicks() - mouse_at;
+    if (!mouse_at || buttons || since < 60)
         return;
-    mouse_at = 0;
-    for (int cut = 0; cut < 2; cut++) {
-        double raw_u = edges_cut ? 0.075 + 0.85 * mouse_u : mouse_u, raw_v = edges_cut ? 0.075 + 0.85 * mouse_v : mouse_v;
-        double u = cut ? (raw_u - 0.075) / 0.85 : raw_u, v = cut ? (raw_v - 0.075) / 0.85 : raw_v;
-        off[cut] = SDL_fabs(SDL_clamp(u, 0, 1) * w - x) + SDL_fabs(SDL_clamp(v, 0, 1) * h - y);
-        apart = SDL_fabs((raw_u - 0.5) * w) * 0.176 + SDL_fabs((raw_v - 0.5) * h) * 0.176;
-    }
-    if (apart > 50 && (off[1] < off[0]) != edges_cut) {
-        edges_cut = !edges_cut;
+    for (int cut = 0; cut < 2; cut++)
+        for (int j = 0; j < 2; j++) {
+            double r = edges_cut ? 0.075 + 0.85 * raw[j] : raw[j], v = cut ? (r - 0.075) / 0.85 : r;
+            at[cut][j] = SDL_clamp(v, 0, 1) * ((j ? h : w) - 1);
+        }
+    for (int cut = 0; cut < 2; cut++)
+        off[cut] = SDL_fabs(at[cut][0] - x) + SDL_fabs(at[cut][1] - y);
+    double apart = SDL_fabs(at[0][0] - at[1][0]) + SDL_fabs(at[0][1] - at[1][1]);
+    int cut = off[1] < off[0];
+    if (since > 3000 || off[cut] * 3 < apart) /* it stands where one of the two puts it, or never will */
+        mouse_at = 0;
+    if (off[cut] * 3 < apart && cut != edges_cut) {
         int mx, my;
+        edges_cut = cut;
         SDL_GetMouseState(&mx, &my);
         send_mouse(mx, my, 0, 0);
     }

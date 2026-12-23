@@ -141,12 +141,12 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN); /* a network connection closed by the other side is an error code, not the end */
 #endif
     SDL_SetMainReady();
-    if (argc > 1 && argv[1][0] == '-')
-        return pt_engine_main(argc, argv);
     char *base = SDL_GetBasePath();
     if (!base)
         return 1;
     find_settings(base);
+    if (argc > 1 && argv[1][0] == '-')
+        return pt_engine_main(argc, argv);
     struct stat st;
     if (stat(settings, &st)) {
         FILE *f = fopen(settings, "w");
@@ -193,6 +193,8 @@ int main(int argc, char **argv) {
         return 1;
     if (*disk)
         ADD("--disk"), ADD(disk);
+    else if (!*cd)
+        setenv("PT_GUEST_SYSTEM", "PtolemyBIOS", 0); /* the page that says what to do (machine.c), not a bare prompt */
     if (*cd) {
         ADD("--cd"), ADD(cd);
         if (yes("bootcd") || !*disk)
