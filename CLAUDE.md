@@ -31,12 +31,8 @@ round (the sections touched + one changelog line).
 ## Versions
 p1, p2, p3... The number is in ports/version.h; notes in
 docs/release-notes/pN.md; how, in docs/manual.txt, section 6. Before a push
-that carries a version: ports/smoke.sh and ports/tests.sh in the lab.
-
-## Not without Alex's yes
-- Building or running the PowerPC -> x86-64 translator or its tests, here or
-  on GitHub (docs/manual.txt, section 12). Once he has said yes, delete this
-  line.
+that carries a version: ports/smoke.sh, ports/tests.sh and
+ports/lab/tiger.sh in the lab.
 
 ## Threads
 docs/threads.txt is this project's mailbox, same format as SSS's. Each

@@ -133,6 +133,8 @@ static void present(int again) {
                     y0 = y0 < y1 ? SDL_min(y0, top) : top, y1 = SDL_max(y1, end);
             }
         } else if (!tex || tex_w != f.width || tex_h != f.height) {
+            if (tex && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
+                SDL_SetWindowSize(win, (int)f.width, (int)f.height); /* another resolution was chosen in the guest */
             if (tex)
                 SDL_DestroyTexture(tex);
             tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, (int)f.width, (int)f.height);
@@ -202,15 +204,39 @@ static void send_mouse(int x, int y, int wheel, int pan) {
     send((PtInputEvent){.type = PT_INPUT_ABSOLUTE, .buttons = buttons, .x = (int32_t)(u * 32767),
                         .y = (int32_t)(v * 32767), .wheel = wheel, .pan = pan});
 }
-/* SDL's scancodes are the USB keyboard's own numbers: nothing to translate. On a PC keyboard the two keys beside the
- * space bar change places, so that Command is where a Mac has it (Alt), and Option on the Windows key. */
-static unsigned usage(SDL_Scancode s) {
-#ifndef __APPLE__
-    static const uint8_t swap[] = {[SDL_SCANCODE_LALT - 224] = SDL_SCANCODE_LGUI, [SDL_SCANCODE_LGUI - 224] = SDL_SCANCODE_LALT,
-                                   [SDL_SCANCODE_RALT - 224] = SDL_SCANCODE_RGUI, [SDL_SCANCODE_RGUI - 224] = SDL_SCANCODE_RALT};
-    if (s >= SDL_SCANCODE_LCTRL && s <= SDL_SCANCODE_RGUI && swap[s - 224])
-        return swap[s - 224];
+/* What this keyboard's Ctrl, Alt and Windows (Command) keys are for the Mac, a letter each: c Control, o Option, m Command
+ * (ShapeShiftShaver's setting "modkeys"). Unset: what is printed on an Apple keyboard, and on another one the places a Mac
+ * gives them, Command on Alt and Option on the Windows key. */
+static char modkeys[4] = "cmo";
+static void find_modkeys(void) {
+    const char *wish = getenv("PP_MODKEYS");
+#ifdef __APPLE__
+    strcpy(modkeys, "com");
+#elif defined __linux__
+    char line[256];
+    FILE *f = fopen("/proc/bus/input/devices", "r");
+    for (int apple = 0; f && fgets(line, sizeof line, f);)
+        if (*line == 'I') /* the maker: Apple on a cable, Apple on Bluetooth */
+            apple = strstr(line, "Vendor=05ac") || strstr(line, "Vendor=004c");
+        else if (*line == 'H' && apple && strstr(line, "sysrq")) /* it has a left Alt key: a keyboard */
+            strcpy(modkeys, "com");
+    if (f)
+        fclose(f);
 #endif
+    if (wish && strlen(wish) == 3 && strspn(wish, "com") == 3)
+        strcpy(modkeys, wish);
+}
+/* SDL's scancodes are the USB keyboard's own numbers: nothing else to translate. */
+static unsigned usage(SDL_Scancode s) {
+    if (s >= SDL_SCANCODE_LCTRL && s <= SDL_SCANCODE_RGUI && (s & 3) != 1) { /* in fours: Ctrl, Shift, Alt, Windows */
+        char c = modkeys[s & 3 ? (s & 3) - 1 : 0];
+        return (s & ~3u) + (c == 'c' ? 0 : c == 'o' ? 2 : 3);
+    }
+    /* The guest has an American keyboard (hid.c), for which two keys of the European ones are exchanged: the one left
+     * of the 1 and the one right of the left Shift ("@" and "<" in French). */
+    if ((s == SDL_SCANCODE_GRAVE || s == SDL_SCANCODE_NONUSBACKSLASH) &&
+        SDL_GetKeyFromScancode(SDL_SCANCODE_GRAVE) != SDLK_BACKQUOTE)
+        return SDL_SCANCODE_GRAVE + SDL_SCANCODE_NONUSBACKSLASH - (unsigned)s;
     return s <= SDL_SCANCODE_RGUI ? (unsigned)s : 0;
 }
 static void event(const SDL_Event *e, int *again) {
@@ -219,7 +245,13 @@ static void event(const SDL_Event *e, int *again) {
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
         unsigned u = usage(e->key.keysym.scancode);
-        if (u && !e->key.repeat) /* the guest repeats keys itself */
+        if (e->key.keysym.scancode == SDL_SCANCODE_RETURN && e->key.keysym.mod & KMOD_CTRL) { /* as ShapeShiftShaver */
+            if (e->type == SDL_KEYDOWN && !e->key.repeat) {
+                int full = !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN);
+                SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                SDL_SetWindowKeyboardGrab(win, full ? SDL_TRUE : SDL_FALSE); /* Command-Tab is the Mac's (not on macOS) */
+            }
+        } else if (u && !e->key.repeat) /* the guest repeats keys itself */
             send((PtInputEvent){.type = PT_INPUT_KEY, .usage = u, .pressed = e->type == SDL_KEYDOWN});
         break;
     }
@@ -242,7 +274,7 @@ static void event(const SDL_Event *e, int *again) {
         if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) { /* no key stays down in the guest */
             buttons = 0;
             send((PtInputEvent){.type = PT_INPUT_RELEASE});
-        } else if (e->window.event == SDL_WINDOWEVENT_EXPOSED || e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+        } else /* shown, uncovered, resized, moved to another screen... rare enough: always draw */
             *again = 1;
         break;
     }
@@ -272,8 +304,10 @@ void pt_stand_window_detach(void) {
 int pt_stand_window_main(PtStandWindow *w) {
     cfg = w;
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+    SDL_SetHint(SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED, "0");
     SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+    find_modkeys();
     if (SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
         return 1;
@@ -292,7 +326,8 @@ int pt_stand_window_main(PtStandWindow *w) {
     }
     SDL_RendererInfo info = {0};
     SDL_GetRendererInfo(ren, &info);
-    fprintf(stderr, "window: SDL %s, %s, drawn by %s\n", SDL_GetRevision(), SDL_GetCurrentVideoDriver(), info.name);
+    fprintf(stderr, "window: SDL %s, %s, drawn by %s; modkeys %s\n", SDL_GetRevision(), SDL_GetCurrentVideoDriver(),
+            info.name, modkeys);
     SDL_StartTextInput(); /* undone at once: with it on, some systems open an on-screen keyboard or eat dead keys */
     SDL_StopTextInput();
     SDL_Thread *t = SDL_CreateThread(machine_thread, "machine", NULL);

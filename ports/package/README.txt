@@ -30,8 +30,11 @@ STOP
   Closing it again within 20 seconds is like pulling the plug.
 
 KEYBOARD
-  PC keyboard: Command is Alt, Option is the Windows key, as they are
-  placed on a Mac.
+  Apple keyboard: the keys are what is printed on them. PC keyboard: where
+  a Mac has them, Command is Alt and Option is the Windows key. Otherwise:
+  the setting "modkeys", as in ShapeShiftShaver (com: Apple, cmo: PC).
+  Control-Return: full screen, and back. In full screen, on Linux and
+  Windows, every shortcut goes to the Mac (Command-Tab too).
 
 FILES
            settings (text)                    what happened (send it with

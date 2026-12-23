@@ -309,7 +309,7 @@ int pp_poll(Poll *p, unsigned n, int ms) {
     }
     int r = net(WSAPoll(w, k, ms));
     for (unsigned i = 0; r > 0 && i < k; i++)
-        p[at[i]].revents = w[i].revents;
+        p[at[i]].revents = w[i].revents | (w[i].revents & (POLLERR | POLLHUP) ? w[i].events & POLLIN : 0); /* pp_compat.h */
     return r;
 }
 /* Two sockets joined over 127.0.0.1; the listening one lives a moment and takes one caller, checked to be ours. */

@@ -7,14 +7,15 @@
 #   LIBS="-lws2_32 -liphlpapi -static" RUN=wine ports/tests.sh
 cd "$(dirname "$0")/.."; O=$(mktemp -d); PASS=0; FAIL=0
 F="-std=gnu11 -O2 -w $X -include ports/compat/pp_compat.h -Iports/compat -iquote include -iquote epicycle -iquote src -iquote src/optics -iquote src/optics/foundation"
+# Twice if need be: r1-tcp's losses can fall in step with what is sent again (one run in 80 never ends), others measure time.
+run() { (cd "$O" && PT_PIC_ACTIVITY=1 timeout 90 $RUN "./$T.exe") > "$O/$T.txt" 2>&1; }
 ar rcs "$O/lib.a" $(find ${B:-ports/build} -name '*.o' | grep -vE '/machine.o|/main.o|/host_sdl.o|/win.o')
 for T in "$@" x86_64-jit-diff devices block boot-mode cpu-pace memory g4-system cpu-7455 idle-sc-lookbehind cpu-750-vmx disppc dis68k vnmsubfp-zero \
 	optical ohci-quiet i2c nvram-default nvram-flash media-readonly ata-empty ata-lba48 net-gem openpic-contract openpic-smp \
 	event-poll input of-spd fpscr-fr r1-network r1-tcp r1-yuv optics-cp-thread optics-ring optics-fence \
 	optics-draw-decode optics-draw-defer optics-r200 optics-r100 optics-internal-scale; do
 	L=$O/lib.a; case $T in x86_64-jit-diff) L="ports/translator.c ports/nohv.c epicycle/exec_interp_stub.c epicycle/interp.c epicycle/mmu.c epicycle/altivec.c $W" ;; g4-system | cpu-7455 | idle-sc-lookbehind | cpu-750-vmx) L="epicycle/interp.c epicycle/mmu.c epicycle/altivec.c $W" ;; memory) L="epicycle/mmu.c $W" ;; esac
-	if ${CC:-cc} $F "tests/$T.c" $L -o "$O/$T.exe" -pthread -lm $LIBS > "$O/$T.txt" 2>&1 &&
-		(cd "$O" && PT_PIC_ACTIVITY=1 timeout 120 $RUN "./$T.exe") > "$O/$T.txt" 2>&1; then PASS=$((PASS + 1))
+	if ${CC:-cc} $F "tests/$T.c" $L -o "$O/$T.exe" -pthread -lm $LIBS > "$O/$T.txt" 2>&1 && { run || run; }; then PASS=$((PASS + 1))
 	else FAIL=$((FAIL + 1)); echo "FAIL $T: $(grep -m1 -E 'error:|undefined|Assert|FAIL' "$O/$T.txt" | cut -c1-150)"; fi
 done
 echo "$PASS pass, $FAIL fail"; [ $FAIL = 0 ]

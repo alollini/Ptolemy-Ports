@@ -55,6 +55,19 @@ static inline int pp_fcntl(int fd, int cmd, long arg) { return cmd == F_FULLFSYN
 #elif !defined(SO_NOSIGPIPE)
 #define SO_NOSIGPIPE SO_KEEPALIVE
 #endif
+/* A socket with an error waiting (nobody listens at the other end) also counts as readable on macOS; here it is POLLERR
+ * alone, and upstream's network thread, which looks for POLLIN, would turn without rest for 30 s. Windows: pp_win.c. */
+#ifndef _WIN32
+#include <poll.h>
+static inline int pp_poll(struct pollfd *p, nfds_t n, int ms) {
+    int r = poll(p, n, ms);
+    for (nfds_t i = 0; r > 0 && i < n; i++)
+        if (p[i].revents & (POLLERR | POLLHUP))
+            p[i].revents |= p[i].events & POLLIN;
+    return r;
+}
+#define poll pp_poll
+#endif
 /* A rename that never replaces a file. */
 #define RENAME_EXCL 4
 #ifdef _WIN32

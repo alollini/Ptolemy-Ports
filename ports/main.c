@@ -22,6 +22,7 @@ static const char FIRST[] =
         "# disk: a disk made by Ptolemy (the .sparsebundle folder) or a raw disk image; work on a copy.\n"
         "# cdrom: a CD or DVD image, .iso or .cdr; bootcd true starts from it.\n"
         "# cpu: 750 (G3), 7400, 7447a or 7455 (G4). screen: win/width/height.\n"
+        "# modkeys: Ctrl, Alt and Windows (Command) keys give c Control, o Option, m Command: com, cmo...\n"
         "disk\n"
         "cdrom\n"
         "bootcd false\n"
@@ -29,6 +30,7 @@ static const char FIRST[] =
         "cpu 7447a\n"
         "jit true\n"
         "screen win/1024/768\n"
+        "modkeys\n"
         "ether slirp\n"
         "nosound false\n";
 
@@ -174,6 +176,7 @@ int main(int argc, char **argv) {
     sscanf(setting("screen", "win/1024/768"), "%*[^/]/%u/%u", &w, &h);
     snprintf(mode, sizeof mode, "%ux%u", w, h);
     setenv("PT_EDID_MODE", mode, 0);
+    setenv("PP_MODKEYS", setting("modkeys", ""), 0); /* host_sdl.c */
 
     char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(setting("cpu", "7447a"));
     static char *a[40];

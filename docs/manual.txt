@@ -24,7 +24,7 @@ Focus Fixer and Neat Image, which run nowhere else.
 
 In one sentence: nearly everything exists in three trees that merge almost
 by themselves; to write: one window layer (done), one small system layer
-(done), one OpenGL renderer.
+(done), one OpenGL renderer. Tiger runs since 23 Dec 2026 (p2).
 
 
 2. STARTING AGAIN FROM ZERO
@@ -34,15 +34,26 @@ Read: CLAUDE.md, this file, docs/threads.txt here and in ShapeShiftShaver
 
 The repository: PsychoSync's main (a83c7c8, which holds upstream 1.0
 whole) + ports/ + .github/ + docs/manual.txt, threads.txt, release-notes/,
-releases-keep.txt + CLAUDE.md. One line changed in a file that is not ours:
-epicycle/exec_backend.h (PT_INTERP_ONLY). README.md is PsychoSync's, left
-alone so that merges stay easy: GitHub shows .github/README.md first.
+releases-keep.txt + CLAUDE.md. No file that is not ours is changed: where
+something had to be added to one, a file of ours includes it whole
+(machine.c, translator.c). README.md is PsychoSync's: GitHub shows
+.github/README.md first.
 
 The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
   apt install gcc clang make libsdl2-dev xvfb xdotool imagemagick
   make -C ports -j4                     the Linux program (ports/build)
-  ports/smoke.sh ports/build/ptolemy-ports    50 s: does it start?
-  ports/tests.sh                        38 of upstream's own tests, 50 s
+  ports/smoke.sh ports/build/ptolemy-ports    4 s: does it start?
+  ports/tests.sh                        39 tests of upstream and PsychoSync
+  ports/lab/tiger.sh DISK FOLDER        Tiger's desktop, in pictures
+The Tiger disk: Tiger-installed.sparsebundle, a clean 10.4.11 of Alex's, on
+  the outside disk of his Mac mini M4, folder Ptolemy-Ports. Never in the
+  repository. For a new lab: ask him for that folder, then
+  ports/lab/bundle.py (825 MB instead of 6.3 GB; pieces of 130 MB, larger
+  ones failed on the way; take the pieces off his disk afterwards). It
+  opens its session by itself; its keyboard is French.
+Old processors: apt install qemu-user; qemu-x86_64 -cpu IvyBridge-v1 runs
+  the translator's test as a Mac Pro 2013 would (its test p10b waits 20 ms
+  for an interrupt: too short under emulation, 3 s will do).
 Windows from Linux: Debian 13's gcc-mingw-w64-ucrt64, SDL2-devel 2.32.10
   for mingw (address and checksum in build.yml), ports/windows.sh, then
   wine64 to try it. Wine wants a clean environment (env -i): the lab's
@@ -100,11 +111,13 @@ Tree: start from PsychoSync's main, merge softmmu, then merge upstream at
   with each merge. The same way as SSS with macemu.
 
 Processor, amd64 (Linux, Windows, Intel Mac): PsychoSync's translator as
-  ordinary code. One code for three systems, no right to ask for, nothing
-  to switch on in Windows. PsychoSync measured tight floating-point loops
-  about 30 % slower inside VT-x, and Tiger's installer at its first screen
-  sooner without it (16-17 s against 22-23 s). VT-x / KVM: later, only if
-  measured useful. Until it is in: the interpreter, plain C, exact, slow.
+  ordinary code (in since p2). One code for three systems, no right to ask
+  for, nothing to switch on in Windows, where its calls to C pass through
+  ten instructions that move the arguments (translator.c). PsychoSync
+  measured tight floating-point loops about 30 % slower inside VT-x, and
+  Tiger's installer at its first screen sooner without it (16-17 s against
+  22-23 s). VT-x / KVM: later, only if measured useful. "jit false" in the
+  settings keeps the interpreter: plain C, exact, slow; to compare.
 
 Processor, Pi 5: upstream's ARM64 translator with softmmu. One processor.
 
@@ -148,9 +161,18 @@ Settings: the window of SSS and Basilisk II, third user of the same source,
   Default memory 1.5 GB, for every machine (ramsize 1610612736: SSS counts
   in bytes; the engine gets --ram-mb 1536, also the most Mac OS 9 can use).
 
-2D first: Photoshop 7 needs no 3D card. Tiger can draw by itself on
-  Ptolemy's display driver; the emulated card must then not be one that
-  ATI's driver takes (small addition, 75 %).
+2D first (done, p2): Photoshop 7 needs no 3D card. Seen as a Radeon 9700,
+  the card gets ATI's drivers, and Tiger then draws the whole desktop with
+  it: grey screen without a renderer. So machine.c gives it, once the
+  firmware has attached Ptolemy's display driver, a number that no driver of
+  ATI's has, in the device tree and in its registers; Tiger draws with the
+  processor. PP_CARD=radeon (environment): the real card, for the renderer.
+
+Closing the window: the Mac's power key, so that the system itself offers
+  Shut Down. No menu of ours to learn.
+Keyboard: Command and Option are what is printed on an Apple keyboard, and
+  where a Mac has them on another one. SSS's setting "modkeys" decides
+  otherwise.
 
 Disks: src/block.c reads a .sparsebundle folder in plain C: a Tiger disk
   made by Ptolemy on a Mac is copied to the PC and used as it is.
@@ -161,19 +183,24 @@ UNIX folder (idea, 70 %): a small file server inside the engine's own
   folder. No agent needed. Would also answer upstream's request 26.
 
 
-5. THE FILES OF THE PORTS (ports/, about 1,800 lines for three systems)
+5. THE FILES OF THE PORTS (ports/, about 2,000 lines for three systems)
 -----------------------------------------------------------------------
 version.h        the version, only there
 main.c           start: settings, log, the engine's options, dropped disks
 host_sdl.c       window, drawing, mouse, keyboard, sound
+machine.c        upstream's firmware.c + the card without 3D, the page of a
+                 machine without a system
+translator.c     PsychoSync's jit_x86_64.c + what Windows needs around it
+nohv.c           "no virtual machine": short answers for the translator
 host.c           what only macOS has, answered "not here"
 compat/          macOS's names that upstream's C uses, for the others;
                  included first in every file (-include), never on macOS
 compat/win/      POSIX for Windows; pp_win.c alone sees windows.h
-Makefile         one for all; firmware.c's main() is renamed there
+Makefile         one for all
 openbios-ppc     the machine's firmware, made by rom.sh from
                  firmware/openbios; to the byte that of Ptolemy 1.0
-smoke.sh, tests.sh, package.sh, windows.sh, publish.sh, package/, icon/
+smoke.sh, tests.sh, package.sh, windows.sh, publish.sh, package/, icon/,
+lab/
                  each says what it does in its first lines
 The icon: the lighthouse the Ptolemies built at the port of Alexandria.
 
@@ -196,12 +223,12 @@ Older releases go, except those in docs/releases-keep.txt; tags stay.
 7. THE PLAN, AND WHERE WE ARE
 -----------------------------
 M1  Linux amd64
-    [done, p1] the machine starts with the interpreter: firmware, screen,
-    keyboard, disk, network; the same on Windows (Wine) and built for macOS.
-    [next] Alex's clean Tiger in the lab; the translator (section 12).
-    Done when: Tiger's desktop is seen in a screenshot.
+    [done, 23 Dec, p2] Tiger 10.4.11's desktop in under 30 s in the lab, on
+    Linux and with the Windows program under Wine.
 M2  Usable: Linux and Windows
-    settings window, sound and network heard and seen in Tiger, 2D.
+    [done] sound, network (Safari), full screen, keyboards, restart.
+    [next] what Alex finds; the settings window; Ptolemy Tools on Windows;
+    clipboard; files dropped on the window.
     Done when: Photoshop 7.0.1 and its two filters work on the Mac Pro 2013
     (Alex), and Tiger starts on ccmac6100's Windows PC.
 M3  The graphics card (OpenGL)
@@ -217,22 +244,31 @@ M6  UNIX folder, installing from a DVD image, Mac OS 9.2.2
 - Upstream's machine on Linux: 52 of 59 plain C files compile as they are,
   all with ports/compat; 14 functions were missing at the link. On Windows
   53 as they are, 10 need compat/win. On macOS all, for Intel 10.13.
-- 38 of upstream's own tests pass on Linux (disk, NVRAM, network, ATA,
-  interpreter, MMU, the card's front end); 35 of them on the Windows build
+- 39 tests pass on Linux (translator against interpreter, disk, NVRAM,
+  network, ATA, MMU, the card's front end); 36 of them on the Windows build
   under Wine, the other 3 use things of Unix (symbolic links, access modes,
   pairs of local sockets). One, optics-cp-thread, measures time: it failed
   once while the lab was busy.
-- The firmware's page is the same picture, to the pixel, on both.
-- The interpreter needs about 15 s to reach the firmware's prompt; its
-  address translation has no memory of the last pages. Compiler options
-  change nothing. One core is busy at the prompt: the firmware polls.
+- The translator's test also passes as an Ivy Bridge (mini 2012, Mac Pro
+  2013) and as a Nehalem processor, both emulated by QEMU.
+- The firmware's page is the same picture, to the pixel, on both systems:
+  after 4 s with the translator, 15 s with the interpreter.
+- Tiger at rest, in its window: 10 % of one core.
+- Translated code kept, and Tiger's desktop: 512 MB 20 s, 256 MB 20 s, 128
+  MB 30 s, 64 MB 36 s. So 256 (PsychoSync: 512). The whole program with
+  Tiger at its desktop: 530 MB.
+- In Tiger, in the lab (2 slow cores): openssl md5 304 MB/s, aes-128 45 MB/s
+  (8 KB blocks), rsa1024 107 signatures a second.
+- PsychoSync's measures, translator against interpreter, run in the lab:
+  mostly 20 to 85 times faster; memory at random, less than 2 times.
+- 10.4.11 leaves out 7.5 % of a tablet on every side, 10.4.0 does not:
+  learn_edges() (host_sdl.c) finds which from the guest's own pointer.
+- ATI's driver in 10.4.11 takes the card by the number in the device tree
+  and in the registers: both have to change.
 - The firmware built in the lab (gcc 13.3) is Ptolemy 1.0's, byte for byte.
 - Merging softmmu into PsychoSync's main: 3 files in conflict, 7 places
   (README.md 2, tools/build-optics.sh 4, epicycle/jit.c 1: keep the side
   with link_old_entries).
-- PsychoSync's translator compiles on Linux (clang 18, no warning). For the
-  link, 12 pt_x64_hvf_* functions must answer "no virtual machine". Not
-  run: section 12.
 
 
 9. KNOWN TRAPS
@@ -240,16 +276,22 @@ M6  UNIX folder, installing from a DVD image, Mac OS 9.2.2
 - Processors before Haswell (mini 2012, Mac Pro 2013): MOVBE has a
   replacement in the translator, FMA3 has none: fmadd and its family leave
   for a C routine. Take SSS's integer one, then count.
-- Windows: the translated code follows the System V convention. Mark the
-  helpers and the entry point sysv_abi, as SSS did (0.1.64). long is 32
-  bits. MinGW's threads wait by the wall clock only, in milliseconds:
-  pp_cond_timedwait. The engine's own header io.h hides MinGW's: its
-  folders are given with -iquote, not -I.
+- Windows: long is 32 bits. MinGW's threads wait by the wall clock only, in
+  milliseconds: pp_cond_timedwait. The engine's own header io.h hides
+  MinGW's: its folders are given with -iquote, not -I.
 - Windows, to do: Ptolemy Tools' channel (a local socket whose path must
   begin with "/" for upstream), real CD drives, ping.
-- PsychoSync reserves 512 MB for translated code. Make it a setting, 64 to
-  128 MB by default.
+- A socket with an error waiting is "readable" on macOS, not on Linux:
+  upstream's network thread turned without rest, half a core, for 30 s each
+  time. compat's poll() says it as macOS does. Look at the system time of
+  each thread (/proc/PID/task/*/stat) when something new comes in.
 - macOS: GNU make is 3.81 there.
+- GitHub's Windows machine has 7z but no unzip; its Intel Mac is slow.
+- Window managers keep shortcuts for themselves: Alt-Space folded the window
+  in the lab and looked like a black screen. In full screen SDL grabs the
+  keyboard (Linux, Windows), and must be told to leave Alt-Tab alone.
+- The Tools' channel wants a private settings folder (0700), or the engine
+  stops at its start.
 - Raspberry Pi OS Lite with X11: Xorg stops without
   /etc/X11/xorg.conf.d/99-v3d.conf.
 - Upstream's application also carries ATI's and 3dfx's Mac OS 9 drivers
@@ -277,18 +319,18 @@ here also gives the workflow and any secret kept in the repository.
 
 12. OPEN QUESTIONS
 ------------------
-- The translator has not been run by us. On 23 Dec the lab's automatic
-  check refused the command that would have built PsychoSync's test of it
-  and run it. Alex was asked: do it only after his yes, and not in any
-  roundabout way before.
-- Lab disk: Alex's clean Tiger (about 4 GB zipped), wanted now. Never his
-  own Tiger: keychains and personal data.
-- Speed on the Mac Pro 2013 and on the Pi 5: not known before the
-  translator runs.
+- The translator in the lab: refused once by the lab's automatic check,
+  then done with Alex's yes (23 Dec).
+- Not tried: Photoshop 7 with its filters, Classic, 10.2, 10.3, 10.5, Mac
+  OS 9, a real Windows PC. Not known: the speed on the Mac Pro 2013.
+- Pi 5: speed not known before softmmu runs there.
 
 
 13. CHANGELOG
 -------------
+2026-12-24  p2: the translator, Tiger's desktop, card without 3D, pointer,
+            keyboards, full screen, power key; network thread at rest; the
+            lab's tools.
 2026-12-23  p1: window, sound, input, settings file, dropped disks;
             Windows layer; Mac program; workflow; upstream's tests.
 2026-12-23  Inventory, merge trial, decisions, plan.

@@ -4,14 +4,14 @@
 Mac OS X 10.2 to 10.5 and Mac OS 9.2.2, fast, with 3D on the host's graphics card. This project carries it to other
 computers, so that machines people already own can keep running their PowerPC software.
 
-**Early days.** The first versions (p1, p2...) only show that the machine starts; they are for testers. On an Apple
-silicon Mac, use Ptolemy itself.
+**Early days.** Since p2, Mac OS X 10.4.11 Tiger runs, drawn by the processor; the graphics card comes next. These
+versions are for testers. On an Apple silicon Mac, use Ptolemy itself.
 
 | Computer | State |
 |---|---|
-| Linux amd64 (Debian 13, Q4OS) | the machine starts; Mac OS X next |
-| Windows 10 and 11, 64-bit | the same code |
-| Intel Macs, macOS 10.13 and later | the same code |
+| Linux amd64 (Debian 13, Q4OS) | Tiger runs, no 3D yet |
+| Windows 10 and 11, 64-bit | the same code; Tiger seen under Wine only |
+| Intel Macs, macOS 10.13 and later | the same code; Tiger not tried yet |
 | Raspberry Pi 5, Debian 13 | planned |
 
 An Intel Mac with macOS 15 and an AMD graphics card can already use
