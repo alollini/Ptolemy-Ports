@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>Ptolemy-Ports</string>
+	<key>CFBundleIdentifier</key><string>io.github.alollini.ptolemy-ports</string>
+	<key>CFBundleExecutable</key><string>ptolemy-ports</string>
+	<key>CFBundleIconFile</key><string>ptolemy-ports</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>@VERSION@</string>
+	<key>CFBundleVersion</key><string>@NUMBER@</string>
+	<key>LSMinimumSystemVersion</key><string>10.13</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSHumanReadableCopyright</key><string>GPL-2.0-or-later. Ptolemy: dadanobel and contributors</string>
+</dict>
+</plist>

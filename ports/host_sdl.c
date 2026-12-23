@@ -1,0 +1,334 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Ptolemy-Ports: the machine's window, mouse, keyboard and sound on SDL 2, the same file for Linux, Windows and Intel
+ * Macs. Takes the place of upstream's stand_window_macos.m, guest_window_macos.m, input_macos.m and audio_macos.c.
+ *
+ * Two threads: main() runs SDL here; the machine (firmware.c) runs on its own thread. They share the input queue, the
+ * published frames (pt_radeon_frame_acquire) and the guest's cursor and gamma (PtHwCursor). */
+#include "audio.h"
+#include "pt_boot_mode.h"
+#include "stand_window.h"
+#include "version.h"
+#include <SDL.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int pp_dropped(const char *path, int (*insert)(const char *, int)); /* main.c: a disk dropped on the window; 1 = start again */
+
+static PtStandWindow *cfg;
+static SDL_Window *win;
+static SDL_Renderer *ren;
+static SDL_Texture *tex;
+static unsigned tex_w, tex_h;
+static SDL_mutex *frames; /* held while a frame is in use: detach() waits for it before the machine's memory goes */
+static PtRadeonFrame held; /* the frame on the screen */
+static int detached, exit_code = 1;
+static Uint32 ended; /* our event: the machine has stopped */
+static SDL_Rect shown; /* where the guest's picture is, in the window's points */
+static unsigned buttons;
+
+/* ---- the picture ---------------------------------------------------------------------------------------------- */
+
+/* One guest row to 0x00RRGGBB words: 8 bits through the colour table, 16 and 32 bits in either byte order. */
+static void row(const PtRadeonFrame *f, const uint32_t pal[256], const uint8_t *s, uint32_t *d) {
+    unsigned n = f->width;
+    if (f->bpp == 32 && f->big_endian)
+        for (unsigned x = 0; x < n; x++) {
+            uint32_t v;
+            memcpy(&v, s + 4 * x, 4);
+            d[x] = __builtin_bswap32(v);
+        }
+    else if (f->bpp == 32)
+        memcpy(d, s, 4 * (size_t)n);
+    else if (f->bpp == 16 || f->bpp == 15)
+        for (unsigned x = 0; x < n; x++) {
+            unsigned v = f->big_endian ? s[2 * x] << 8 | s[2 * x + 1] : s[2 * x + 1] << 8 | s[2 * x];
+            unsigned r = v >> (f->bpp == 15 ? 10 : 11) & 31, m = f->bpp == 15 ? 31 : 63;
+            d[x] = (r * 255 / 31) << 16 | ((v >> 5 & m) * 255 / m) << 8 | (v & 31) * 255 / 31;
+        }
+    else
+        for (unsigned x = 0; x < n; x++)
+            d[x] = pal[s[x]];
+}
+/* The guest's hardware cursor over a finished row; 0x00ffffff turns the pixel below into its opposite. */
+static void cursor_row(const PtHwCursor *c, int cx, int cy, unsigned y, uint32_t *d, unsigned w) {
+    int l = (int)y - cy;
+    if (l < 0 || l >= (int)c->h)
+        return;
+    for (int i = 0; i < (int)c->w; i++) {
+        int x = cx + i;
+        if (x < 0 || x >= (int)w)
+            continue;
+        uint32_t p = c->image[(unsigned)l * c->w + (unsigned)i], a = p >> 24, b = d[x], o = 0;
+        if (p == 0x00ffffffu)
+            o = ~b;
+        else
+            for (int k = 0; k < 24; k += 8)
+                o |= (((p >> k & 255) * a + (b >> k & 255) * (255 - a) + 127) / 255) << k;
+        d[x] = o & 0xffffffu;
+    }
+}
+/* Draws the newest frame, only the rows that changed: the frame on the screen is kept to compare the next one with.
+ * again: the window itself needs its picture again. At rest: one comparison of the pixels per display period. */
+static void present(int again) {
+    static uint32_t seen_cursor, seen_gamma, cursor_h;
+    static uint64_t seen_pos;
+    PtRadeonFrame f = {0};
+    SDL_LockMutex(frames);
+    PtRadeon *card = detached ? NULL : *cfg->radeon;
+    if (card && pt_radeon_frame_acquire(card, &f) && f.pixels) {
+        PtHwCursor *c = cfg->hw_cursor;
+        uint64_t pos = atomic_load(&c->pos);
+        int cx = (int16_t)(pos & 0xffff), cy = (int16_t)(pos >> 16 & 0xffff), visible = pos >> 32 & 1;
+        int y0 = 0, y1 = (int)f.height;
+        size_t bytes = (size_t)f.width * ((f.bpp + 7) / 8);
+        pthread_mutex_lock(&c->lock);
+        if (tex && held.pixels && held.width == f.width && held.height == f.height && held.bpp == f.bpp &&
+            held.big_endian == f.big_endian && c->gamma_gen == seen_gamma &&
+            !memcmp(held.palette, f.palette, sizeof f.palette)) {
+#define SAME(y) !memcmp(held.pixels + (size_t)(y) * held.line, f.pixels + (size_t)(y) * f.line, bytes)
+            if (held.ticket.seq == f.ticket.seq && held.ticket.epoch == f.ticket.epoch)
+                y1 = 0;
+            while (y0 < y1 && SAME(y0))
+                y0++;
+            while (y0 < y1 && SAME(y1 - 1))
+                y1--;
+            if (pos != seen_pos || c->gen != seen_cursor) { /* the rows it leaves and those it comes to */
+                int old = (int16_t)(seen_pos >> 16 & 0xffff);
+                int top = SDL_max(SDL_min(old, cy), 0);
+                int end = SDL_min(SDL_max(old + (int)cursor_h, cy + (int)c->h), (int)f.height);
+                if (top < end)
+                    y0 = y0 < y1 ? SDL_min(y0, top) : top, y1 = SDL_max(y1, end);
+            }
+        } else if (!tex || tex_w != f.width || tex_h != f.height) {
+            if (tex)
+                SDL_DestroyTexture(tex);
+            tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, (int)f.width, (int)f.height);
+            tex_w = f.width, tex_h = f.height;
+        }
+        seen_pos = pos, seen_cursor = c->gen, seen_gamma = c->gamma_gen, cursor_h = c->h;
+        SDL_Rect band = {0, y0, (int)f.width, y1 - y0};
+        uint32_t pal[256];
+        for (unsigned i = 0; i < 256; i++)
+            pal[i] = (uint32_t)f.palette[i][0] << 16 | (uint32_t)f.palette[i][1] << 8 | f.palette[i][2];
+        void *out;
+        int pitch;
+        if (tex && y0 < y1 && !SDL_LockTexture(tex, &band, &out, &pitch)) {
+            for (int y = y0; y < y1; y++) {
+                uint32_t *d = (uint32_t *)((uint8_t *)out + (size_t)(y - y0) * (size_t)pitch);
+                row(&f, pal, f.pixels + (size_t)y * f.line, d);
+                if (visible)
+                    cursor_row(c, cx, cy, (unsigned)y, d, f.width);
+                if (c->gamma_on)
+                    for (unsigned x = 0; x < f.width; x++)
+                        d[x] = (c->gamma[d[x] >> 16 & 255] & 0xff0000) | (c->gamma[d[x] >> 8 & 255] & 0xff00) |
+                               (c->gamma[d[x] & 255] & 255);
+            }
+            SDL_UnlockTexture(tex);
+            again = 1;
+        }
+        pthread_mutex_unlock(&c->lock);
+        SDL_ShowCursor(visible ? SDL_DISABLE : SDL_ENABLE); /* one pointer: the guest's as soon as it has one */
+        PtRadeonFrame old = held;
+        held = f, f = old;
+    }
+    if (card && f.pixels)
+        pt_radeon_frame_release(card, &f);
+    SDL_UnlockMutex(frames);
+    if (again && tex) {
+        int rw, rh, ww, wh;
+        SDL_GetRendererOutputSize(ren, &rw, &rh);
+        SDL_GetWindowSize(win, &ww, &wh);
+        double s = SDL_min((double)rw / tex_w, (double)rh / tex_h);
+        if (s > 1 && s - (int)s < 0.02 * s) /* just above a whole scale: the whole one, every pixel the same size */
+            s = (int)s;
+        SDL_Rect r = {0, 0, (int)(tex_w * s + 0.5), (int)(tex_h * s + 0.5)};
+        r.x = (rw - r.w) / 2, r.y = (rh - r.h) / 2;
+        SDL_SetTextureScaleMode(tex, s == (int)s ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+        SDL_RenderClear(ren);
+        SDL_RenderCopy(ren, tex, NULL, &r);
+        SDL_RenderPresent(ren);
+        double k = rw ? (double)ww / rw : 1; /* a Retina screen has more pixels than points; the mouse counts points */
+        shown = (SDL_Rect){(int)(r.x * k), (int)(r.y * k), (int)(r.w * k), (int)(r.h * k)};
+    }
+}
+
+/* ---- mouse and keyboard ---------------------------------------------------------------------------------------- */
+
+static void send(PtInputEvent e) { pt_input_send(cfg->input, &e); }
+/* The guest has an absolute tablet: positions go from 0 to 32767 over its screen, whatever the window's size. */
+static void send_mouse(int x, int y, int wheel, int pan) {
+    if (shown.w < 2 || shown.h < 2)
+        return;
+    double u = (double)(x - shown.x) / (shown.w - 1), v = (double)(y - shown.y) / (shown.h - 1);
+    u = u < 0 ? 0 : u > 1 ? 1 : u, v = v < 0 ? 0 : v > 1 ? 1 : v;
+    send((PtInputEvent){.type = PT_INPUT_ABSOLUTE, .buttons = buttons, .x = (int32_t)(u * 32767),
+                        .y = (int32_t)(v * 32767), .wheel = wheel, .pan = pan});
+}
+/* SDL's scancodes are the USB keyboard's own numbers: nothing to translate. On a PC keyboard the two keys beside the
+ * space bar change places, so that Command is where a Mac has it (Alt), and Option on the Windows key. */
+static unsigned usage(SDL_Scancode s) {
+#ifndef __APPLE__
+    static const uint8_t swap[] = {[SDL_SCANCODE_LALT - 224] = SDL_SCANCODE_LGUI, [SDL_SCANCODE_LGUI - 224] = SDL_SCANCODE_LALT,
+                                   [SDL_SCANCODE_RALT - 224] = SDL_SCANCODE_RGUI, [SDL_SCANCODE_RGUI - 224] = SDL_SCANCODE_RALT};
+    if (s >= SDL_SCANCODE_LCTRL && s <= SDL_SCANCODE_RGUI && swap[s - 224])
+        return swap[s - 224];
+#endif
+    return s <= SDL_SCANCODE_RGUI ? (unsigned)s : 0;
+}
+static void event(const SDL_Event *e, int *again) {
+    int x, y;
+    switch (e->type) {
+    case SDL_KEYDOWN:
+    case SDL_KEYUP: {
+        unsigned u = usage(e->key.keysym.scancode);
+        if (u && !e->key.repeat) /* the guest repeats keys itself */
+            send((PtInputEvent){.type = PT_INPUT_KEY, .usage = u, .pressed = e->type == SDL_KEYDOWN});
+        break;
+    }
+    case SDL_MOUSEMOTION:
+        send_mouse(e->motion.x, e->motion.y, 0, 0);
+        break;
+    case SDL_MOUSEBUTTONDOWN:
+    case SDL_MOUSEBUTTONUP: {
+        unsigned b = e->button.button == SDL_BUTTON_LEFT ? 1 : e->button.button == SDL_BUTTON_RIGHT ? 2 : 4;
+        buttons = e->type == SDL_MOUSEBUTTONDOWN ? buttons | b : buttons & ~b;
+        SDL_CaptureMouse(buttons ? SDL_TRUE : SDL_FALSE); /* a drag goes on outside the window */
+        send_mouse(e->button.x, e->button.y, 0, 0);
+        break;
+    }
+    case SDL_MOUSEWHEEL:
+        SDL_GetMouseState(&x, &y);
+        send_mouse(x, y, e->wheel.y, e->wheel.x);
+        break;
+    case SDL_WINDOWEVENT:
+        if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) { /* no key stays down in the guest */
+            buttons = 0;
+            send((PtInputEvent){.type = PT_INPUT_RELEASE});
+        } else if (e->window.event == SDL_WINDOWEVENT_EXPOSED || e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+            *again = 1;
+        break;
+    }
+}
+
+/* ---- the window's life ------------------------------------------------------------------------------------------ */
+
+static int machine_thread(void *arg) {
+    (void)arg;
+    exit_code = cfg->machine();
+    SDL_Event e = {.type = ended};
+    SDL_PushEvent(&e);
+    return 0;
+}
+void pt_stand_window_ready(void) {}
+/* Machine's thread, before its devices go: no frame is in use any more, and none will be asked for. */
+void pt_stand_window_detach(void) {
+    if (!frames)
+        return; /* no window (--shots alone) */
+    SDL_LockMutex(frames);
+    if (held.pixels)
+        pt_radeon_frame_release(*cfg->radeon, &held);
+    held.pixels = NULL;
+    detached = 1;
+    SDL_UnlockMutex(frames);
+}
+int pt_stand_window_main(PtStandWindow *w) {
+    cfg = w;
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+    SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+    if (SDL_Init(SDL_INIT_VIDEO)) {
+        fprintf(stderr, "window: %s\n", SDL_GetError());
+        return 1;
+    }
+    const PtBootMode *m = pt_boot_mode(getenv("PT_EDID_MODE"));
+    int width = m ? (int)m->width : 1024, height = m ? (int)m->height : 768;
+    const char *name = getenv("PT_MACHINE_NAME");
+    win = SDL_CreateWindow(name && *name ? name : "Ptolemy-Ports " PP_VERSION, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width,
+                           height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    ren = win ? SDL_CreateRenderer(win, -1, 0) : NULL;
+    frames = SDL_CreateMutex();
+    ended = SDL_RegisterEvents(1);
+    if (!ren || !frames) {
+        fprintf(stderr, "window: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_RendererInfo info = {0};
+    SDL_GetRendererInfo(ren, &info);
+    fprintf(stderr, "window: SDL %s, %s, drawn by %s\n", SDL_GetRevision(), SDL_GetCurrentVideoDriver(), info.name);
+    SDL_StartTextInput(); /* undone at once: with it on, some systems open an on-screen keyboard or eat dead keys */
+    SDL_StopTextInput();
+    SDL_Thread *t = SDL_CreateThread(machine_thread, "machine", NULL);
+    if (!t)
+        return 1;
+    for (int run = 1, again = 1; run;) {
+        SDL_Event e;
+        int got = SDL_WaitEventTimeout(&e, 16);
+        for (; got; got = SDL_PollEvent(&e)) {
+            if (e.type == ended)
+                run = 0;
+            else if (e.type == SDL_DROPFILE) {
+                if (pp_dropped(e.drop.file, w->media))
+                    atomic_store(w->stop, 1);
+                SDL_free(e.drop.file);
+            } else if (e.type == SDL_QUIT)
+                atomic_store(w->stop, 1); /* the machine closes its disk and ends; then `ended` comes */
+            else
+                event(&e, &again);
+        }
+        if (run)
+            present(again);
+        again = 0;
+    }
+    SDL_WaitThread(t, NULL);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return exit_code;
+}
+
+/* ---- sound ------------------------------------------------------------------------------------------------------ */
+
+static _Atomic float gain = 1;
+struct PtAudioHost {
+    SDL_AudioDeviceID id;
+    PtPcm *pcm;
+};
+static void render(void *opaque, Uint8 *out, int bytes) {
+    float *s = (float *)out, g = atomic_load_explicit(&gain, memory_order_relaxed);
+    unsigned n = (unsigned)bytes / 8;
+    pt_pcm_render(((PtAudioHost *)opaque)->pcm, s, n);
+    if (g != 1)
+        for (unsigned i = 0; i < 2 * n; i++)
+            s[i] *= g;
+}
+void pt_audio_set_gain(float g) { atomic_store_explicit(&gain, g < 0 ? 0 : g > 1 ? 1 : g, memory_order_relaxed); }
+PtAudioHost *pt_audio_open(PtPcm *pcm, int32_t *status) {
+    PtAudioHost *h = calloc(1, sizeof *h);
+    if (h && !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        h->pcm = pcm;
+        SDL_AudioSpec want = {.freq = PT_PCM_RATE, .format = AUDIO_F32SYS, .channels = 2, .samples = 512,
+                              .callback = render, .userdata = h};
+        h->id = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
+    }
+    if (!h || !h->id) {
+        fprintf(stderr, "sound: none (%s)\n", SDL_GetError());
+        free(h);
+        if (status)
+            *status = -ENODEV;
+        return NULL;
+    }
+    SDL_PauseAudioDevice(h->id, 0);
+    if (status)
+        *status = 0;
+    return h;
+}
+int32_t pt_audio_close(PtAudioHost *h) {
+    if (h) {
+        SDL_CloseAudioDevice(h->id);
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        free(h);
+    }
+    return 0;
+}
