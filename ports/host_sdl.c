@@ -27,6 +27,10 @@ static int detached, exit_code = 1;
 static Uint32 ended; /* our event: the machine has stopped */
 static SDL_Rect shown; /* where the guest's picture is, in the window's points */
 static unsigned buttons;
+static double mouse_u, mouse_v; /* the mouse over the guest's picture, 0 to 1, as last sent, and when */
+static Uint32 mouse_at;
+static int edges_cut; /* see learn_edges() */
+static void send_mouse(int x, int y, int wheel, int pan);
 
 /* ---- the picture ---------------------------------------------------------------------------------------------- */
 
@@ -69,6 +73,27 @@ static void cursor_row(const PtHwCursor *c, int cx, int cy, unsigned y, uint32_t
         d[x] = o & 0xffffffu;
     }
 }
+/* Mac OS X lays a tablet on its screen in one of two ways: edge to edge (10.4.0), or without the outer 7.5 % of the
+ * tablet on every side (10.4.11; measured by upstream, input_macos.m). The guest's own pointer tells which, as soon as
+ * the mouse rests far enough from the middle for the two to differ. x, y: where that pointer is, on a w by h screen. */
+static void learn_edges(int x, int y, int w, int h) {
+    double off[2] = {0, 0}, apart = 0;
+    if (!mouse_at || buttons || SDL_GetTicks() - mouse_at < 100)
+        return;
+    mouse_at = 0;
+    for (int cut = 0; cut < 2; cut++) {
+        double raw_u = edges_cut ? 0.075 + 0.85 * mouse_u : mouse_u, raw_v = edges_cut ? 0.075 + 0.85 * mouse_v : mouse_v;
+        double u = cut ? (raw_u - 0.075) / 0.85 : raw_u, v = cut ? (raw_v - 0.075) / 0.85 : raw_v;
+        off[cut] = SDL_fabs(SDL_clamp(u, 0, 1) * w - x) + SDL_fabs(SDL_clamp(v, 0, 1) * h - y);
+        apart = SDL_fabs((raw_u - 0.5) * w) * 0.176 + SDL_fabs((raw_v - 0.5) * h) * 0.176;
+    }
+    if (apart > 50 && (off[1] < off[0]) != edges_cut) {
+        edges_cut = !edges_cut;
+        int mx, my;
+        SDL_GetMouseState(&mx, &my);
+        send_mouse(mx, my, 0, 0);
+    }
+}
 /* Draws the newest frame, only the rows that changed: the frame on the screen is kept to compare the next one with.
  * again: the window itself needs its picture again. At rest: one comparison of the pixels per display period. */
 static void present(int again) {
@@ -107,6 +132,8 @@ static void present(int again) {
             tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, (int)f.width, (int)f.height);
             tex_w = f.width, tex_h = f.height;
         }
+        if (visible && pos == seen_pos)
+            learn_edges(cx, cy, (int)f.width, (int)f.height);
         seen_pos = pos, seen_cursor = c->gen, seen_gamma = c->gamma_gen, cursor_h = c->h;
         SDL_Rect band = {0, y0, (int)f.width, y1 - y0};
         uint32_t pal[256];
@@ -162,7 +189,9 @@ static void send_mouse(int x, int y, int wheel, int pan) {
     if (shown.w < 2 || shown.h < 2)
         return;
     double u = (double)(x - shown.x) / (shown.w - 1), v = (double)(y - shown.y) / (shown.h - 1);
-    u = u < 0 ? 0 : u > 1 ? 1 : u, v = v < 0 ? 0 : v > 1 ? 1 : v;
+    mouse_u = u = SDL_clamp(u, 0, 1), mouse_v = v = SDL_clamp(v, 0, 1), mouse_at = SDL_GetTicks() | 1;
+    if (edges_cut)
+        u = 0.075 + 0.85 * u, v = 0.075 + 0.85 * v;
     send((PtInputEvent){.type = PT_INPUT_ABSOLUTE, .buttons = buttons, .x = (int32_t)(u * 32767),
                         .y = (int32_t)(v * 32767), .wheel = wheel, .pan = pan});
 }

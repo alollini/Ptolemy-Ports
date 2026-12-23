@@ -50,6 +50,7 @@ static void find_settings(const char *base) {
     snprintf(folder, sizeof folder, "%s/.config/Ptolemy-Ports/", home ? home : ".");
 #endif
     mkdir(folder, 0700);
+    chmod(folder, 0700); /* the Tools' channel is in it: the engine refuses a folder that others can open */
     snprintf(settings, sizeof settings, "%sprefs", folder);
 #endif
 }

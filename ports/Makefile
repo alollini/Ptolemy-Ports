@@ -14,8 +14,8 @@ T       := ..
 SRC := $(filter-out %_macos.c %/g5_bridge.c %/firmware.c,$(wildcard $(T)/src/*.c)) \
        $(filter-out %/cpu_guard.c %/cpu_access.c,$(wildcard $(T)/src/optics/*.c)) $(T)/src/optics/cpu_access.c $(T)/src/optics/cpu_guard.c \
        $(wildcard $(T)/src/optics/foundation/*.c) \
-       $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c exec_interp_stub.c jit_x86_64.c) \
-       main.c machine.c host.c host_sdl.c nohv.c
+       $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c exec_interp_stub.c) \
+       main.c machine.c translator.c host.c host_sdl.c nohv.c
 
 DEF := -DPT_NO_MAIN
 INC := $(addprefix -iquote $(T)/,include epicycle src src/optics src/optics/foundation)
