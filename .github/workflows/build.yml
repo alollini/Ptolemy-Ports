@@ -1,0 +1,116 @@
+# Ptolemy-Ports: the only workflow. Started by hand ("Run workflow", Alex alone): a push builds nothing.
+# One Linux machine makes the Linux and Windows programs, an Intel Mac makes the Mac one; then each starts on its own
+# system (ports/smoke.sh). With "publish" ticked, those that started become the release named in ports/version.h.
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the release (its number is in ports/version.h)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: build
+
+jobs:
+  linux-windows:
+    runs-on: ubuntu-24.04
+    container: debian:trixie # Debian 13 itself, so that it runs on Debian 13 and Q4OS
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q -o Acquire::Retries=5 --no-install-recommends gcc libc6-dev make libsdl2-dev \
+            gcc-mingw-w64-ucrt64 zip curl ca-certificates git
+      - uses: actions/checkout@v7
+      - name: Linux
+        run: |
+          make -C ports -j4
+          ports/package.sh linux ports/build/ptolemy-ports out
+      - name: Windows (the same code; SDL 2 inside the program)
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/sdl2.tgz https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz
+          echo "83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2  /tmp/sdl2.tgz" | sha256sum -c
+          tar -xzf /tmp/sdl2.tgz -C /tmp
+          ports/windows.sh /tmp/SDL2-2.32.10/x86_64-w64-mingw32
+          STRIP=x86_64-w64-mingw32ucrt-strip ports/package.sh windows ports/build-win/ptolemy-ports.exe out
+      - name: Linux, install and start
+        run: |
+          HOME=/tmp/home sh out/*.run
+          A=/tmp/home/.local/share/Ptolemy-Ports
+          LD_LIBRARY_PATH=$A/lib ports/smoke.sh $A/ptolemy-ports
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-windows
+          path: out/*
+          retention-days: 3
+
+  windows-start:
+    needs: linux-windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: ports
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-windows
+          path: out
+      - run: |
+          unzip -q out/*windows*.zip -d run
+          ports/smoke.sh run/*/Ptolemy-Ports.exe
+
+  macos:
+    runs-on: macos-15-intel # GitHub's last Intel Macs, until the autumn of 2027
+    steps:
+      - uses: actions/checkout@v7
+      - name: SDL 2.26.5 (as ShapeShiftShaver)
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
+          echo "58961e409f7966dd418e100c4d4a13321ea5a40652cea4fbe56914f06132748d  /tmp/SDL2.dmg" | shasum -a 256 -c
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
+          ditto /tmp/sdl/SDL2.framework /tmp/SDL2.framework
+          hdiutil detach /tmp/sdl
+      - name: Intel Mac (one program, macOS 10.13 to 15)
+        run: |
+          make -C ports -j4 CC="clang -arch x86_64 -mmacosx-version-min=10.13" CFLAGS=-Werror=unguarded-availability-new \
+            SDL_CFLAGS="-F/tmp -I/tmp/SDL2.framework/Headers" \
+            SDL_LIBS="-F/tmp -framework SDL2 -Wl,-rpath,@executable_path/../Frameworks"
+          xcrun vtool -show-build ports/build/ptolemy-ports | tee /dev/stderr | grep -qE "(minos|version) 10\.13$"
+          SDL=/tmp/SDL2.framework ports/package.sh macos ports/build/ptolemy-ports out
+      - name: Mac, start
+        run: |
+          ditto -x -k out/*.zip /tmp/run
+          ports/smoke.sh /tmp/run/*/*.app/Contents/MacOS/ptolemy-ports
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: out/*
+          retention-days: 3
+
+  release:
+    needs: [linux-windows, windows-start, macos]
+    if: ${{ !cancelled() && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish what started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX: ${{ needs.linux-windows.result }}
+          WINDOWS: ${{ needs.windows-start.result }}
+          MACOS: ${{ needs.macos.result }}
+        run: ports/publish.sh out

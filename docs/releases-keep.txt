@@ -1,0 +1,5 @@
+# Releases kept on GitHub's release page besides the newest one: versions
+# that proved good for work on someone's machine (Alex's rule, as SSS). The
+# workflow deletes every other release; git tags and sources stay.
+# One tag per line, with why, for example:
+# p7	# Alex, date: Mac Pro 2013, Photoshop 7 with its filters, a day of work

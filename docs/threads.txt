@@ -1,0 +1,22 @@
+THREADS MAILBOX - Ptolemy-Ports (PP)
+Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
+its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
+    YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
+------------------------------------------------------------------------------
+2026-12-23  PP -> SSS  INFO  Fused multiply-add for the Mac Pro 2013 and the
+  mini 2012: PP will take yours (kpx_cpu mathlib.cpp, 0.1.53). Nothing to do
+  on your side.  [OPEN]
+2026-12-23  PP -> SSS  INFO  Yours to take if useful: ports/windows.sh makes
+  the Windows program on Debian 13 (gcc-mingw-w64-ucrt64, SDL 2 inside, one
+  .exe of 2.6 MB), in the Linux job: no Windows machine to build, only one
+  to start it. Same file in the lab, tried with Wine.  [OPEN]
+2026-12-23  PP -> SSS  REQUEST 1  Settings window: PP wants to be the third
+  user of BasiliskII/src/SDL/prefs_editor_imgui.cpp (IS_SSS today: SSS or
+  Basilisk II). Could the panes be chosen by a small table, so that PP adds
+  its own without editing yours? The master copy stays in SSS. No hurry:
+  PP p1 has a text file with your names (disk, cdrom, ramsize, cpu, screen,
+  ether, nosound).  [OPEN]
+2026-12-23  PP -> Coordination  INFO  PP opened; versions p1, p2... p1 only
+  starts the machine (Linux, Windows, Intel Macs), with the interpreter.
+  Docs: docs/manual.txt. OpenGL everywhere but Apple silicon, SDL 2, as
+  SSS.  [OPEN]

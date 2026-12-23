@@ -1,0 +1,294 @@
+Ptolemy-Ports - manual                                       docs/manual.txt
+==========================================================================
+Everything needed to take the project up again from nothing. Percentages
+are confidence guesses. "Seen" = checked by us; "says X" = X's own words,
+not checked by us.
+
+ 1 The project in one page      7 The plan, and where we are
+ 2 Starting again from zero     8 Facts measured
+ 3 What exists already          9 Known traps
+ 4 Decisions and why           10 Giving back
+ 5 The files of the ports      11 Two people, two Claudes
+ 6 Versions and releases       12 Open questions, 13 Changelog
+
+
+1. THE PROJECT IN ONE PAGE
+--------------------------
+Ptolemy (dadanobel, GPL-2.0-or-later) emulates a G4 Mac on Apple silicon:
+Mac OS X 10.2-10.5, Mac OS 9.2.2, 3D on the host's card. PP carries it to
+Linux amd64, Windows, Intel Macs and the Raspberry Pi 5.
+
+Why: keep old PowerPC software alive on computers people already own, with
+little electricity. Alex's own use: Photoshop 7.0.1 in Tiger 10.4.11, with
+Focus Fixer and Neat Image, which run nowhere else.
+
+In one sentence: nearly everything exists in three trees that merge almost
+by themselves; to write: one window layer (done), one small system layer
+(done), one OpenGL renderer.
+
+
+2. STARTING AGAIN FROM ZERO
+---------------------------
+Read: CLAUDE.md, this file, docs/threads.txt here and in ShapeShiftShaver
+(SSS). Nothing else is needed; no lost conversation holds anything more.
+
+The repository: PsychoSync's main (a83c7c8, which holds upstream 1.0
+whole) + ports/ + .github/ + docs/manual.txt, threads.txt, release-notes/,
+releases-keep.txt + CLAUDE.md. One line changed in a file that is not ours:
+epicycle/exec_backend.h (PT_INTERP_ONLY). README.md is PsychoSync's, left
+alone so that merges stay easy: GitHub shows .github/README.md first.
+
+The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
+  apt install gcc clang make libsdl2-dev xvfb xdotool imagemagick
+  make -C ports -j4                     the Linux program (ports/build)
+  ports/smoke.sh ports/build/ptolemy-ports    50 s: does it start?
+  ports/tests.sh                        38 of upstream's own tests, 50 s
+Windows from Linux: Debian 13's gcc-mingw-w64-ucrt64, SDL2-devel 2.32.10
+  for mingw (address and checksum in build.yml), ports/windows.sh, then
+  wine64 to try it. Wine wants a clean environment (env -i): the lab's
+  MALLOC_ variables make it stop at once.
+macOS from Linux, a check only: pip install ziglang, then make with
+  TARGET=x86_64-apple-darwin CC="python3 -m ziglang cc -target
+  x86_64-macos.10.13", a stand-in for sys/disk.h, and SDL2.framework from
+  its .dmg (7z). It compiles and links; only GitHub's Intel Mac runs it.
+A new version: section 6.
+
+
+3. WHAT EXISTS ALREADY (23 Dec 2026)
+------------------------------------
+All GPL-2.0-or-later unless said.
+
+dadanobel/ptolemy, 1.0 (38e5607)
+  Taken as is: the machine and its devices (plain C, about 21,400 lines,
+  Voodoo included), the Radeon model without the drawing (11,700), the
+  PowerPC interpreter and MMU (3,300), the ARM64 translator, the firmware,
+  the display drivers, Ptolemy Tools.
+  Mac only, to replace: the Metal renderer (3,300), window, input and sound
+  (3,600). Left out at first: the Swift launcher (5,200), web gateway,
+  camera, H.264 decoder.
+
+PsychoSync/Ptolemy-x86_64 (a83c7c8, 18 Dec)
+  Contains upstream 1.0 whole, plus a translator PowerPC -> x86-64 (11,500
+  lines) with two modes: in a virtual machine (Intel VT-x) or as ordinary
+  code (--no-hvf). Says: the same results as the interpreter, bit for bit,
+  in its tests; Tiger and Leopard run on a 2020 iMac. Needs macOS 15 and
+  an AMD card.
+
+coreycusick/ptolemy, branch softmmu (3bf6cf8, 16 Dec)
+  The ARM64 translator as ordinary code, no hypervisor (700 lines more and
+  some changes in jit.c), for computers with 16 KB memory pages. Says: its
+  processor tests run on AArch64 Linux. Made for iOS; it is what the
+  Raspberry Pi 5 needs.
+
+linuxkid473/ppc-osx-vgpu, with G-Nug85/poweremu-qemu (QEMU, GPL-2.0)
+  The Radeon 9700 in QEMU, drawn with Metal or Vulkan. Useful as a second
+  opinion: its R300 -> GLSL translator (1,650 lines) and Vulkan back end
+  (2,360 lines). CIRE328/QEMU-MacOSPPC-Windows-Sound-3D is its Windows
+  build: Tiger and Leopard start there today, processor slower.
+
+alollini/ShapeShiftShaver (SSS)
+  Settings window (Dear ImGui), OpenGL loader without system headers
+  (rave_gl.h), exact fused multiply-add for processors without FMA3
+  (kpx_cpu mathlib.cpp, 0.1.53), Windows JIT experience, build and release
+  recipes (ours come from there).
+
+
+4. DECISIONS AND WHY
+--------------------
+Tree: start from PsychoSync's main, merge softmmu, then merge upstream at
+  each of its releases. Authors and history are kept, and their fixes come
+  with each merge. The same way as SSS with macemu.
+
+Processor, amd64 (Linux, Windows, Intel Mac): PsychoSync's translator as
+  ordinary code. One code for three systems, no right to ask for, nothing
+  to switch on in Windows. PsychoSync measured tight floating-point loops
+  about 30 % slower inside VT-x, and Tiger's installer at its first screen
+  sooner without it (16-17 s against 22-23 s). VT-x / KVM: later, only if
+  measured useful. Until it is in: the interpreter, plain C, exact, slow.
+
+Processor, Pi 5: upstream's ARM64 translator with softmmu. One processor.
+
+Drawing: one new renderer in OpenGL for all these computers; Metal stays on
+  Apple silicon. OpenGL rather than Vulkan because:
+  - it is on every machine we target: 3.1 on the Pi 5, 4.1 on the Intel
+    Macs, 4.2 or better on the old Intel and AMD cards under Linux.
+    Vulkan is not in macOS, and is incomplete on the mini 2012;
+  - SSS made the same choice and its loader can be used;
+  - the driver looks after memory and order: less code.
+  Price: first use of a shader may stutter; Apple calls OpenGL deprecated
+  (it still works). If it fails us: ppc-osx-vgpu's Vulkan. (80 %)
+  Where to cut: frontend_metal.mm names Metal on 5 of its 3,280 lines; all
+  the rest goes through PtR2Renderer (renderer.h). Make that interface free
+  of Metal types, then write the OpenGL side of it. The shader text comes
+  from shader_msl.c: C-like, a GLSL prelude of macros should carry most of
+  it. (75 %)
+  Floor: OpenGL 3.1, no storage buffer in the vertex stage (the Pi's driver
+  has none), no compute, 4 samples, textures up to 4096.
+
+Window, mouse, keyboard, sound: SDL 2, one file (ports/host_sdl.c). It
+  compares each frame with the one on the screen and draws only the rows
+  that changed: about 3 % of a core at rest in the lab.
+
+Windows: MinGW and a thin layer (ports/compat/win, 560 lines), not Cygwin:
+  Cygwin would have needed no layer, but adds its own DLL (3 MB), slower
+  files and waits, and trouble beside another Cygwin. Made on Linux in the
+  same job: one machine fewer, and the lab can make and try the same file.
+
+How many programs: one for each system.
+  macOS: one Intel program for 10.13 to 15 (Catalina, Mojave, Sequoia): a
+  Mac program names the oldest macOS it accepts and runs on all later ones.
+  Linux: one for amd64. The processor differences (MOVBE, FMA3, AVX2: not
+  on the mini 2012 and the Mac Pro 2013) are found when it starts, the
+  graphics driver comes from the system. Built on Debian 13.
+  Windows 10 and 11, 64-bit: one. The Pi 5 will be a second Linux one.
+
+Settings: the window of SSS and Basilisk II, third user of the same source,
+  same kind of text file ("name value"). Until then: the text file, and a
+  disk dropped on the window or on the program's icon is written there.
+  Default memory 1.5 GB, for every machine (ramsize 1610612736: SSS counts
+  in bytes; the engine gets --ram-mb 1536, also the most Mac OS 9 can use).
+
+2D first: Photoshop 7 needs no 3D card. Tiger can draw by itself on
+  Ptolemy's display driver; the emulated card must then not be one that
+  ATI's driver takes (small addition, 75 %).
+
+Disks: src/block.c reads a .sparsebundle folder in plain C: a Tiger disk
+  made by Ptolemy on a Mac is copied to the PC and used as it is.
+
+UNIX folder (idea, 70 %): a small file server inside the engine's own
+  network (WebDAV or NFS), which Tiger mounts from the Finder. Mac OS X
+  writes "._" AppleDouble files on such volumes: the format of SSS's UNIX
+  folder. No agent needed. Would also answer upstream's request 26.
+
+
+5. THE FILES OF THE PORTS (ports/, about 1,800 lines for three systems)
+-----------------------------------------------------------------------
+version.h        the version, only there
+main.c           start: settings, log, the engine's options, dropped disks
+host_sdl.c       window, drawing, mouse, keyboard, sound
+host.c           what only macOS has, answered "not here"
+compat/          macOS's names that upstream's C uses, for the others;
+                 included first in every file (-include), never on macOS
+compat/win/      POSIX for Windows; pp_win.c alone sees windows.h
+Makefile         one for all; firmware.c's main() is renamed there
+openbios-ppc     the machine's firmware, made by rom.sh from
+                 firmware/openbios; to the byte that of Ptolemy 1.0
+smoke.sh, tests.sh, package.sh, windows.sh, publish.sh, package/, icon/
+                 each says what it does in its first lines
+The icon: the lighthouse the Ptolemies built at the port of Alexandria.
+
+
+6. VERSIONS AND RELEASES
+------------------------
+p1, p2, p3... (Alex, 23 Dec). To make one:
+  1. ports/version.h; docs/release-notes/pN.md; this file; threads.txt.
+  2. ports/smoke.sh and ports/tests.sh in the lab, also the Windows build.
+  3. push to main (builds nothing).
+  4. Alex: GitHub, Actions, build, Run workflow, tick "publish".
+The workflow (.github/workflows/build.yml) makes Linux and Windows on one
+machine and the Mac program on an Intel Mac, starts each on its own system
+(smoke.sh: the firmware's page must be the right one, to the pixel), then
+publishes those that started; a system that failed is named in the release
+and nothing else waits for it. A release is never replaced: next number.
+Older releases go, except those in docs/releases-keep.txt; tags stay.
+
+
+7. THE PLAN, AND WHERE WE ARE
+-----------------------------
+M1  Linux amd64
+    [done, p1] the machine starts with the interpreter: firmware, screen,
+    keyboard, disk, network; the same on Windows (Wine) and built for macOS.
+    [next] Alex's clean Tiger in the lab; the translator (section 12).
+    Done when: Tiger's desktop is seen in a screenshot.
+M2  Usable: Linux and Windows
+    settings window, sound and network heard and seen in Tiger, 2D.
+    Done when: Photoshop 7.0.1 and its two filters work on the Mac Pro 2013
+    (Alex), and Tiger starts on ccmac6100's Windows PC.
+M3  The graphics card (OpenGL)
+    Done when: Tiger says Quartz Extreme and Core Image are supported, and
+    upstream's own drawing tests agree with Apple's software renderer.
+M4  Raspberry Pi 5 (merge softmmu)
+M5  Intel Macs, everything the others have
+M6  UNIX folder, installing from a DVD image, Mac OS 9.2.2
+
+
+8. FACTS MEASURED (seen, 23 Dec, in the lab unless said)
+--------------------------------------------------------
+- Upstream's machine on Linux: 52 of 59 plain C files compile as they are,
+  all with ports/compat; 14 functions were missing at the link. On Windows
+  53 as they are, 10 need compat/win. On macOS all, for Intel 10.13.
+- 38 of upstream's own tests pass on Linux (disk, NVRAM, network, ATA,
+  interpreter, MMU, the card's front end); 35 of them on the Windows build
+  under Wine, the other 3 use things of Unix (symbolic links, access modes,
+  pairs of local sockets). One, optics-cp-thread, measures time: it failed
+  once while the lab was busy.
+- The firmware's page is the same picture, to the pixel, on both.
+- The interpreter needs about 15 s to reach the firmware's prompt; its
+  address translation has no memory of the last pages. Compiler options
+  change nothing. One core is busy at the prompt: the firmware polls.
+- The firmware built in the lab (gcc 13.3) is Ptolemy 1.0's, byte for byte.
+- Merging softmmu into PsychoSync's main: 3 files in conflict, 7 places
+  (README.md 2, tools/build-optics.sh 4, epicycle/jit.c 1: keep the side
+  with link_old_entries).
+- PsychoSync's translator compiles on Linux (clang 18, no warning). For the
+  link, 12 pt_x64_hvf_* functions must answer "no virtual machine". Not
+  run: section 12.
+
+
+9. KNOWN TRAPS
+--------------
+- Processors before Haswell (mini 2012, Mac Pro 2013): MOVBE has a
+  replacement in the translator, FMA3 has none: fmadd and its family leave
+  for a C routine. Take SSS's integer one, then count.
+- Windows: the translated code follows the System V convention. Mark the
+  helpers and the entry point sysv_abi, as SSS did (0.1.64). long is 32
+  bits. MinGW's threads wait by the wall clock only, in milliseconds:
+  pp_cond_timedwait. The engine's own header io.h hides MinGW's: its
+  folders are given with -iquote, not -I.
+- Windows, to do: Ptolemy Tools' channel (a local socket whose path must
+  begin with "/" for upstream), real CD drives, ping.
+- PsychoSync reserves 512 MB for translated code. Make it a setting, 64 to
+  128 MB by default.
+- macOS: GNU make is 3.81 there.
+- Raspberry Pi OS Lite with X11: Xorg stops without
+  /etc/X11/xorg.conf.d/99-v3d.conf.
+- Upstream's application also carries ATI's and 3dfx's Mac OS 9 drivers
+  (its THIRD-PARTY.md says why). PP does not: Tiger does not need them.
+
+
+10. GIVING BACK
+---------------
+dadanobel works on Ptolemy in their free time and closed "Linux support?"
+(41, opened 13 Dec) as not planned. So: ask for nothing, keep the reports
+of our builds here, thank dadanobel by name. Write once, when M1 works, with
+something useful in hand. Then small, separate, tested pull requests, only
+where they help Ptolemy too: portable fixes, the renderer interface without
+Metal types, the shared folder (26), faults found by comparing hosts.
+PsychoSync and coreycusick: the same, for their files. SSS: settings
+window, what we learn on Windows.
+
+
+11. TWO PEOPLE, TWO CLAUDES
+---------------------------
+ccmac6100 is the tester for Windows. Whoever sends code does it from a fork,
+by pull request: the usual way, and the safe one, since the right to write
+here also gives the workflow and any secret kept in the repository.
+
+
+12. OPEN QUESTIONS
+------------------
+- The translator has not been run by us. On 23 Dec the lab's automatic
+  check refused the command that would have built PsychoSync's test of it
+  and run it. Alex was asked: do it only after his yes, and not in any
+  roundabout way before.
+- Lab disk: Alex's clean Tiger (about 4 GB zipped), wanted now. Never his
+  own Tiger: keychains and personal data.
+- Speed on the Mac Pro 2013 and on the Pi 5: not known before the
+  translator runs.
+
+
+13. CHANGELOG
+-------------
+2026-12-23  p1: window, sound, input, settings file, dropped disks;
+            Windows layer; Mac program; workflow; upstream's tests.
+2026-12-23  Inventory, merge trial, decisions, plan.
