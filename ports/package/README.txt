@@ -25,6 +25,11 @@ YOUR DISK
   written to.
   Another disk: drop it on the window too; it is used at the next start.
 
+FILES AND PROGRAMS FOR THE MAC
+  A CD or DVD image dropped on the window while the Mac runs is on its
+  desktop a few seconds later. To send files this way, put them in an .iso
+  image first. The clipboard and files dropped one by one: not yet.
+
 STOP
   Close the window: the Mac asks whether to shut down, Return says yes.
   Closing it again within 20 seconds is like pulling the plug.
@@ -36,7 +41,7 @@ KEYBOARD
   Control-Return: full screen, and back. In full screen, on Linux and
   Windows, every shortcut goes to the Mac (Command-Tab too).
 
-FILES
+WHERE THINGS ARE
            settings (text)                    what happened (send it with
                                               any problem)
   Linux    ~/.config/Ptolemy-Ports/prefs      log.txt, same folder

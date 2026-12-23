@@ -226,7 +226,7 @@ M1  Linux amd64
     [done, 23 Dec, p2] Tiger 10.4.11's desktop in under 30 s in the lab, on
     Linux and with the Windows program under Wine.
 M2  Usable: Linux and Windows
-    [done] sound, network (Safari), full screen, keyboards, restart.
+    [done] sound, network (Safari), full screen, keyboards, restart, CDs.
     [next] what Alex finds; the settings window; Ptolemy Tools on Windows;
     clipboard; files dropped on the window.
     Done when: Photoshop 7.0.1 and its two filters work on the Mac Pro 2013
@@ -296,6 +296,8 @@ M6  UNIX folder, installing from a DVD image, Mac OS 9.2.2
   until it is pressed again (SSS has a cure, fix_stuck_modifiers). In full
   screen SDL grabs the keyboard (Linux, Windows), and must be told to leave
   Alt-Tab alone.
+- PT_MEDIA_OPTICAL is 0: a CD image dropped on the window was ignored
+  without a word until the test with a real one.
 - The Tools' channel wants a private settings folder (0700), or the engine
   stops at its start.
 - Raspberry Pi OS Lite with X11: Xorg stops without

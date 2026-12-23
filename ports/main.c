@@ -6,6 +6,7 @@
 #include "version.h"
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
+#include <errno.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
@@ -113,7 +114,7 @@ static char *present(const char *name) {
     return path;
 }
 static int again; /* a first disk was dropped on the window: start with it */
-/* PT_MEDIA_DISK, PT_MEDIA_OPTICAL, or 0 after telling the user why not. */
+/* PT_MEDIA_DISK, PT_MEDIA_OPTICAL (which is 0), or PT_MEDIA_ATTACH after telling the user why not. */
 static int kind_of(const char *path) {
     struct stat st;
     int kind = !stat(path, &st) && S_ISDIR(st.st_mode) ? PT_MEDIA_DISK : pt_block_media(path);
@@ -121,17 +122,23 @@ static int kind_of(const char *path) {
         return kind;
     say("This is not a disk that this version reads. It reads a .sparsebundle folder made by Ptolemy, a raw disk "
         "image, and a CD or DVD image (.iso, .cdr). Compressed images (.dmg) must be converted first.");
-    return 0;
+    return PT_MEDIA_ATTACH;
 }
 /* A disk or a CD image dropped on the window. A machine without any starts again with it; a running one gets the CD in
  * its drive at once, and a disk at the next start. */
 int pp_dropped(const char *path, int (*insert)(const char *, int)) {
     int kind = kind_of(path), empty = !*setting("disk", "") && !*setting("cdrom", "");
-    if (!kind)
+    if (kind == PT_MEDIA_ATTACH)
         return 0;
-    if (kind == PT_MEDIA_OPTICAL && !empty)
-        insert(path, 0);
-    else
+    if (kind == PT_MEDIA_OPTICAL && !empty) {
+        int e = insert(path, 0);
+        if (e) {
+            char text[160];
+            snprintf(text, sizeof text, "The CD was not put in the drive: %s.",
+                     e == EPERM ? "the Mac is using the one that is there, eject it first" : strerror(e));
+            say(text);
+        }
+    } else
         set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", path);
     if (kind == PT_MEDIA_DISK && !empty)
         say("This disk will be used at the next start.");
@@ -157,8 +164,8 @@ int main(int argc, char **argv) {
             fclose(f);
         }
     }
-    int kind = argc > 1 ? kind_of(argv[1]) : 0; /* a disk dropped on the program's icon */
-    if (kind)
+    int kind = argc > 1 ? kind_of(argv[1]) : PT_MEDIA_ATTACH; /* a disk dropped on the program's icon */
+    if (kind != PT_MEDIA_ATTACH)
         set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", argv[1]);
     static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], log[PATH_MAX + 16], ram[16], mode[32];
     snprintf(log, sizeof log, "%slog.txt", folder);
