@@ -286,10 +286,16 @@ M6  UNIX folder, installing from a DVD image, Mac OS 9.2.2
   time. compat's poll() says it as macOS does. Look at the system time of
   each thread (/proc/PID/task/*/stat) when something new comes in.
 - macOS: GNU make is 3.81 there.
-- GitHub's Windows machine has 7z but no unzip; its Intel Mac is slow.
+- GitHub's Windows machine has 7z but no unzip; its Intel Mac is slow. The
+  Windows program was tried with Wine only: the first run on a real Windows
+  is GitHub's, p2's workflow.
+- Two starts at once: the second one ends by itself (the lock beside
+  nvram.bin), so two machines never write to the same disk.
 - Window managers keep shortcuts for themselves: Alt-Space folded the window
-  in the lab and looked like a black screen. In full screen SDL grabs the
-  keyboard (Linux, Windows), and must be told to leave Alt-Tab alone.
+  in the lab and looked like a black screen; and the Mac keeps Command down
+  until it is pressed again (SSS has a cure, fix_stuck_modifiers). In full
+  screen SDL grabs the keyboard (Linux, Windows), and must be told to leave
+  Alt-Tab alone.
 - The Tools' channel wants a private settings folder (0700), or the engine
   stops at its start.
 - Raspberry Pi OS Lite with X11: Xorg stops without
