@@ -5,11 +5,11 @@ Ptolemy, by dadanobel, emulates a PowerPC G4 Mac on Apple silicon. This is
 the same machine on Linux, on Windows and on Intel Macs.
 
 WHAT THIS VERSION DOES
-  It starts the machine: its firmware, screen, keyboard, mouse, sound and
-  network. The PowerPC is still interpreted, one instruction after the
-  other: exact, but slow. Mac OS X has not been tried with it yet, and
-  there is no 3D. It is here to find out whether the program starts well on
-  many different computers. Thank you for trying it.
+  It runs Mac OS X 10.4.11 Tiger: desktop, Finder, network, sound. The
+  PowerPC is translated for this processor. Everything is drawn by the
+  processor: no 3D card for the Mac yet (no Quartz Extreme, no Core Image),
+  and no window for the settings. Other versions of Mac OS were not tried.
+  This is for testers. Thank you for trying it.
 
 START
   Linux    menu: System, Ptolemy-Ports (or its icon on the desktop)
@@ -17,13 +17,17 @@ START
            More info, Run anyway.
   Mac      the first time: System Settings, Privacy and Security, Open
            Anyway (macOS 14 and older: Control-click the program, Open).
-  The window stays black for 10 to 20 seconds, then becomes white: the
-  firmware says that it finds no system, and waits at "0 >".
 
 YOUR DISK
   Drop it on the window: a disk made by Ptolemy (the folder whose name ends
   in .sparsebundle), a raw disk image, or a CD or DVD image (.iso, .cdr).
-  The machine starts again with it. USE A COPY: it is written to.
+  The machine starts again with it, and remembers it. USE A COPY: it is
+  written to.
+  Another disk: drop it on the window too; it is used at the next start.
+
+STOP
+  Close the window: the Mac asks whether to shut down, Return says yes.
+  Closing it again within 20 seconds is like pulling the plug.
 
 KEYBOARD
   PC keyboard: Command is Alt, Option is the Windows key, as they are
@@ -37,7 +41,8 @@ FILES
            program
   Mac      ~/Library/Application Support/     log.txt, same folder
            Ptolemy-Ports/prefs
-  Memory: 1.5 GB (the line ramsize, in bytes).
+  ramsize: memory in bytes (1.5 GB). jit false: without the translator,
+  slow, to compare when something goes wrong.
 
   Problems: https://github.com/alollini/Ptolemy-Ports/issues
   (here, please, not to dadanobel).

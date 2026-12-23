@@ -63,8 +63,8 @@ jobs:
         with:
           name: linux-windows
           path: out
-      - run: |
-          unzip -q out/*windows*.zip -d run
+      - run: | # this machine has 7z, no unzip
+          7z x -y -orun out/*windows*.zip
           ports/smoke.sh run/*/Ptolemy-Ports.exe
 
   macos:

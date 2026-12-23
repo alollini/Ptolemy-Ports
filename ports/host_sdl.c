@@ -29,6 +29,7 @@ static SDL_Rect shown; /* where the guest's picture is, in the window's points *
 static unsigned buttons;
 static double mouse_u, mouse_v; /* the mouse over the guest's picture, 0 to 1, as last sent, and when */
 static Uint32 mouse_at;
+static int seen_pointer; /* the guest has shown a pointer: a system runs */
 static int edges_cut = 1; /* see learn_edges(); 1 as in 10.4.11, the likeliest guest */
 static void send_mouse(int x, int y, int wheel, int pan);
 
@@ -161,6 +162,7 @@ static void present(int again) {
             again = 1;
         }
         pthread_mutex_unlock(&c->lock);
+        seen_pointer |= visible;
         SDL_ShowCursor(visible ? SDL_DISABLE : SDL_ENABLE); /* one pointer: the guest's as soon as it has one */
         PtRadeonFrame old = held;
         held = f, f = old;
@@ -306,8 +308,18 @@ int pt_stand_window_main(PtStandWindow *w) {
                 if (pp_dropped(e.drop.file, w->media))
                     atomic_store(w->stop, 1);
                 SDL_free(e.drop.file);
-            } else if (e.type == SDL_QUIT)
-                atomic_store(w->stop, 1); /* the machine closes its disk and ends; then `ended` comes */
+            } else if (e.type == SDL_QUIT) {
+                /* While a system runs, the close box is the Mac's power key: the system itself then offers Shut Down.
+                 * Again within 20 s, or before any system runs, it is the plug: the machine closes its disk and ends,
+                 * and `ended` comes. */
+                static Uint32 asked;
+                if (seen_pointer && (!asked || SDL_GetTicks() - asked > 20000)) {
+                    asked = SDL_GetTicks() | 1;
+                    send((PtInputEvent){.type = PT_INPUT_KEY, .usage = SDL_SCANCODE_POWER, .pressed = 1});
+                    send((PtInputEvent){.type = PT_INPUT_KEY, .usage = SDL_SCANCODE_POWER});
+                } else
+                    atomic_store(w->stop, 1);
+            }
             else
                 event(&e, &again);
         }
