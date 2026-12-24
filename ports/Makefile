@@ -3,6 +3,7 @@
 # and Intel Macs:   make -C ports -j4          -> ports/build/ptolemy-ports
 # Nothing of upstream is changed for it: what macOS has and the others lack comes from ports/compat.
 CC      ?= cc
+CXX     ?= c++
 WINDRES ?= windres
 B       ?= build
 SDL_CFLAGS ?= $(shell sdl2-config --cflags)
@@ -15,7 +16,7 @@ SRC := $(filter-out %_macos.c %/g5_bridge.c %/firmware.c %/net_user.c,$(wildcard
        $(filter-out %/cpu_guard.c %/cpu_access.c,$(wildcard $(T)/src/optics/*.c)) $(T)/src/optics/cpu_access.c $(T)/src/optics/cpu_guard.c \
        $(wildcard $(T)/src/optics/foundation/*.c) \
        $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c) \
-       main.c machine.c translator.c net.c nfs.c tools.c host.c host_sdl.c nohv.c
+       main.c machine.c translator.c net.c nfs.c tools.c host.c host_sdl.c nohv.c settings.cpp sss/imgui_unity.cpp
 
 DEF := -DPT_NO_MAIN
 INC := $(addprefix -iquote $(T)/,include epicycle src src/optics src/optics/foundation)
@@ -36,7 +37,7 @@ endif
 OBJ := $(addprefix $(B)/,$(addsuffix .o,$(basename $(subst $(T)/,,$(SRC)))))
 all: $(B)/ptolemy-ports$(EXE)
 $(B)/ptolemy-ports$(EXE): $(OBJ)
-	$(CC) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) $(LIB)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) $(LIB)
 $(B)/%.o: $(T)/%.c
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 $(OPT) $(CFLAGS) $(DEF) $(INC) -MMD -c $< -o $@
@@ -44,6 +45,9 @@ $(B)/compat/win/pp_win.o: INC :=
 $(B)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 -Wall -Wextra $(OPT) $(CFLAGS) $(DEF) $(INC) $(SDL_CFLAGS) -MMD -c $< -o $@
+$(B)/%.o: %.cpp # the settings window, as it comes from ShapeShiftShaver
+	@mkdir -p $(@D)
+	$(CXX) -std=c++17 -w $(OPT) $(CFLAGS) $(SDL_CFLAGS) -MMD -c $< -o $@
 $(B)/win.o: win.rc version.h icon/ptolemy-ports.ico
 	$(WINDRES) $< -O coff -o $@
 clean:

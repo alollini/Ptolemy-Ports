@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Ptolemy-Ports: upstream's machine, src/firmware.c, whole and untouched, compiled from here with its main() renamed
- * and three things added.
+ * and four things added.
  *
  * The page of a machine without a system says what to do here, not in Ptolemy's own menus.
  *
@@ -11,20 +11,29 @@
  * driver is read). Mac OS X then draws with the processor.
  *
  * A network card that loses nothing. It keeps ten packets or so until the guest takes them, and of what came faster half
- * was lost and sent again. The others now wait in the network's queue: the card asks for them as soon as it has room. */
+ * was lost and sent again. The others now wait in the network's queue: the card asks for them as soon as it has room.
+ *
+ * "Restart" in Mac OS X reads the settings again: the program starts anew by itself, as main.c does, not with its old options. */
 #include "net_user.h"
 #include "nvram.h"
 #include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static uint8_t pp_fw_read(PtFwCfg *f);
 static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value);
 static PtNetIo pp_user_net_io(PtUserNet *h);
+static int start_anew(const char *path, char *const *options) {
+    char *alone[] = {(char *)path, NULL};
+    return execv(path, getenv("PP_SETTINGS") ? alone : options);
+}
 #define pt_fw_read pp_fw_read
 #define pt_nvram_set_of pp_nvram_set_of
 #define pt_user_net_io pp_user_net_io
+#undef execv
+#define execv start_anew
 #define main pt_engine_main
 #include "../src/firmware.c"
 #undef main

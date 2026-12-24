@@ -258,23 +258,34 @@ static int hid_apple(const char *swap) { /* Linux itself can exchange an Apple k
     return c != '0' && c != 'N';
 }
 #endif
-static void find_modkeys(void) {
-    const char *wish = getenv("PP_MODKEYS");
+/* What the setting means when it says nothing; the settings window shows it. */
+const char *pp_modkeys(void) {
+    static char keys[4];
+    strcpy(keys, "cmo");
 #ifdef __APPLE__
-    strcpy(modkeys, "com");
+    strcpy(keys, "com");
 #elif defined __linux__
-    char line[256];
-    FILE *f = fopen("/proc/bus/input/devices", "r");
+    char line[256] = "";
+    FILE *f = fopen("/sys/class/dmi/id/sys_vendor", "r"); /* a computer made by Apple: a Mac keyboard, whoever made it */
+    if (f) {
+        if (fgets(line, sizeof line, f) && strstr(line, "Apple"))
+            strcpy(keys, "com");
+        fclose(f);
+    }
+    f = fopen("/proc/bus/input/devices", "r");
     for (int apple = 0; f && fgets(line, sizeof line, f);)
         if (*line == 'I') /* the maker: Apple on a cable, Apple on Bluetooth */
             apple = strstr(line, "Vendor=05ac") || strstr(line, "Vendor=004c");
         else if (*line == 'H' && apple && strstr(line, "sysrq")) /* it has a left Alt key: a keyboard */
-            strcpy(modkeys, hid_apple("swap_ctrl_cmd") ? "moc" : hid_apple("swap_opt_cmd") ? "cmo" : "com");
+            strcpy(keys, hid_apple("swap_ctrl_cmd") ? "moc" : hid_apple("swap_opt_cmd") ? "cmo" : "com");
     if (f)
         fclose(f);
 #endif
-    if (wish && strlen(wish) == 3 && strspn(wish, "com") == 3)
-        strcpy(modkeys, wish);
+    return keys;
+}
+static void find_modkeys(void) {
+    const char *wish = getenv("PP_MODKEYS");
+    strcpy(modkeys, wish && strlen(wish) == 3 && strspn(wish, "com") == 3 ? wish : pp_modkeys());
 }
 /* SDL's scancodes are the USB keyboard's own numbers: nothing else to translate. */
 static unsigned usage(SDL_Scancode s) {
@@ -334,8 +345,25 @@ static void x11_mods(const SDL_SysWMmsg *m) {
             }
 }
 #endif
+void pp_session_settings(int (*insert)(const char *, int)); /* main.c */
+static int uncovered(void *unused, SDL_Event *e) { /* the settings window has the events: it is moved over ours */
+    if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_EXPOSED && e->window.windowID == SDL_GetWindowID(win))
+        present(1);
+    return unused != NULL;
+}
 static void event(const SDL_Event *e, int *again) {
     int x, y;
+    if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_COMMA && e->key.keysym.mod & KMOD_CTRL) { /* as ShapeShiftShaver */
+        buttons = held_mods = 0;
+        send((PtInputEvent){.type = PT_INPUT_RELEASE});
+        SDL_ShowCursor(SDL_ENABLE);
+        SDL_AddEventWatch(uncovered, NULL);
+        pp_session_settings(cfg->media);
+        SDL_DelEventWatch(uncovered, NULL);
+        find_modkeys();
+        *again = 1;
+        return;
+    }
     switch (e->type) {
     case SDL_KEYDOWN:
     case SDL_KEYUP: {

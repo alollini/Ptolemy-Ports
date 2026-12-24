@@ -4,6 +4,7 @@
  * Started with options of its own ("--rom ..."), it hands them to the engine as they are: tests, and a restart. */
 #include "block.h"
 #include "nfs.h"
+#include "settings.h"
 #include "tools.h"
 #include "version.h"
 #define SDL_MAIN_HANDLED
@@ -25,20 +26,23 @@ static const char FIRST[] =
         "# Ptolemy-Ports settings, one \"name value\" a line (the names of ShapeShiftShaver).\n"
         "# disk: a disk made by Ptolemy (the .sparsebundle folder) or a raw disk image; work on a copy.\n"
         "# cdrom: a CD or DVD image, .iso or .cdr; bootcd true starts from it.\n"
-        "# cpu: 750 (G3), 7400, 7447a or 7455 (G4). screen: win/width/height.\n"
+        "# cpu: 750 (G3), 7400, 7447a or 7455 (G4); cpus 2: two of them. screen: win/width/height.\n"
         "# modkeys: Ctrl, Alt and Windows (Command) keys give c Control, o Option, m Command: com, cmo...\n"
+        "# nogui true: no settings window at the start; Ctrl and the comma show it during a session.\n"
         "# extfs: a folder of this computer that Mac OS X shows on its desktop, as the volume " PP_NFS_NAME ".\n"
         "disk\n"
         "cdrom\n"
         "bootcd false\n"
         "ramsize 1610612736\n"
         "cpu 7447a\n"
+        "cpus 1\n"
         "jit true\n"
         "screen win/1024/768\n"
         "modkeys\n"
         "extfs\n"
         "ether slirp\n"
-        "nosound false\n";
+        "nosound false\n"
+        "nogui false\n";
 
 static char folder[PATH_MAX], settings[PATH_MAX + 16];
 
@@ -77,7 +81,7 @@ static void clean(void) { /* the Tools' channels left by programs that were kill
 }
 #endif
 /* The value of a setting, or what it is without one. The last line of a name wins. */
-static const char *setting(const char *name, const char *otherwise) {
+const char *pp_setting(const char *name, const char *otherwise) {
     static char value[8][PATH_MAX];
     static unsigned next;
     char line[PATH_MAX], *out = value[next++ % 8];
@@ -93,9 +97,10 @@ static const char *setting(const char *name, const char *otherwise) {
         fclose(f);
     return out;
 }
-static int yes(const char *name) { return !strcmp(setting(name, "false"), "true"); }
+const char *pp_settings_file(void) { return settings; }
+static int yes(const char *name) { return !strcmp(pp_setting(name, "false"), "true"); }
 /* Writes one setting; the other lines, the user's own notes included, stay as they are. */
-static void set(const char *name, const char *value) {
+void pp_set(const char *name, const char *value) {
     char line[PATH_MAX], *old = NULL;
     size_t bytes = 0, n = strlen(name);
     FILE *f = fopen(settings, "r");
@@ -123,7 +128,7 @@ static void say(const char *text) {
 }
 /* The path of a disk in the settings; without it, and said so, when it is not there (another drive unplugged). */
 static char *present(const char *name) {
-    char text[PATH_MAX + 64], *path = strdup(setting(name, ""));
+    char text[PATH_MAX + 64], *path = strdup(pp_setting(name, ""));
     struct stat st;
     if (path && *path && stat(path, &st)) {
         snprintf(text, sizeof text, "Not found, starting without it:\n%s", path);
@@ -157,11 +162,33 @@ static int kind_of(const char *path, int quiet) {
         "image, and a CD or DVD image (.iso, .cdr). Compressed images (.dmg) must be converted first.");
     return PT_MEDIA_ATTACH;
 }
+static void put_cd(const char *path, int (*insert)(const char *, int)) {
+    int e = insert(path, 0);
+    if (e) {
+        char text[160];
+        snprintf(text, sizeof text, "The CD was not put in the drive: %s.",
+                 e == EPERM ? "the Mac is using the one that is there, eject it first" : strerror(e));
+        say(text);
+    }
+}
+/* The settings window during a session: the folder, the CD and the keys change at once, the rest at the next start. */
+void pp_session_settings(int (*insert)(const char *, int)) {
+    char *shared = strdup(pp_setting("extfs", "")), *cd = strdup(pp_setting("cdrom", ""));
+    if (shared && cd && pp_settings_window(NULL, 1)) {
+        const char *s = pp_setting("extfs", ""), *c = pp_setting("cdrom", "");
+        if (*s && strcmp(s, shared))
+            share(s);
+        if (*c && strcmp(c, cd))
+            put_cd(c, insert);
+        setenv("PP_MODKEYS", pp_setting("modkeys", ""), 1); /* host_sdl.c */
+    }
+    free(shared), free(cd);
+}
 /* Dropped on the window. A disk or a CD image: a machine without any starts again with it; a running one gets the CD in
  * its drive at once, and a disk at the next start. A folder becomes the Unix folder. Another file: a copy goes to the
  * guest's desktop. */
 int pp_dropped(const char *path, int (*insert)(const char *, int)) {
-    int empty = !*setting("disk", "") && !*setting("cdrom", ""), kind = kind_of(path, !empty);
+    int empty = !*pp_setting("disk", "") && !*pp_setting("cdrom", ""), kind = kind_of(path, !empty);
     if (kind == PT_MEDIA_ATTACH && !empty && is_folder(path)) {
         char text[PATH_MAX + 200];
         int answer = 0;
@@ -171,7 +198,7 @@ int pp_dropped(const char *path, int (*insert)(const char *, int)) {
                                                     {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Share"}};
         const SDL_MessageBoxData box = {0, NULL, "Ptolemy-Ports", text, 2, buttons, NULL};
         if (!SDL_ShowMessageBox(&box, &answer) && answer) {
-            set("extfs", path);
+            pp_set("extfs", path);
             share(path);
         }
         return 0;
@@ -181,16 +208,10 @@ int pp_dropped(const char *path, int (*insert)(const char *, int)) {
             say("In this version, files go to Mac OS X through a folder: drop the folder that holds this file.");
         return 0;
     }
-    if (kind == PT_MEDIA_OPTICAL && !empty) {
-        int e = insert(path, 0);
-        if (e) {
-            char text[160];
-            snprintf(text, sizeof text, "The CD was not put in the drive: %s.",
-                     e == EPERM ? "the Mac is using the one that is there, eject it first" : strerror(e));
-            say(text);
-        }
-    } else
-        set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", path);
+    if (kind == PT_MEDIA_OPTICAL && !empty)
+        put_cd(path, insert);
+    else
+        pp_set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", path);
     if (kind == PT_MEDIA_DISK && !empty)
         say("This disk will be used at the next start.");
     return again = empty;
@@ -217,7 +238,10 @@ int main(int argc, char **argv) {
     }
     int kind = argc > 1 ? kind_of(argv[1], 0) : PT_MEDIA_ATTACH; /* a disk dropped on the program's icon */
     if (kind != PT_MEDIA_ATTACH)
-        set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", argv[1]);
+        pp_set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", argv[1]);
+    else if (!getenv("PP_NOGUI") && (!yes("nogui") || (!*pp_setting("disk", "") && !*pp_setting("cdrom", ""))) &&
+             !pp_settings_window(NULL, 0))
+        return 0;
     static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], log[PATH_MAX + 16], ram[16], mode[32];
     snprintf(log, sizeof log, "%slog.txt", folder);
     if (!isatty(2) && !freopen(log, "w", stderr))
@@ -226,17 +250,19 @@ int main(int argc, char **argv) {
     snprintf(rom, sizeof rom, "%sopenbios-ppc", base);
     snprintf(nvram, sizeof nvram, "%snvram.bin", folder);
     snprintf(tools, sizeof tools, "%stools.%d", folder, (int)getpid());
-    unsigned long long bytes = strtoull(setting("ramsize", "1610612736"), NULL, 10);
+    unsigned long long bytes = strtoull(pp_setting("ramsize", "1610612736"), NULL, 10);
     unsigned mb = (unsigned)(bytes <= 8192 ? bytes : bytes >> 20); /* bytes, as ShapeShiftShaver; a small number: MB */
     mb = mb < 512 ? 512 : mb > 2048 ? 2048 : mb & ~63u;
     snprintf(ram, sizeof ram, "%u", mb);
     unsigned w = 1024, h = 768;
-    sscanf(setting("screen", "win/1024/768"), "%*[^/]/%u/%u", &w, &h);
+    sscanf(pp_setting("screen", "win/1024/768"), "%*[^/]/%u/%u", &w, &h);
     snprintf(mode, sizeof mode, "%ux%u", w, h);
-    setenv("PT_EDID_MODE", mode, 0);
-    setenv("PP_MODKEYS", setting("modkeys", ""), 0); /* host_sdl.c */
+    int anew = getenv("PP_SETTINGS") != NULL; /* started by itself: the settings may have changed since */
+    setenv("PT_EDID_MODE", mode, anew);
+    setenv("PT_CPUS", pp_setting("cpus", "1"), anew);
+    setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
 
-    char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(setting("cpu", "7447a"));
+    char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(pp_setting("cpu", "7447a"));
     static char *a[40];
     int n = 0;
     a[n++] = argv[0];
@@ -248,10 +274,10 @@ int main(int argc, char **argv) {
     if (strlen(tools) < 100) /* a socket's name is short: 104 bytes at most on macOS */
         ADD("--agent-socket"), ADD(tools), pp_tools_start(tools);
 #endif
-    if (*setting("extfs", ""))
-        share(setting("extfs", ""));
+    if (*pp_setting("extfs", ""))
+        share(pp_setting("extfs", ""));
     ADD("--of"), ADD("auto-boot?=true");
-    if (!strcmp(setting("jit", "true"), "false"))
+    if (!strcmp(pp_setting("jit", "true"), "false"))
         ADD("--interpreter"); /* one instruction after the other: slow, to compare when something goes wrong */
     if (!disk || !cd || !cpu)
         return 1;
@@ -264,11 +290,13 @@ int main(int argc, char **argv) {
         if (yes("bootcd") || !*disk)
             ADD("--boot-cd");
     }
-    if (strcmp(setting("ether", "slirp"), "none"))
+    if (strcmp(pp_setting("ether", "slirp"), "none"))
         ADD("--network-user");
     if (!yes("nosound"))
         ADD("--audio");
     fprintf(stderr, "Ptolemy-Ports " PP_VERSION "; settings: %s\n", settings);
+    setenv("PP_NOGUI", "1", 1); /* when it starts itself again: here below, and for a Restart (machine.c) */
+    setenv("PP_SETTINGS", "1", 1);
     int code = pt_engine_main(n, a);
     static char self[PATH_MAX];
     uint32_t size = sizeof self;

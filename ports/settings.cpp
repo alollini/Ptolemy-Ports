@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Ptolemy-Ports: the settings window. It is ShapeShiftShaver's and Basilisk II's (sss/prefs_editor_imgui.cpp, one file for
+// the three programs: the look, the fields, the file picker, the buttons) with this program's panes.
+#define PTOLEMY_PORTS 1
+#include "settings.h"
+#include "version.h"
+#include <SDL.h>
+#include <map>
+#include <string>
+#include <sys/stat.h>
+
+// ---- what that file asks of its program: the settings, in memory until Save or Start ---------------------------------
+static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"screen", "win/1024/768"},
+	{"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"}, {"ramsize", "1610612736"}, {"cpu", "7447a"}, {"cpus", "1"},
+	{"jit", "true"}, {"nogui", "false"}};
+static std::map<std::string, std::string> now, saved;
+static const char *PrefsFindString(const char *name, int i = 0) { return i || now[name].empty() ? NULL : now[name].c_str(); }
+static void PrefsReplaceString(const char *name, const char *v, int = 0) { now[name] = v; }
+static void PrefsAddString(const char *name, const char *v) { now[name] = v; }
+static void PrefsRemoveItem(const char *name, int = 0) { now[name].clear(); }
+static bool PrefsFindBool(const char *name) { return now[name] == "true"; }
+static void PrefsReplaceBool(const char *name, bool v) { now[name] = v ? "true" : "false"; }
+static int PrefsFindInt32(const char *name)		// memory: bytes in the file, megabytes here
+{
+	const long long v = atoll(now[name].c_str());
+	return (int)(v > 8192 ? v >> 20 : v);
+}
+static void PrefsReplaceInt32(const char *name, int v) { now[name] = std::to_string((long long)v << 20); }
+static void SavePrefs(void)
+{
+	for (auto &a : all)
+		if (now[a[0]] != saved[a[0]])
+			pp_set(a[0], now[a[0]].c_str());
+	saved = now;
+}
+static const char *PrefsFilePath(void) { return pp_settings_file(); }
+static void *PrefsCopy(void) { return NULL; }
+static void PrefsPutBack(void *) {}
+static void ZapPRAM(void) {}
+typedef Uint32 uint32;
+enum { PREFS_EDITOR_QUIT, PREFS_EDITOR_START, PREFS_EDITOR_CLASSIC };
+enum { STR_PREFS_TITLE };
+static const char *GetString(int) { return "Ptolemy-Ports " PP_VERSION " Settings"; }
+namespace prefs_check {
+static std::string Problems(bool, bool *fatal, bool)
+{
+	std::string p;
+	struct stat st;
+	*fatal = false;
+	for (const char *name : {"disk", "cdrom", "extfs"}) {
+		std::string v = now[name];
+		if (!v.empty() && stat(v.c_str(), &st))
+			p += "Not found: " + v + "\n";
+	}
+	if (now["disk"].empty() && now["cdrom"].empty()) {
+		*fatal = true;
+		p += "Mac OS X needs a disk to start from: a disk made by Ptolemy (a .sparsebundle; work on a copy), a raw disk image, "
+		     "or the image of an installation CD.\n";
+	}
+	return p;
+}
+static std::string Notice(const std::string &p, bool, const char *then) { return p + then; }
+}
+namespace {
+void pane_of_disks(void);
+void pane_of_screen(void);
+void pane_of_keyboard(void);
+void pane_of_network(void);
+void pane_of_machine(void);
+}
+#define PTOLEMY_PORTS_PANES { "Disks", pane_of_disks }, { "Screen and Sound", pane_of_screen }, \
+	{ "Keyboard", pane_of_keyboard }, { "Network", pane_of_network }, { "Machine", pane_of_machine }
+#define PTOLEMY_PORTS_ABOUT "Ptolemy, a PowerPC Macintosh for Mac OS X 10.2 to 10.5 and Mac OS 9 (dadanobel), on Linux, " \
+	"Windows and Intel Macs. The translator to Intel code: PsychoSync. Free software, GNU GPL v2 or later."
+#include "sss/prefs_editor_imgui.cpp"
+
+// ---- the panes ---------------------------------------------------------------------------------------------------------
+namespace {
+void text(const char *t)
+{
+	ImGui::PushTextWrapPos(0);
+	ImGui::TextDisabled("%s", t);
+	ImGui::PopTextWrapPos();
+}
+void pane_of_disks(void)
+{
+	ImGui::SeparatorText("Disks");
+	label("Startup disk:");
+	path_field("##disk", "disk", 0, "A disk made by Ptolemy (a .sparsebundle) or a raw disk image. Work on a copy.");
+	label("CD or DVD:");
+	path_field("##cdrom", "cdrom", 0, "The image of a CD or a DVD (.iso, .cdr), in the drive at the start");
+	label("");
+	check("Start from this CD", "bootcd", false, "To install Mac OS X");
+	label("");
+	if (ImGui::Button("New Disk..."))
+		picker_open("disk", "New disk", now["disk"], PICK_NEW_DISK);
+	tip("An empty disk, for an installation: Disk Utility, in the installer's Utilities menu, erases it first");
+	ImGui::SeparatorText("Unix folder");
+	label("Folder:");
+	path_field("##extfs", "extfs", 0, "A folder of this computer");
+	text("Mac OS X shows this folder on its desktop, as the volume \"Unix\": files go both ways, and it can be a Dropbox folder. "
+	     "It needs Ptolemy Tools in Mac OS X, and its Ethernet set to DHCP.");
+}
+void pane_of_screen(void)
+{
+	static const Choice sizes[] = {{"win/1024/768", "1024 x 768"}, {"win/1152/864", "1152 x 864"}, {"win/1280/800", "1280 x 800"},
+		{"win/1280/960", "1280 x 960"}, {"win/1280/1024", "1280 x 1024"}, {"win/1600/900", "1600 x 900"},
+		{"win/1600/1200", "1600 x 1200"}, {"win/1920/1080", "1920 x 1080"}, {"win/1920/1200", "1920 x 1200"},
+		{"win/2560/1440", "2560 x 1440"}, {"win/2560/1600", "2560 x 1600"}};
+	int n = 1, w, h;
+	while (n < 11 && sscanf(sizes[n].value, "win/%d/%d", &w, &h) == 2 && w <= screen_w)
+		n++;
+	ImGui::SeparatorText("Screen");
+	label("At the start:");
+	combo_text("##screen", "screen", sizes, n, em(10), "The size of the Mac's screen until Mac OS X chooses its own");
+	text("Mac OS X offers all sizes up to this screen's, and keeps the one you choose: System Preferences, Displays. "
+	     "Ctrl-Return: full screen, and back.");
+	ImGui::SeparatorText("Sound");
+	check("Sound", "nosound", true, NULL);
+}
+void pane_of_keyboard(void)
+{
+	static const Choice keys[] = {{"", "Automatic"}, {"com", "Ctrl is Control, Alt is Option, Windows is Command"},
+		{"cmo", "Ctrl is Control, Alt is Command, Windows is Option"}, {"moc", "Ctrl is Command, Alt is Option, Windows is Control"}};
+	ImGui::SeparatorText("The Mac's keys");
+	label("On this keyboard:");
+	combo_text("##modkeys", "modkeys", keys, 4, em(27), "Windows is the key with that sign, or the Command key of an Apple keyboard");
+	for (int i = 1; i < 4 && !PrefsFindString("modkeys"); i++)
+		if (!strcmp(keys[i].value, pp_modkeys()))
+			text((std::string("Here: ") + keys[i].text + ".").c_str());
+	text("Automatic: what is printed on an Apple keyboard. On another one, the places that the keys have on a Mac: Command is Alt, "
+	     "beside the space bar.");
+	text("This window during a session: Ctrl and the comma.");
+}
+void pane_of_network(void)
+{
+	ImGui::SeparatorText("Network");
+	bool on = now["ether"] != "none";
+	if (ImGui::Checkbox("The Mac uses this computer's connection", &on))
+		now["ether"] = on ? "slirp" : "none";
+	text("In Mac OS X: System Preferences, Network, the Ethernet port, Configure: Using DHCP.");
+}
+void pane_of_machine(void)
+{
+	static const IChoice memory[] = {{512, "512 MB"}, {768, "768 MB"}, {1024, "1 GB"}, {1536, "1.5 GB"}, {2048, "2 GB"}};
+	static const Choice cpus[] = {{"7447a", "PowerPC G4 (7447A)"}, {"7455", "PowerPC G4 (7455)"}, {"7400", "PowerPC G4 (7400)"},
+		{"750", "PowerPC G3 (750)"}};
+	static const Choice count[] = {{"1", "One"}, {"2", "Two"}};
+	ImGui::SeparatorText("Mac");
+	label("Memory:");
+	combo_int("##ramsize", "ramsize", memory, 5, em(8), "Mac OS X 10.4 is at ease with 1.5 GB", "%d MB");
+	label("Processor:");
+	combo_text("##cpu", "cpu", cpus, 4, em(14), NULL);
+	label("How many:");
+	ImGui::BeginDisabled(now["cpu"] != "7447a" && now["cpu"] != "7400");
+	combo_text("##cpus", "cpus", count, 2, em(8), "Two: for programs that share their work, if this computer has four cores or more. New, and less tried");
+	ImGui::EndDisabled();
+	ImGui::SeparatorText("Program");
+	check("Translate the processor's code", "jit", false, "Off: one instruction after the other, 50 times slower, to compare when something goes wrong");
+	check("Show this window at each start", "nogui", true, "Off: Mac OS X starts at once; Ctrl and the comma show the window during a session");
+	if (ImGui::Button("Open the settings file"))
+		open_in_text_editor(PrefsFilePath());
+}
+}
+
+int pp_settings_window(const char *notice, int during)
+{
+	for (auto &a : all)
+		saved[a[0]] = now[a[0]] = pp_setting(a[0], a[1]);
+	return during ? PrefsEditorNewSession() > 0 : PrefsEditorNew(notice) != PREFS_EDITOR_QUIT;
+}
