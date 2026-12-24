@@ -2,6 +2,10 @@
 /* Ptolemy-Ports: the translator (epicycle/jit_x86_64.c) as ordinary code. On macOS hvf_x86_64.c can also run it inside
  * a virtual machine (Intel VT-x) and answers the questions below; here there is none, on any system. */
 #define pt_hv_protect protect_and_forget
+/* The table of regions is asked for every page that the translator learns, a million times a second when a window moves.
+ * With one processor only its own thread comes here, and the lock would cost more than the answer. */
+#define pthread_mutex_lock(m) (num_cpus > 1 ? pthread_mutex_lock(m) : 0)
+#define pthread_mutex_unlock(m) (num_cpus > 1 ? pthread_mutex_unlock(m) : 0)
 #include "../epicycle/exec_interp_stub.c"
 #undef pt_hv_protect
 
