@@ -4,9 +4,11 @@
  * Started with options of its own ("--rom ..."), it hands them to the engine as they are: tests, and a restart. */
 #include "block.h"
 #include "nfs.h"
+#include "tools.h"
 #include "version.h"
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
+#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
@@ -25,6 +27,7 @@ static const char FIRST[] =
         "# cdrom: a CD or DVD image, .iso or .cdr; bootcd true starts from it.\n"
         "# cpu: 750 (G3), 7400, 7447a or 7455 (G4). screen: win/width/height.\n"
         "# modkeys: Ctrl, Alt and Windows (Command) keys give c Control, o Option, m Command: com, cmo...\n"
+        "# extfs: a folder of this computer that Mac OS X shows on its desktop, as the volume " PP_NFS_NAME ".\n"
         "disk\n"
         "cdrom\n"
         "bootcd false\n"
@@ -33,6 +36,7 @@ static const char FIRST[] =
         "jit true\n"
         "screen win/1024/768\n"
         "modkeys\n"
+        "extfs\n"
         "ether slirp\n"
         "nosound false\n";
 
@@ -58,6 +62,20 @@ static void find_settings(const char *base) {
     snprintf(settings, sizeof settings, "%sprefs", folder);
 #endif
 }
+#ifndef _WIN32
+static void clean(void) { /* the Tools' channels left by programs that were killed */
+    DIR *d = opendir(folder);
+    char path[PATH_MAX + 300];
+    int pid;
+    for (struct dirent *e; d && (e = readdir(d));)
+        if (sscanf(e->d_name, "tools.%d", &pid) == 1 && kill(pid, 0) && errno == ESRCH) {
+            snprintf(path, sizeof path, "%s%s", folder, e->d_name);
+            unlink(path);
+        }
+    if (d)
+        closedir(d);
+}
+#endif
 /* The value of a setting, or what it is without one. The last line of a name wins. */
 static const char *setting(const char *name, const char *otherwise) {
     static char value[8][PATH_MAX];
@@ -115,22 +133,54 @@ static char *present(const char *name) {
     return path;
 }
 static int again; /* a first disk was dropped on the window: start with it */
-/* PT_MEDIA_DISK, PT_MEDIA_OPTICAL (which is 0), or PT_MEDIA_ATTACH after telling the user why not. */
-static int kind_of(const char *path) {
+static int is_folder(const char *path) { /* an ordinary one: a .sparsebundle is a folder too, with its bands in it */
+    char bands[PATH_MAX + 8];
     struct stat st;
-    int kind = !stat(path, &st) && S_ISDIR(st.st_mode) ? PT_MEDIA_DISK : pt_block_media(path);
-    if (kind == PT_MEDIA_DISK || kind == PT_MEDIA_OPTICAL)
-        return kind;
+    snprintf(bands, sizeof bands, "%s/bands", path);
+    return !stat(path, &st) && S_ISDIR(st.st_mode) && stat(bands, &st);
+}
+/* The Unix folder: seen by the guest at once, and at the next starts. */
+static void share(const char *path) {
+    int e = pp_nfs_open(path);
+    if (e)
+        fprintf(stderr, "Unix folder: %s: %s\n", path, strerror(e));
+    else
+        pp_tools_mount();
+}
+/* PT_MEDIA_DISK, PT_MEDIA_OPTICAL (which is 0), or PT_MEDIA_ATTACH after telling the user why not (quiet: without). */
+static int kind_of(const char *path, int quiet) {
+    struct stat st;
+    int kind = !stat(path, &st) && S_ISDIR(st.st_mode) ? is_folder(path) ? PT_MEDIA_ATTACH : PT_MEDIA_DISK : pt_block_media(path);
+    if (kind == PT_MEDIA_DISK || kind == PT_MEDIA_OPTICAL || quiet)
+        return kind == PT_MEDIA_DISK || kind == PT_MEDIA_OPTICAL ? kind : PT_MEDIA_ATTACH;
     say("This is not a disk that this version reads. It reads a .sparsebundle folder made by Ptolemy, a raw disk "
         "image, and a CD or DVD image (.iso, .cdr). Compressed images (.dmg) must be converted first.");
     return PT_MEDIA_ATTACH;
 }
-/* A disk or a CD image dropped on the window. A machine without any starts again with it; a running one gets the CD in
- * its drive at once, and a disk at the next start. */
+/* Dropped on the window. A disk or a CD image: a machine without any starts again with it; a running one gets the CD in
+ * its drive at once, and a disk at the next start. A folder becomes the Unix folder. Another file: a copy goes to the
+ * guest's desktop. */
 int pp_dropped(const char *path, int (*insert)(const char *, int)) {
-    int kind = kind_of(path), empty = !*setting("disk", "") && !*setting("cdrom", "");
-    if (kind == PT_MEDIA_ATTACH)
+    int empty = !*setting("disk", "") && !*setting("cdrom", ""), kind = kind_of(path, !empty);
+    if (kind == PT_MEDIA_ATTACH && !empty && is_folder(path)) {
+        char text[PATH_MAX + 200];
+        int answer = 0;
+        snprintf(text, sizeof text, "Mac OS X shows this folder on its desktop, as the volume " PP_NFS_NAME ", now and at each start, "
+                                    "instead of any other:\n%s", path);
+        const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+                                                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Share"}};
+        const SDL_MessageBoxData box = {0, NULL, "Ptolemy-Ports", text, 2, buttons, NULL};
+        if (!SDL_ShowMessageBox(&box, &answer) && answer) {
+            set("extfs", path);
+            share(path);
+        }
         return 0;
+    }
+    if (kind == PT_MEDIA_ATTACH) {
+        if (!empty && !pp_tools_send(path))
+            say("In this version, files go to Mac OS X through a folder: drop the folder that holds this file.");
+        return 0;
+    }
     if (kind == PT_MEDIA_OPTICAL && !empty) {
         int e = insert(path, 0);
         if (e) {
@@ -165,7 +215,7 @@ int main(int argc, char **argv) {
             fclose(f);
         }
     }
-    int kind = argc > 1 ? kind_of(argv[1]) : PT_MEDIA_ATTACH; /* a disk dropped on the program's icon */
+    int kind = argc > 1 ? kind_of(argv[1], 0) : PT_MEDIA_ATTACH; /* a disk dropped on the program's icon */
     if (kind != PT_MEDIA_ATTACH)
         set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", argv[1]);
     static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], log[PATH_MAX + 16], ram[16], mode[32];
@@ -186,10 +236,6 @@ int main(int argc, char **argv) {
     setenv("PT_EDID_MODE", mode, 0);
     setenv("PP_MODKEYS", setting("modkeys", ""), 0); /* host_sdl.c */
 
-    const char *shared = setting("extfs", "");
-    int e = *shared ? pp_nfs_open(shared) : 0;
-    if (e)
-        fprintf(stderr, "Unix folder: %s: %s\n", shared, strerror(e));
     char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(setting("cpu", "7447a"));
     static char *a[40];
     int n = 0;
@@ -198,9 +244,12 @@ int main(int argc, char **argv) {
     ADD("--rom"), ADD(rom), ADD("--radeon-fast"), ADD("--window"), ADD("--seconds"), ADD("0");
     ADD("--cpu"), ADD(cpu), ADD("--ram-mb"), ADD(ram), ADD("--nvram"), ADD(nvram);
 #ifndef _WIN32 /* Ptolemy Tools' channel: upstream wants a path from the root, "/..."; Windows to do */
+    clean();
     if (strlen(tools) < 100) /* a socket's name is short: 104 bytes at most on macOS */
-        ADD("--agent-socket"), ADD(tools);
+        ADD("--agent-socket"), ADD(tools), pp_tools_start(tools);
 #endif
+    if (*setting("extfs", ""))
+        share(setting("extfs", ""));
     ADD("--of"), ADD("auto-boot?=true");
     if (!strcmp(setting("jit", "true"), "false"))
         ADD("--interpreter"); /* one instruction after the other: slow, to compare when something goes wrong */

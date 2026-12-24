@@ -175,6 +175,7 @@ static struct node {
     char *name;        /* as this computer writes it; NULL: gone */
 } *node;
 static uint32_t nodes, room, chain[4096]; /* 0 is the folder itself, and the end of a chain */
+static uint32_t era;                  /* counts the folders shown: the numbers of the last one mean nothing any more */
 static char root[LONG];
 static uint32_t owner = 501, group = 20; /* every file belongs to the user who mounts the volume */
 
@@ -263,9 +264,9 @@ static uint32_t error(void) {
 static uint32_t get_file(void) {
     uint32_t n;
     const uint8_t *p = get_bytes(&n, 64);
-    return n == 4 ? word(p) : UINT32_MAX;
+    return n == 8 && (word(p) == era || !word(p + 4)) ? word(p + 4) : UINT32_MAX;
 }
-static void put_file(uint32_t n) { put(4), put(n); }
+static void put_file(uint32_t n) { put(8), put(era), put(n); }
 static int get_name(char *to) { /* 0: a name that no file can have */
     char name[1024];
     uint32_t n;
@@ -691,6 +692,7 @@ int pp_nfs_open(const char *folder) {
         learn_marks();
         while (nodes)
             free(node[--nodes].name);
+        era++;
         number(0, "/"); /* the folder itself */
         memset(chain, 0, sizeof chain);
         strcpy(root, strcmp(full, "/") ? full : "");

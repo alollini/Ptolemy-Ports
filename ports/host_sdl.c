@@ -6,6 +6,7 @@
  * published frames (pt_radeon_frame_acquire) and the guest's cursor and gamma (PtHwCursor). */
 #include "audio.h"
 #include "pt_boot_mode.h"
+#include "tools.h"
 #include "stand_window.h"
 #include "version.h"
 #include <SDL.h>
@@ -380,6 +381,16 @@ static void event(const SDL_Event *e, int *again) {
 
 /* ---- the window's life ------------------------------------------------------------------------------------------ */
 
+static char own_title[128];
+void pp_tell(const char *text, int box) {
+    SDL_Event e = {.type = ended + 1};
+    if (!ended) /* no window yet */
+        return;
+    e.user.code = box;
+    e.user.data1 = text ? SDL_strdup(text) : NULL;
+    SDL_PushEvent(&e);
+}
+
 static int machine_thread(void *arg) {
     (void)arg;
     exit_code = cfg->machine();
@@ -424,11 +435,12 @@ int pt_stand_window_main(PtStandWindow *w) {
     const PtBootMode *m = pt_boot_mode(getenv("PT_EDID_MODE"));
     int width = m ? (int)m->width : 1024, height = m ? (int)m->height : 768;
     const char *name = getenv("PT_MACHINE_NAME");
-    win = SDL_CreateWindow(name && *name ? name : "Ptolemy-Ports " PP_VERSION, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width,
+    snprintf(own_title, sizeof own_title, "%s", name && *name ? name : "Ptolemy-Ports " PP_VERSION);
+    win = SDL_CreateWindow(own_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width,
                            height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     ren = win ? SDL_CreateRenderer(win, -1, 0) : NULL;
     frames = SDL_CreateMutex();
-    ended = SDL_RegisterEvents(1);
+    ended = SDL_RegisterEvents(2);
     if (!ren || !frames) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
         return 1;
@@ -448,6 +460,13 @@ int pt_stand_window_main(PtStandWindow *w) {
         for (; got; got = SDL_PollEvent(&e)) {
             if (e.type == ended)
                 run = 0;
+            else if (e.type == ended + 1) { /* pp_tell */
+                if (e.user.code)
+                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, own_title, e.user.data1, win);
+                else
+                    SDL_SetWindowTitle(win, e.user.data1 ? e.user.data1 : own_title);
+                SDL_free(e.user.data1);
+            }
             else if (e.type == SDL_DROPFILE) {
                 if (pp_dropped(e.drop.file, w->media))
                     atomic_store(w->stop, 1);
