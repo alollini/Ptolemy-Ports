@@ -38,7 +38,7 @@ static double pick(int e, int wide) {
     else if (k & 2)
         m = (k & 4 ? (UINT64_C(1) << 52) - 1 : 0) ^ (k >> 8 & 7);
     int x = wide ? (int)(rnd() % 2047) : 1023 + e + (int)(rnd() % 9) - 4;
-    D d = {.u = (rnd() & SIGN64) | (uint64_t)x << 52 | m};
+    D d = {.u = (rnd() & (UINT64_C(1) << 63)) | (uint64_t)x << 52 | m};
     return d.d;
 }
 static float picks(int wide) {

@@ -16,7 +16,7 @@ for T in "$@" fma-test nfs-test x86_64-jit-diff devices block boot-mode cpu-pace
 	event-poll input of-spd fpscr-fr r1-network r1-tcp r1-yuv optics-cp-thread optics-ring optics-fence \
 	optics-draw-decode optics-draw-defer optics-r200 optics-r100 optics-internal-scale; do
 	S=tests/$T.c; [ -f $S ] || S=ports/$T.c
-	L=$O/lib.a; case $T in fma-test | nfs-test) L=$W ;; x86_64-jit-diff) L="ports/translator.c ports/nohv.c epicycle/interp.c epicycle/mmu.c epicycle/altivec.c $W" ;; g4-system | cpu-7455 | idle-sc-lookbehind | cpu-750-vmx) L="epicycle/interp.c epicycle/mmu.c epicycle/altivec.c $W" ;; memory) L="epicycle/mmu.c $W" ;; esac
+	L=$O/lib.a; case $T in nfs-test) L=$W ;; fma-test) L="ports/fma-bits.c $W" ;; x86_64-jit-diff) L="ports/translator.c ports/fma-bits.c ports/nohv.c epicycle/interp.c epicycle/mmu.c epicycle/altivec.c $W" ;; g4-system | cpu-7455 | idle-sc-lookbehind | cpu-750-vmx) L="epicycle/interp.c epicycle/mmu.c epicycle/altivec.c $W" ;; memory) L="epicycle/mmu.c $W" ;; esac
 	if ${CC:-cc} $F $S $L -o "$O/$T.exe" -pthread -lm $LIBS > "$O/$T.txt" 2>&1 && { run || run; }; then PASS=$((PASS + 1))
 	else FAIL=$((FAIL + 1)); echo "FAIL $T: $(grep -m1 -E 'error:|undefined|Assert|FAIL' "$O/$T.txt" | cut -c1-150)"; fi
 done
