@@ -24,8 +24,8 @@ jobs:
       - name: Tools
         run: |
           apt-get update -q
-          apt-get install -y -q -o Acquire::Retries=5 --no-install-recommends gcc libc6-dev make libsdl2-dev \
-            gcc-mingw-w64-ucrt64 zip curl ca-certificates git
+          apt-get install -y -q -o Acquire::Retries=5 --no-install-recommends g++ libc6-dev make libsdl2-dev \
+            g++-mingw-w64-ucrt64 zip curl ca-certificates git
       - uses: actions/checkout@v7
       - name: Linux
         run: |
@@ -80,7 +80,7 @@ jobs:
           hdiutil detach /tmp/sdl
       - name: Intel Mac (one program, macOS 10.13 to 15)
         run: |
-          make -C ports -j4 CC="clang -arch x86_64 -mmacosx-version-min=10.13" CFLAGS=-Werror=unguarded-availability-new \
+          make -C ports -j4 CC="clang -arch x86_64 -mmacosx-version-min=10.13" CXX="clang++ -arch x86_64 -mmacosx-version-min=10.13" CFLAGS=-Werror=unguarded-availability-new \
             SDL_CFLAGS="-F/tmp -I/tmp/SDL2.framework/Headers" \
             SDL_LIBS="-F/tmp -framework SDL2 -Wl,-rpath,@executable_path/../Frameworks"
           xcrun vtool -show-build ports/build/ptolemy-ports | tee /dev/stderr | grep -qE "(minos|version) 10\.13$"

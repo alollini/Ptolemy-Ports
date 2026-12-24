@@ -11,7 +11,7 @@
 
 // ---- what that file asks of its program: the settings, in memory until Save or Start ---------------------------------
 static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"screen", "win/1024/768"},
-	{"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"}, {"ramsize", "1610612736"}, {"cpu", "7447a"}, {"cpus", "1"},
+	{"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"}, {"ramsize", "1610612736"}, {"cpu", "7447a"},
 	{"jit", "true"}, {"nogui", "false"}};
 static std::map<std::string, std::string> now, saved;
 static const char *PrefsFindString(const char *name, int i = 0) { return i || now[name].empty() ? NULL : now[name].c_str(); }
@@ -149,16 +149,11 @@ void pane_of_machine(void)
 	static const IChoice memory[] = {{512, "512 MB"}, {768, "768 MB"}, {1024, "1 GB"}, {1536, "1.5 GB"}, {2048, "2 GB"}};
 	static const Choice cpus[] = {{"7447a", "PowerPC G4 (7447A)"}, {"7455", "PowerPC G4 (7455)"}, {"7400", "PowerPC G4 (7400)"},
 		{"750", "PowerPC G3 (750)"}};
-	static const Choice count[] = {{"1", "One"}, {"2", "Two"}};
 	ImGui::SeparatorText("Mac");
 	label("Memory:");
 	combo_int("##ramsize", "ramsize", memory, 5, em(8), "Mac OS X 10.4 is at ease with 1.5 GB", "%d MB");
 	label("Processor:");
 	combo_text("##cpu", "cpu", cpus, 4, em(14), NULL);
-	label("How many:");
-	ImGui::BeginDisabled(now["cpu"] != "7447a" && now["cpu"] != "7400");
-	combo_text("##cpus", "cpus", count, 2, em(8), "Two: for programs that share their work, if this computer has four cores or more. New, and less tried");
-	ImGui::EndDisabled();
 	ImGui::SeparatorText("Program");
 	check("Translate the processor's code", "jit", false, "Off: one instruction after the other, 50 times slower, to compare when something goes wrong");
 	check("Show this window at each start", "nogui", true, "Off: Mac OS X starts at once; Ctrl and the comma show the window during a session");

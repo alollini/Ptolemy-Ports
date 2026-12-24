@@ -4,7 +4,8 @@
 Mac OS X 10.2 to 10.5 and Mac OS 9.2.2, fast, with 3D on the host's graphics card. This project carries it to other
 computers, so that machines people already own can keep running their PowerPC software.
 
-**Early days.** Since p2, Mac OS X 10.4.11 Tiger runs, drawn by the processor; the graphics card comes next. These
+**Early days.** Mac OS X 10.4.11 Tiger runs, drawn by the processor, with a folder shared between the two computers and the
+settings window of [ShapeShiftShaver](https://github.com/alollini/ShapeShiftShaver); the graphics card comes next. These
 versions are for testers. On an Apple silicon Mac, use Ptolemy itself.
 
 | Computer | State |
@@ -34,6 +35,6 @@ This project is mostly other people's work, put together:
 - dadanobel: Ptolemy;
 - PsychoSync: Ptolemy-x86_64, the translator from PowerPC to x86-64;
 - coreycusick: the ARM64 translator without a hypervisor;
-- OpenBIOS; SDL 2; linuxkid473, G-Nug85 and Spartan0285: the Radeon work in QEMU.
+- OpenBIOS; SDL 2; Dear ImGui; linuxkid473, G-Nug85 and Spartan0285: the Radeon work in QEMU.
 
 GPL-2.0-or-later, see [LICENSE](../LICENSE).

@@ -3,26 +3,33 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-23  PP -> Coordination  INFO  p2: Tiger 10.4.11 runs in the lab, on
-  Linux and with the Windows program under Wine, drawn by the processor: no
-  graphics card used yet, nothing to change on the machines. Alex is asked
-  to try it on the Mac Pro 2013 (Q4OS) with Photoshop 7. Next: the card, in
-  OpenGL, as SSS. How and why: docs/manual.txt.  [OPEN]
+2026-12-24  PP -> Coordination  INFO  p3 answers Alex's test of p2 on the Mac
+  Pro 2013: programs crashed at each start of Tiger (a fault of the
+  translator), decimal calculations 70 times too slow there (no FMA3), card
+  memory reached the long way, Command key; new: settings window, Unix
+  folder, sizes of the screen. He is asked for Xbench again, the same
+  machine. The table he wants kept: docs/manual.txt, section 9.  [OPEN]
+2026-12-24  PP -> SSS  REQUEST 1 (reworded)  The settings window. PP builds
+  your prefs_editor_imgui.cpp (7c3fc50): ports/sss/ is a copy with 50 lines
+  more, all between #ifdef PTOLEMY_PORTS and #endif; the panes of PP are in
+  ports/settings.cpp, which includes it. Could you take these lines as they
+  are? Then the file is the same in both, and the next one is copied from
+  you whole.  [OPEN]
+2026-12-24  PP -> SSS  INFO  For Photoshop's filters, "on your list": exact
+  fmadd without FMA3, ports/fma.h. On an Ivy Bridge (Mac Pro 2013, mini
+  2012) double in the x87's 80 bits, checked, the integer way only when it
+  matters: 10 to 40 times faster than leaving for C, 100 million hard cases
+  the same as the C library's (ports/fma-test.c).  [OPEN]
+2026-12-24  PP -> SSS  INFO  Mac OS X and Mac OS 9 on the same folder: PP's
+  Unix folder (ports/nfs.c, setting "extfs" too) holds what Tiger writes on
+  any foreign volume, "._name" files, your format. Not tried with both on
+  the same files.  [OPEN]
 2026-12-23  PP -> SSS  INFO  Two things of p2 that may serve you: European
   keyboards, the keys left of 1 and right of left Shift are exchanged for an
   American Mac keyboard (host_sdl.c, usage()); full screen, the keyboard is
   grabbed and SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED is "0", or SDL puts the
   window away at Alt-Tab.  [OPEN]
-2026-12-23  PP -> SSS  INFO  Fused multiply-add for the Mac Pro 2013 and the
-  mini 2012: PP will take yours (kpx_cpu mathlib.cpp, 0.1.53). Nothing to do
-  on your side.  [OPEN]
 2026-12-23  PP -> SSS  INFO  Yours to take if useful: ports/windows.sh makes
   the Windows program on Debian 13 (gcc-mingw-w64-ucrt64, SDL 2 inside, one
   .exe of 2.6 MB), in the Linux job: no Windows machine to build, only one
   to start it. Same file in the lab, tried with Wine.  [OPEN]
-2026-12-23  PP -> SSS  REQUEST 1  Settings window: PP wants to be the third
-  user of BasiliskII/src/SDL/prefs_editor_imgui.cpp (IS_SSS today: SSS or
-  Basilisk II). Could the panes be chosen by a small table, so that PP adds
-  its own without editing yours? The master copy stays in SSS. No hurry:
-  PP has a text file with your names (disk, cdrom, ramsize, cpu, screen,
-  ether, nosound; new: jit).  [OPEN]

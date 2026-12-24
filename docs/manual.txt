@@ -10,6 +10,7 @@ not checked by us.
  4 Decisions and why           10 Giving back
  5 The files of the ports      11 Two people, two Claudes
  6 Versions and releases       12 Open questions, 13 Changelog
+                               14 Alex's figures (Xbench)
 
 
 1. THE PROJECT IN ONE PAGE
@@ -24,7 +25,8 @@ Focus Fixer and Neat Image, which run nowhere else.
 
 In one sentence: nearly everything exists in three trees that merge almost
 by themselves; to write: one window layer (done), one small system layer
-(done), one OpenGL renderer. Tiger runs since 23 Dec 2026 (p2).
+(done), one OpenGL renderer. Tiger runs since 23 Dec 2026 (p2), with a
+folder shared with the computer and a settings window since p3.
 
 
 2. STARTING AGAIN FROM ZERO
@@ -34,17 +36,28 @@ Read: CLAUDE.md, this file, docs/threads.txt here and in ShapeShiftShaver
 
 The repository: PsychoSync's main (a83c7c8, which holds upstream 1.0
 whole) + ports/ + .github/ + docs/manual.txt, threads.txt, release-notes/,
-releases-keep.txt + CLAUDE.md. No file that is not ours is changed: where
-something had to be added to one, a file of ours includes it whole
-(machine.c, translator.c). README.md is PsychoSync's: GitHub shows
-.github/README.md first.
+releases-keep.txt + CLAUDE.md. Files that are not ours stay as they are:
+where something had to be added to one, a file of ours includes it whole
+(machine.c, translator.c, nohv.c, net.c, settings.cpp). Two exceptions, to
+keep at each merge: epicycle/jit_x86_64.c, a fault of its own corrected
+(code_xl_note_locked, section 9), and ports/sss/, SSS's settings window
+with the lines between #ifdef PTOLEMY_PORTS and #endif. README.md is
+PsychoSync's: GitHub shows .github/README.md first.
 
 The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
-  apt install gcc clang make libsdl2-dev xvfb xdotool imagemagick
+  apt install g++ clang make libsdl2-dev xvfb xdotool imagemagick
   make -C ports -j4                     the Linux program (ports/build)
   ports/smoke.sh ports/build/ptolemy-ports    4 s: does it start?
-  ports/tests.sh                        39 tests of upstream and PsychoSync
+  ports/tests.sh                        41 tests, two of them ours
   ports/lab/tiger.sh DISK FOLDER        Tiger's desktop, in pictures
+  make -C ports B=/tmp/prof CFLAGS="-DPP_PROF -g"    with ports/lab/prof.py:
+                                        where the time goes, C and Tiger
+  PP_NOGUI=1 (environment): no settings window. PP_SOFT_FMA=1: multiply-add
+  as on a Mac Pro 2013. PT_NO_FMA3=1: as p2 did it there.
+Tiger obeys from outside: tools/agentctl.py --socket
+  ~/.config/Ptolemy-Ports/tools.PID -- /bin/sh -c '...' (Python 2.3,
+  osascript, sample are there). LOOK AT ITS CRASH REPORTS at each version:
+  /Library/Logs/CrashReporter; they told of p2's worst fault.
 The Tiger disk: Tiger-installed.sparsebundle, a clean 10.4.11 of Alex's, on
   the outside disk of his Mac mini M4, folder Ptolemy-Ports. Never in the
   repository. For a new lab: ask him for that folder, then
@@ -54,14 +67,15 @@ The Tiger disk: Tiger-installed.sparsebundle, a clean 10.4.11 of Alex's, on
 Old processors: apt install qemu-user; qemu-x86_64 -cpu IvyBridge-v1 runs
   the translator's test as a Mac Pro 2013 would (its test p10b waits 20 ms
   for an interrupt: too short under emulation, 3 s will do).
-Windows from Linux: Debian 13's gcc-mingw-w64-ucrt64, SDL2-devel 2.32.10
+Windows from Linux: Debian 13's g++-mingw-w64-ucrt64, SDL2-devel 2.32.10
   for mingw (address and checksum in build.yml), ports/windows.sh, then
   wine64 to try it. Wine wants a clean environment (env -i): the lab's
   MALLOC_ variables make it stop at once.
 macOS from Linux, a check only: pip install ziglang, then make with
   TARGET=x86_64-apple-darwin CC="python3 -m ziglang cc -target
-  x86_64-macos.10.13", a stand-in for sys/disk.h, and SDL2.framework from
-  its .dmg (7z). It compiles and links; only GitHub's Intel Mac runs it.
+  x86_64-macos.10.13", CXX the same with c++, a stand-in for sys/disk.h,
+  and SDL2.framework from its .dmg (7z). It compiles and links; only
+  GitHub's Intel Mac runs it.
 A new version: section 6.
 
 
@@ -155,9 +169,11 @@ How many programs: one for each system.
   graphics driver comes from the system. Built on Debian 13.
   Windows 10 and 11, 64-bit: one. The Pi 5 will be a second Linux one.
 
-Settings: the window of SSS and Basilisk II, third user of the same source,
-  same kind of text file ("name value"). Until then: the text file, and a
-  disk dropped on the window or on the program's icon is written there.
+Settings: the window of SSS and Basilisk II (done, p3), third user of the
+  same source, same kind of text file ("name value"). It opens at each
+  start unless "nogui true", and with Ctrl and the comma. A copy of SSS's
+  file until its thread takes our lines (docs/threads.txt, REQUEST 1).
+  Dear ImGui is 3 MB of source, 1 MB of program: the price of one look.
   Default memory 1.5 GB, for every machine (ramsize 1610612736: SSS counts
   in bytes; the engine gets --ram-mb 1536, also the most Mac OS 9 can use).
 
@@ -170,28 +186,48 @@ Settings: the window of SSS and Basilisk II, third user of the same source,
 
 Closing the window: the Mac's power key, so that the system itself offers
   Shut Down. No menu of ours to learn.
-Keyboard: Command and Option are what is printed on an Apple keyboard, and
-  where a Mac has them on another one. SSS's setting "modkeys" decides
-  otherwise.
+Keyboard: Command and Option are what is printed on an Apple keyboard or on
+  that of a computer made by Apple, and where a Mac has them on another one.
+  SSS's setting "modkeys" decides otherwise. On X11, every key and click
+  tells which of these keys are down: a desktop that keeps one for its menu
+  does not take it from the Mac any more (x11_mods).
 
 Disks: src/block.c reads a .sparsebundle folder in plain C: a Tiger disk
   made by Ptolemy on a Mac is copied to the PC and used as it is.
 
-UNIX folder (idea, 70 %): a small file server inside the engine's own
-  network (WebDAV or NFS), which Tiger mounts from the Finder. Mac OS X
-  writes "._" AppleDouble files on such volumes: the format of SSS's UNIX
-  folder. No agent needed. Would also answer upstream's request 26.
+Unix folder (done, p3; setting "extfs"): an NFS 3 server inside the
+  program, ports/nfs.c, 600 lines. NFS rather than the others because every
+  Mac OS X has the client, its mount command may be used by anyone, and
+  each request is a plain file operation: nothing kept, so Dropbox may work
+  in the folder at the same time. WebDAV copies whole files and speaks XML;
+  AFP is three times larger; SMB needs Samba and its old, unsafe protocol.
+  The guest calls 192.0.2.1, an address that no computer has; net.c leads
+  it to a port of 127.0.0.1 which hangs up on any other program. Ptolemy
+  Tools mount it at login (tools.c), over TCP; by hand, "Connect to
+  Server" uses UDP: small packets, 3 MB/s instead of 25. File names:
+  accents apart in the Mac, in one here (marks.h). Not there: file locks,
+  links. A Finder window shows what the computer added when it is clicked.
+  Would also answer upstream's request 26.
+
+Resolutions: upstream's display driver knows them all; it offers those that
+  fit in PT_HOST_SCREEN, the largest screen's size (host_sdl.c).
 
 
-5. THE FILES OF THE PORTS (ports/, about 2,000 lines for three systems)
+5. THE FILES OF THE PORTS (ports/, about 3,500 lines for three systems)
 -----------------------------------------------------------------------
 version.h        the version, only there
 main.c           start: settings, log, the engine's options, dropped disks
 host_sdl.c       window, drawing, mouse, keyboard, sound
+settings.cpp     the panes of the settings window; sss/: SSS's own file
 machine.c        upstream's firmware.c + the card without 3D, the page of a
-                 machine without a system
+                 machine without a system, a network card that waits, a
+                 Restart that reads the settings again
 translator.c     PsychoSync's jit_x86_64.c + what Windows needs around it
-nohv.c           "no virtual machine": short answers for the translator
+fma.h            the multiply-add of processors without FMA3
+nohv.c           "no virtual machine": short answers for the translator, and
+                 the card's memory seen directly
+net.c, nfs.c     upstream's net_user.c + the Unix folder; marks.h: accents
+tools.c          Ptolemy Tools: the folder at login, dropped files
 host.c           what only macOS has, answered "not here"
 compat/          macOS's names that upstream's C uses, for the others;
                  included first in every file (-include), never on macOS
@@ -199,8 +235,8 @@ compat/win/      POSIX for Windows; pp_win.c alone sees windows.h
 Makefile         one for all
 openbios-ppc     the machine's firmware, made by rom.sh from
                  firmware/openbios; to the byte that of Ptolemy 1.0
-smoke.sh, tests.sh, package.sh, windows.sh, publish.sh, package/, icon/,
-lab/
+fma-test.c, nfs-test.c, smoke.sh, tests.sh, package.sh, windows.sh,
+publish.sh, package/, icon/, lab/
                  each says what it does in its first lines
 The icon: the lighthouse the Ptolemies built at the port of Alexandria.
 
@@ -210,6 +246,7 @@ The icon: the lighthouse the Ptolemies built at the port of Alexandria.
 p1, p2, p3... (Alex, 23 Dec). To make one:
   1. ports/version.h; docs/release-notes/pN.md; this file; threads.txt.
   2. ports/smoke.sh and ports/tests.sh in the lab, also the Windows build.
+     Tiger: a few starts, then its crash reports (section 2).
   3. push to main (builds nothing).
   4. Alex: GitHub, Actions, build, Run workflow, tick "publish".
 The workflow (.github/workflows/build.yml) makes Linux and Windows on one
@@ -226,9 +263,10 @@ M1  Linux amd64
     [done, 23 Dec, p2] Tiger 10.4.11's desktop in under 30 s in the lab, on
     Linux and with the Windows program under Wine.
 M2  Usable: Linux and Windows
-    [done] sound, network (Safari), full screen, keyboards, restart, CDs.
-    [next] what Alex finds; the settings window; Ptolemy Tools on Windows;
-    clipboard; files dropped on the window.
+    [done] sound, network (Safari), full screen, keyboards, restart, CDs,
+    settings window, Unix folder, dropped files, screen sizes.
+    [next] Alex's second Xbench; a second processor (section 9); Ptolemy
+    Tools on Windows; clipboard.
     Done when: Photoshop 7.0.1 and its two filters work on the Mac Pro 2013
     (Alex), and Tiger starts on ccmac6100's Windows PC.
 M3  The graphics card (OpenGL)
@@ -236,7 +274,7 @@ M3  The graphics card (OpenGL)
     upstream's own drawing tests agree with Apple's software renderer.
 M4  Raspberry Pi 5 (merge softmmu)
 M5  Intel Macs, everything the others have
-M6  UNIX folder, installing from a DVD image, Mac OS 9.2.2
+M6  installing from a DVD image, Mac OS 9.2.2
 
 
 8. FACTS MEASURED (seen, 23 Dec, in the lab unless said)
@@ -244,11 +282,11 @@ M6  UNIX folder, installing from a DVD image, Mac OS 9.2.2
 - Upstream's machine on Linux: 52 of 59 plain C files compile as they are,
   all with ports/compat; 14 functions were missing at the link. On Windows
   53 as they are, 10 need compat/win. On macOS all, for Intel 10.13.
-- 39 tests pass on Linux (translator against interpreter, disk, NVRAM,
-  network, ATA, MMU, the card's front end); 36 of them on the Windows build
-  under Wine, the other 3 use things of Unix (symbolic links, access modes,
-  pairs of local sockets). One, optics-cp-thread, measures time: it failed
-  once while the lab was busy.
+- 41 tests pass on Linux (translator against interpreter, multiply-add,
+  Unix folder, disk, NVRAM, network, ATA, MMU, the card's front end); 38 of
+  them on the Windows build under Wine, the other 3 use things of Unix
+  (symbolic links, access modes, pairs of local sockets). One,
+  optics-cp-thread, measures time: it failed once while the lab was busy.
 - The translator's test also passes as an Ivy Bridge (mini 2012, Mac Pro
   2013) and as a Nehalem processor, both emulated by QEMU.
 - The firmware's page is the same picture, to the pixel, on both systems:
@@ -266,6 +304,20 @@ M6  UNIX folder, installing from a DVD image, Mac OS 9.2.2
 - ATI's driver in 10.4.11 takes the card by the number in the device tree
   and in the registers: both have to change.
 - The firmware built in the lab (gcc 13.3) is Ptolemy 1.0's, byte for byte.
+- p3 against p2, on a processor without FMA3 (24 Dec, millions of guest
+  instructions a second; last: with the real FMA3): matrix product in
+  double 9.6 -> 365 (680-980); C library functions 21 -> 195 (153-200);
+  Quartz-like loop 24 -> 366 (267-418); AltiVec 17 -> 153 (154-260).
+  In Tiger, a second: decimals 2,840 -> 6,300, lines 3,370 -> 5,070,
+  circles 1,720 -> 3,390 or less, curves 930 -> 2,510, text 8,000 ->
+  11,200; rectangles the same. A large window dragged: 19 -> 31 to 49
+  moves. Fifteen starts of Tiger without a crash report (p2: 3 to 6 each).
+- Unix folder: 30 MB written in 1.25 s, read in 1.16 s; mounted 25 s after
+  the start. Before the card waited (section 9), the same read took more
+  than 100 s.
+- Where a window's drag goes now: two thirds translated code (a third of it
+  the kernel's page faults, a fifth CoreGraphics), 5 % copying to the
+  picture. Faster still: only the 3D card (M3), as on a real Mac.
 - Merging softmmu into PsychoSync's main: 3 files in conflict, 7 places
   (README.md 2, tools/build-optics.sh 4, epicycle/jit.c 1: keep the side
   with link_old_entries).
@@ -273,22 +325,50 @@ M6  UNIX folder, installing from a DVD image, Mac OS 9.2.2
 
 9. KNOWN TRAPS
 --------------
+- Code pages change hands (p3). The translator keeps, beside its blocks,
+  caches of "this address runs that code"; a tlbie empties them only if the
+  page is in a register, code_xl, and only new blocks entered it. After the
+  register was emptied once, blocks already translated came back into the
+  caches without it: a program started at the same addresses as the one
+  before ran the code of that one. Same crash, same garbage, each start
+  (sed, touch, sh, cupsd: jumps to 0x256c753a, which is "%lu:"). Corrected
+  in jit_x86_64.c: code_xl_note_locked() at every entry.
 - Processors before Haswell (mini 2012, Mac Pro 2013): MOVBE has a
-  replacement in the translator, FMA3 has none: fmadd and its family leave
-  for a C routine. Take SSS's integer one, then count.
+  replacement in the translator, FMA3 had none: fmadd and its family left
+  for the interpreter, 70 times slower. Now fma.h. Test it on any computer
+  with PP_SOFT_FMA=1.
+- The card's memory: upstream shows it to the processor through the virtual
+  machine ("fast VRAM"); as ordinary code each access went to the device,
+  130 ns. nohv.c's pp_view() gives the page when its rights allow; rights
+  that grow do not empty the address caches, those that shrink do.
+- The emulated network card (RTL8139) has room for ten packets: of a TCP
+  window sent at once, half were lost. machine.c lets them wait in the
+  queue; the card asks again each time the guest has made room. A smaller
+  window is no cure: Tiger answers every eighth packet only.
+- Two processors (setting "cpus 2", not in the window): Tiger starts and
+  works, a 5-minute load passes, but one start in five ended in a kernel
+  panic (24 Dec): the first processor in real mode at address 0. Slower in
+  the lab, which has two cores. To find before anyone is told of it.
+- The Finder does not see a volume mounted by mount_nfs until it is asked
+  about it: "update" (tools.c). disktool -r is not enough.
+- NFS numbers of files must not serve twice: the client remembers what each
+  one was. A new folder is a new "era" (nfs.c).
+- Windows' C library gives fma() the wrong zero when the product is too
+  small for any number; nothing else (20 million cases, Wine).
 - Windows: long is 32 bits. MinGW's threads wait by the wall clock only, in
   milliseconds: pp_cond_timedwait. The engine's own header io.h hides
   MinGW's: its folders are given with -iquote, not -I.
 - Windows, to do: Ptolemy Tools' channel (a local socket whose path must
-  begin with "/" for upstream), real CD drives, ping.
+  begin with "/" for upstream), so the Unix folder is mounted by hand
+  there; real CD drives, ping.
 - A socket with an error waiting is "readable" on macOS, not on Linux:
   upstream's network thread turned without rest, half a core, for 30 s each
   time. compat's poll() says it as macOS does. Look at the system time of
   each thread (/proc/PID/task/*/stat) when something new comes in.
 - macOS: GNU make is 3.81 there.
-- GitHub's Windows machine has 7z but no unzip; its Intel Mac is slow. The
-  Windows program was tried with Wine only: the first run on a real Windows
-  is GitHub's, p2's workflow.
+- GitHub's Windows machine has 7z but no unzip; its Intel Mac is slow. p2
+  started on both: the firmware's page is right on a real Windows and on a
+  real Intel Mac. Tiger itself was not tried on either.
 - Two starts at once: the second one ends by itself (the lock beside
   nvram.bin), so two machines never write to the same disk.
 - Window managers keep shortcuts for themselves: Alt-Space folded the window
@@ -316,6 +396,10 @@ where they help Ptolemy too: portable fixes, the renderer interface without
 Metal types, the shared folder (26), faults found by comparing hosts.
 PsychoSync and coreycusick: the same, for their files. SSS: settings
 window, what we learn on Windows.
+In hand (24 Dec), no letter sent: for PsychoSync, code_xl_note_locked (the
+crashes; 30 lines moved, one added), fma.h, the card's memory without the
+virtual machine. For dadanobel, the network card that waits, the Unix
+folder, the CRC of each packet by bits (12 us) that a table would save.
 
 
 11. TWO PEOPLE, TWO CLAUDES
@@ -330,15 +414,63 @@ here also gives the workflow and any secret kept in the repository.
 - The translator in the lab: refused once by the lab's automatic check,
   then done with Alex's yes (23 Dec).
 - Not tried: Photoshop 7 with its filters, Classic, 10.2, 10.3, 10.5, Mac
-  OS 9, a real Windows PC. Not known: the speed on the Mac Pro 2013.
+  OS 9, a real Windows PC. Not known: p3's speed on the Mac Pro 2013.
+- The time base is read 300,000 times a second when Tiger is busy: nothing
+  with the usual clock of a PC, a quarter of the time if Linux had to use a
+  slow one (HPET). log.txt says what a reading costs: 20 to 40 ns is well.
 - Pi 5: speed not known before softmmu runs there.
 
 
 13. CHANGELOG
 -------------
+2026-12-24  p3, after Alex's test on the Mac Pro 2013: the crashes at each
+            start, FMA3, card memory, Command key, network card; settings
+            window, Unix folder, dropped files, screen sizes; profiler.
 2026-12-24  p2: the translator, Tiger's desktop, card without 3D, pointer,
             keyboards, full screen, power key; network thread at rest; the
             lab's tools.
 2026-12-23  p1: window, sound, input, settings file, dropped disks;
             Windows layer; Mac program; workflow; upstream's tests.
 2026-12-23  Inventory, merge trial, decisions, plan.
+
+
+14. ALEX'S FIGURES (Xbench 1.3, in Tiger, kept at his wish)
+-----------------------------------------------------------
+Mac Pro 2013, Q4OS, p2 (24 Dec 2026) / Mac mini G4 1.5 GHz, ATI 64 MB, the
+least that is usable / Power Mac 2x G5 2.7 GHz, GeForce 6800 Ultra, SSD:
+comfortable, the aim. p3 on the Mac Pro: asked for.
+                              p2      mini G4   2x G5    p3
+CPU                            1.09    71.33    160.77
+  GCD loop                   207.07   135.24    123.53
+  Floating point               0.43    40.28    180.77
+  AltiVec                    197.68   203.69    355.27
+  vecLib FFT                   3.95    84.98    141.21
+  Floating point library       0.50    47.18    131.97
+Threads                       50.44    67.40    128.22
+  Computation, 4 threads     148.45    64.89    129.61
+  Lock contention             30.38    70.11    126.85
+Memory                        21.79    38.14    100.24
+  System                      34.83    34.67    100.29
+    Allocate                  15.18   133.14    133.88
+    Fill                      77.58    33.01    129.52
+    Copy                     135.76    20.52     67.92
+  Stream                      15.86    42.39    100.20
+    Copy                     128.92    46.97     92.45
+    Scale                    103.58    48.11     96.28
+    Add                      105.79    39.99    106.84
+    Triad                      4.44    36.65    106.86
+Quartz                         7.85    69.95    132.51
+  Line                        13.91    56.95    127.06
+  Rectangle                    6.89    70.02    140.55
+  Circle                       6.98    71.75    144.76
+  Bezier                       4.77    77.93    131.39
+  Text                        14.84    77.73    121.52
+OpenGL                         2.15    30.12    137.08
+User interface                 4.75    51.87    105.07
+Disk                         133.43    35.91    261.43
+  Sequential                  86.34    75.53    177.46
+    Uncached write            65.43    82.90    203.73
+    Uncached write (256 KB)  671.95    71.75    143.23
+    Uncached read             35.43       ?     152.84
+A window dragged with its shadow: 4 to 5 pictures a second in p2, 7 to 8
+without shadows (ShadowKiller). One core of the Mac Pro used, never more.

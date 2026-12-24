@@ -9,6 +9,9 @@
 #include "version.h"
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
+#ifdef __x86_64__
+#include <cpuid.h>
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
@@ -18,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 int pt_engine_main(int argc, char **argv);
@@ -26,7 +30,7 @@ static const char FIRST[] =
         "# Ptolemy-Ports settings, one \"name value\" a line (the names of ShapeShiftShaver).\n"
         "# disk: a disk made by Ptolemy (the .sparsebundle folder) or a raw disk image; work on a copy.\n"
         "# cdrom: a CD or DVD image, .iso or .cdr; bootcd true starts from it.\n"
-        "# cpu: 750 (G3), 7400, 7447a or 7455 (G4); cpus 2: two of them. screen: win/width/height.\n"
+        "# cpu: 750 (G3), 7400, 7447a or 7455 (G4). screen: win/width/height.\n"
         "# modkeys: Ctrl, Alt and Windows (Command) keys give c Control, o Option, m Command: com, cmo...\n"
         "# nogui true: no settings window at the start; Ctrl and the comma show it during a session.\n"
         "# extfs: a folder of this computer that Mac OS X shows on its desktop, as the volume " PP_NFS_NAME ".\n"
@@ -35,7 +39,6 @@ static const char FIRST[] =
         "bootcd false\n"
         "ramsize 1610612736\n"
         "cpu 7447a\n"
-        "cpus 1\n"
         "jit true\n"
         "screen win/1024/768\n"
         "modkeys\n"
@@ -121,6 +124,21 @@ void pp_set(const char *name, const char *value) {
         fclose(f);
     }
     free(old);
+}
+/* What decides the speed, in the log: the processor, what it has (FMA3: fma.h), what a look at the clock costs. */
+static void log_host(void) {
+#ifdef __x86_64__
+    uint32_t name[13] = {0};
+    struct timespec t;
+    for (uint32_t i = 0; i < 3; i++)
+        __get_cpuid(0x80000002 + i, &name[4 * i], &name[4 * i + 1], &name[4 * i + 2], &name[4 * i + 3]);
+    Uint64 began = SDL_GetPerformanceCounter();
+    for (int i = 0; i < 10000; i++)
+        clock_gettime(CLOCK_MONOTONIC, &t);
+    fprintf(stderr, "computer: %s, %d threads; AVX %s, FMA3 %s; clock %d ns\n", (char *)name, SDL_GetCPUCount(),
+            __builtin_cpu_supports("avx") ? "yes" : "no", __builtin_cpu_supports("fma") ? "yes" : "no",
+            (int)((SDL_GetPerformanceCounter() - began) * 100000 / SDL_GetPerformanceFrequency()));
+#endif
 }
 static void say(const char *text) {
     fprintf(stderr, "%s\n", text);
@@ -259,7 +277,7 @@ int main(int argc, char **argv) {
     snprintf(mode, sizeof mode, "%ux%u", w, h);
     int anew = getenv("PP_SETTINGS") != NULL; /* started by itself: the settings may have changed since */
     setenv("PT_EDID_MODE", mode, anew);
-    setenv("PT_CPUS", pp_setting("cpus", "1"), anew);
+    setenv("PT_CPUS", pp_setting("cpus", "1"), anew); /* 2: for the lab, Mac OS X still crashes now and then */
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
 
     char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(pp_setting("cpu", "7447a"));
@@ -295,6 +313,7 @@ int main(int argc, char **argv) {
     if (!yes("nosound"))
         ADD("--audio");
     fprintf(stderr, "Ptolemy-Ports " PP_VERSION "; settings: %s\n", settings);
+    log_host();
     setenv("PP_NOGUI", "1", 1); /* when it starts itself again: here below, and for a Restart (machine.c) */
     setenv("PP_SETTINGS", "1", 1);
     int code = pt_engine_main(n, a);
