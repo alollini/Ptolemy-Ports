@@ -13,9 +13,9 @@
 #define SIGN64 (UINT64_C(1) << 63)
 #define INF64 (UINT64_C(0x7FF) << 52)
 typedef unsigned __int128 u128;
-__attribute__((used, sysv_abi, no_caller_saved_registers, target("general-regs-only"))) static uint64_t
-fma_bits(uint64_t a, uint64_t c, uint64_t b, uint32_t *mxcsr) __asm__("pp_fma_bits");
-static uint64_t fma_bits(uint64_t a, uint64_t c, uint64_t b, uint32_t *mxcsr) {
+#define FMA_BITS __attribute__((used, sysv_abi, no_caller_saved_registers, target("general-regs-only"))) static uint64_t
+FMA_BITS fma_bits(uint64_t a, uint64_t c, uint64_t b, uint32_t *mxcsr) __asm__("pp_fma_bits");
+FMA_BITS fma_bits(uint64_t a, uint64_t c, uint64_t b, uint32_t *mxcsr) {
     uint64_t sign = (a ^ c) & SIGN64, sign_b = b & SIGN64, x[3] = {a & ~SIGN64, c & ~SIGN64, b & ~SIGN64};
     int mode = *mxcsr >> 13 & 3, e[3]; /* 0 nearest, 1 down, 2 up, 3 towards zero */
     if (x[0] >= INF64 || x[1] >= INF64 || x[2] >= INF64) {
