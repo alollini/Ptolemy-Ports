@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Ptolemy-Ports: upstream's machine, src/firmware.c, whole and untouched, compiled from here with its main() renamed
- * and two things added.
+ * and three things added.
  *
  * The page of a machine without a system says what to do here, not in Ptolemy's own menus.
  *
@@ -8,7 +8,11 @@
  * Where the ports have no renderer yet, that is a grey screen for ever. So, unless PP_CARD is "radeon": the firmware
  * finds the Radeon it knows and gives it Ptolemy's display driver; then the card takes a number that no ATI driver
  * has, in the device tree (two Forth words before the boot command) and in its registers (once the last byte of the
- * driver is read). Mac OS X then draws with the processor. */
+ * driver is read). Mac OS X then draws with the processor.
+ *
+ * A network card that loses nothing. It keeps ten packets or so until the guest takes them, and of what came faster half
+ * was lost and sent again. The others now wait in the network's queue: the card asks for them as soon as it has room. */
+#include "net_user.h"
 #include "nvram.h"
 #include "platform.h"
 #include <stdio.h>
@@ -17,13 +21,29 @@
 
 static uint8_t pp_fw_read(PtFwCfg *f);
 static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value);
+static PtNetIo pp_user_net_io(PtUserNet *h);
 #define pt_fw_read pp_fw_read
 #define pt_nvram_set_of pp_nvram_set_of
+#define pt_user_net_io pp_user_net_io
 #define main pt_engine_main
 #include "../src/firmware.c"
 #undef main
 #undef pt_fw_read
 #undef pt_nvram_set_of
+#undef pt_user_net_io
+
+static PtNetIo from_network;
+static int receive_with_room(void *opaque, uint8_t *frame, unsigned n) { /* the RTL8139's registers: RCR 0x44, CAPR 0x38 */
+    uint32_t size = 8192u << (pt_read_le(network.reg + 0x44, 4) >> 11 & 3);
+    uint32_t taken = (uint32_t)pt_read_le(network.reg + 0x38, 2) + 16;
+    return ((taken - network.producer - 1) & (size - 1)) < 1600 ? 0 : from_network.receive(opaque, frame, n);
+}
+static PtNetIo pp_user_net_io(PtUserNet *h) {
+    PtNetIo io = from_network = pt_user_net_io(h);
+    if (!network_gmac)
+        io.receive = receive_with_room;
+    return io;
+}
 
 static int picture_only(void) {
     const char *card = getenv("PP_CARD");

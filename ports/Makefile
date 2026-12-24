@@ -11,11 +11,11 @@ TARGET  := $(shell $(CC) -dumpmachine)
 T       := ..
 
 # The machine: everything in src/ that is plain C (not the Mac's own files, nor the G5 to come).
-SRC := $(filter-out %_macos.c %/g5_bridge.c %/firmware.c,$(wildcard $(T)/src/*.c)) \
+SRC := $(filter-out %_macos.c %/g5_bridge.c %/firmware.c %/net_user.c,$(wildcard $(T)/src/*.c)) \
        $(filter-out %/cpu_guard.c %/cpu_access.c,$(wildcard $(T)/src/optics/*.c)) $(T)/src/optics/cpu_access.c $(T)/src/optics/cpu_guard.c \
        $(wildcard $(T)/src/optics/foundation/*.c) \
        $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c) \
-       main.c machine.c translator.c host.c host_sdl.c nohv.c
+       main.c machine.c translator.c net.c nfs.c host.c host_sdl.c nohv.c
 
 DEF := -DPT_NO_MAIN
 INC := $(addprefix -iquote $(T)/,include epicycle src src/optics src/optics/foundation)

@@ -3,6 +3,7 @@
  * names, and starts upstream's engine (firmware.c, whose main() the build renames) with the options they stand for.
  * Started with options of its own ("--rom ..."), it hands them to the engine as they are: tests, and a restart. */
 #include "block.h"
+#include "nfs.h"
 #include "version.h"
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
@@ -185,6 +186,10 @@ int main(int argc, char **argv) {
     setenv("PT_EDID_MODE", mode, 0);
     setenv("PP_MODKEYS", setting("modkeys", ""), 0); /* host_sdl.c */
 
+    const char *shared = setting("extfs", "");
+    int e = *shared ? pp_nfs_open(shared) : 0;
+    if (e)
+        fprintf(stderr, "Unix folder: %s: %s\n", shared, strerror(e));
     char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(setting("cpu", "7447a"));
     static char *a[40];
     int n = 0;
