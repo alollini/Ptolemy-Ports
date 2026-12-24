@@ -1,7 +1,48 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Ptolemy-Ports: the translator (epicycle/jit_x86_64.c) as ordinary code. On macOS hvf_x86_64.c can also run it inside
- * a virtual machine (Intel VT-x) and answers these questions; here there is none, on any system. */
-#include "exec_backend.h"
+ * a virtual machine (Intel VT-x) and answers the questions below; here there is none, on any system. */
+#define pt_hv_protect protect_and_forget
+#include "../epicycle/exec_interp_stub.c"
+#undef pt_hv_protect
+
+/* The page that holds [ra, ra+n), as the processor may use it now, or NULL. Upstream shows the processor the card's memory
+ * ("fast VRAM") through the virtual machine alone: without it, each access went to the device. translator.c asks here. */
+uint8_t *pp_view(uint32_t ra, uint32_t n, int write) {
+    uint8_t *p = NULL;
+    pthread_mutex_lock(&region_lock);
+    for (int i = 0; i < PT_INTERP_MAX_REGIONS && !p; i++) {
+        const PtInterpRegion *r = &regions[i];
+        if (r->active && ra >= r->base && (uint64_t)ra - r->base + n <= r->size) {
+            uint32_t at = ra - r->base, last = (at + n - 1) / PT_INTERP_PAGE_SIZE, page = at / PT_INTERP_PAGE_SIZE;
+            while (page <= last && r->page_prot[page] & (write ? 2 : 1))
+                page++;
+            if (page <= last)
+                break;
+            p = (uint8_t *)r->host + at;
+        }
+    }
+    pthread_mutex_unlock(&region_lock);
+    return p;
+}
+/* Rights that only grow leave nothing wrong in what the processors remember of the pages: they need not forget it all. A
+ * drawing program opens the card's memory 16 KB at a time, 60 times a second. */
+int pt_hv_protect(uint64_t ipa, uint64_t size, unsigned prot) {
+    int grown = 0;
+    pthread_mutex_lock(&region_lock);
+    for (int i = 0; i < PT_INTERP_MAX_REGIONS && !grown; i++) {
+        PtInterpRegion *r = &regions[i];
+        if (!size || !r->active || ipa < r->base || ipa - r->base + size > r->size || (ipa | size) % PT_INTERP_PAGE_SIZE)
+            continue;
+        size_t page = (size_t)((ipa - r->base) / PT_INTERP_PAGE_SIZE), end = page + (size_t)(size / PT_INTERP_PAGE_SIZE);
+        grown = 1;
+        for (size_t k = page; k < end; k++)
+            grown &= !(r->page_prot[k] & ~prot);
+        for (size_t k = page; k < end && grown; k++)
+            r->page_prot[k] = (uint8_t)(prot & 3);
+    }
+    pthread_mutex_unlock(&region_lock);
+    return grown ? 0 : protect_and_forget(ipa, size, prot);
+}
 
 void pt_hv_set_disabled(int off) { (void)off; }
 int pt_x64_hvf_active(void) { return 0; }

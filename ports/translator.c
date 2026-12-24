@@ -4,6 +4,7 @@
  * and macOS do (rdi, rsi, rdx...), Windows' C functions expect them elsewhere (rcx, rdx, r8...): both ways between the two
  * pass through here. */
 #include "x86_64_emit.h"
+#include "fma.h"
 #ifdef _WIN32
 /* From translated code to C: r11 holds the C function. Five whole numbers at most, never a floating one. */
 __attribute__((naked, used)) static void to_windows(void) {
@@ -25,11 +26,34 @@ static inline void to_windows_call(X64Buf *b, int r) {
     x64_call_r64(b, X64_RAX);
 }
 #define x64_call_r64 to_windows_call
-/* From C to translated code: the compiler does it, once told. (A name before "(" only: the variable stays itself.) */
-#define enter_fn(c, tlb, code, budget) \
-    ((int (__attribute__((sysv_abi)) *)(CPU *, X64Tlb *, void *, int64_t))(void *)(enter_fn))(c, tlb, code, budget)
+/* From C to translated code: the compiler does it, once told. (A name before "(" only: the variable stays itself.) And
+ * Windows starts a thread with a shorter old floating-point unit than fma.h counts on. */
+static inline int x87_64_bits(void) {
+    static const uint16_t cw = 0x37F;
+    __asm__ volatile("fldcw %0" : : "m"(cw));
+    return 0;
+}
+#define enter_fn(c, tlb, code, budget)                                                                                      \
+    (x87_64_bits(), ((int (__attribute__((sysv_abi)) *)(CPU *, X64Tlb *, void *, int64_t))(void *)(enter_fn))(c, tlb, code, \
+                                                                                                              budget))
 #endif
+/* Memory as the translator finds it, and the card's (nohv.c): it has asked for the page's rights before. */
+#include "ppc.h"
+uint8_t *pp_view(uint32_t ra, uint32_t n, int write);
+static inline uint8_t *pp_pmem_at(CPU *c, uint32_t ra, uint32_t n, int write) {
+    uint8_t *p = pmem_at(c, ra, n, write);
+    return p ? p : pp_view(ra, n, write);
+}
+#define pmem_at pp_pmem_at
 /* 256 MB of translated code are kept, not 512: Tiger starts as fast, and the rest stays with the computer. (128 MB: its
  * desktop takes half as long again.) Full, all of it is dropped and made again as needed. */
-#define x64_buf_init(buf, mem, size) x64_buf_init(buf, mem, (size) / 2)
+#ifdef PP_PROF
+static void prof_thread(void);
+#else
+#define prof_thread() (void)0
+#endif
+#define x64_buf_init(buf, mem, size) (x64_buf_init(buf, mem, (size) / 2), find_fma(buf), prof_thread())
 #include "../epicycle/jit_x86_64.c"
+#ifdef PP_PROF
+#include "lab/prof.h"
+#endif

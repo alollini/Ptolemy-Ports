@@ -9,6 +9,9 @@
 #include "stand_window.h"
 #include "version.h"
 #include <SDL.h>
+#ifdef __linux__
+#include <SDL_syswm.h>
+#endif
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,6 +143,20 @@ static void present(int again) {
             tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, (int)f.width, (int)f.height);
             tex_w = f.width, tex_h = f.height;
         }
+#ifdef PP_PROF /* the lab counts the places where the window's red button has been */
+        static Uint32 moves, since;
+        static long was;
+        long red = -1;
+        for (long i = (long)f.width * 24; red < 0 && f.bpp == 32 && f.pixels && i < (long)f.width * f.height; i++) {
+            const uint8_t *q = f.pixels + i / f.width * f.line + i % f.width * 4;
+            unsigned r = q[f.big_endian ? 1 : 2], g = q[f.big_endian ? 2 : 1], b = q[f.big_endian ? 3 : 0];
+            if (r > 180 && g < 90 && b < 90)
+                red = i;
+        }
+        moves += red != was, was = red;
+        if (SDL_GetTicks() - since >= 1000)
+            fprintf(stderr, "moves: %u in %u ms\n", moves, SDL_GetTicks() - since), moves = 0, since = SDL_GetTicks();
+#endif
         if (visible && pos == seen_pos)
             learn_edges(cx, cy, (int)f.width, (int)f.height);
         seen_pos = pos, seen_cursor = c->gen, seen_gamma = c->gamma_gen, cursor_h = c->h;
@@ -208,6 +225,17 @@ static void send_mouse(int x, int y, int wheel, int pan) {
  * (ShapeShiftShaver's setting "modkeys"). Unset: what is printed on an Apple keyboard, and on another one the places a Mac
  * gives them, Command on Alt and Option on the Windows key. */
 static char modkeys[4] = "cmo";
+#ifdef __linux__
+static int hid_apple(const char *swap) { /* Linux itself can exchange an Apple keyboard's keys */
+    char path[80];
+    snprintf(path, sizeof path, "/sys/module/hid_apple/parameters/%s", swap);
+    FILE *f = fopen(path, "r");
+    int c = f ? fgetc(f) : '0';
+    if (f)
+        fclose(f);
+    return c != '0' && c != 'N';
+}
+#endif
 static void find_modkeys(void) {
     const char *wish = getenv("PP_MODKEYS");
 #ifdef __APPLE__
@@ -219,7 +247,7 @@ static void find_modkeys(void) {
         if (*line == 'I') /* the maker: Apple on a cable, Apple on Bluetooth */
             apple = strstr(line, "Vendor=05ac") || strstr(line, "Vendor=004c");
         else if (*line == 'H' && apple && strstr(line, "sysrq")) /* it has a left Alt key: a keyboard */
-            strcpy(modkeys, "com");
+            strcpy(modkeys, hid_apple("swap_ctrl_cmd") ? "moc" : hid_apple("swap_opt_cmd") ? "cmo" : "com");
     if (f)
         fclose(f);
 #endif
@@ -239,22 +267,71 @@ static unsigned usage(SDL_Scancode s) {
         return SDL_SCANCODE_GRAVE + SDL_SCANCODE_NONUSBACKSLASH - (unsigned)s;
     return s <= SDL_SCANCODE_RGUI ? (unsigned)s : 0;
 }
+static unsigned held_mods; /* the Mac's Ctrl, Shift, Option, Command keys that are down, left then right: 8 bits */
+static void key(SDL_Scancode s, int down, const char *how) {
+    static unsigned told;
+    unsigned u = usage(s), bit = u >= SDL_SCANCODE_LCTRL && u <= SDL_SCANCODE_RGUI ? 1u << (u - SDL_SCANCODE_LCTRL) : 0;
+    held_mods = down ? held_mods | bit : held_mods & ~bit;
+    if (bit && down && !(told & 1u << (s - SDL_SCANCODE_LCTRL))) { /* once for each: when a key does not do what it should */
+        told |= 1u << (s - SDL_SCANCODE_LCTRL);
+        fprintf(stderr, "keyboard: %s%s is the Mac's %s\n", SDL_GetScancodeName(s), how,
+                (const char *[]){"Control", "Shift", "Option", "Command"}[u & 3]);
+    }
+    if (u)
+        send((PtInputEvent){.type = PT_INPUT_KEY, .usage = u, .pressed = down});
+}
+#ifdef __linux__
+/* A desktop can keep the Windows (Command) key for its menu: its press never comes, or the window loses the keyboard for a
+ * moment, and the Mac takes Command-J for a J. But every key and click of X11 tells which of these keys are down. */
+static void x11_mods(const SDL_SysWMmsg *m) {
+    static const struct {
+        unsigned mask;
+        SDL_Scancode s;
+    } all[] = {{ControlMask, SDL_SCANCODE_LCTRL}, {Mod1Mask, SDL_SCANCODE_LALT}, {Mod4Mask, SDL_SCANCODE_LGUI}};
+    const XEvent *x = &m->msg.x11.event;
+    unsigned state;
+    if (m->subsystem != SDL_SYSWM_X11 || SDL_GetKeyboardFocus() != win)
+        return;
+    if (x->type == KeyPress)
+        state = x->xkey.state;
+    else if (x->type == ButtonPress)
+        state = x->xbutton.state;
+    else if (x->type == MotionNotify)
+        state = x->xmotion.state;
+    else
+        return;
+    if (!(held_mods & 0xDD)) { /* none that we know of, but for Shift */
+        for (int i = 0; i < 3; i++)
+            if (state & all[i].mask)
+                key(all[i].s, 1, " (kept by the desktop)");
+    } else if (!(state & (ControlMask | Mod1Mask | Mod3Mask | Mod4Mask | Mod5Mask))) /* Mod5: the right Alt */
+        for (int i = 0; i < 8; i++)
+            if (held_mods & 0xDD & 1u << i) {
+                held_mods &= ~(1u << i);
+                send((PtInputEvent){.type = PT_INPUT_KEY, .usage = SDL_SCANCODE_LCTRL + i});
+            }
+}
+#endif
 static void event(const SDL_Event *e, int *again) {
     int x, y;
     switch (e->type) {
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
-        unsigned u = usage(e->key.keysym.scancode);
         if (e->key.keysym.scancode == SDL_SCANCODE_RETURN && e->key.keysym.mod & KMOD_CTRL) { /* as ShapeShiftShaver */
             if (e->type == SDL_KEYDOWN && !e->key.repeat) {
                 int full = !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN);
                 SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                 SDL_SetWindowKeyboardGrab(win, full ? SDL_TRUE : SDL_FALSE); /* Command-Tab is the Mac's (not on macOS) */
             }
-        } else if (u && !e->key.repeat) /* the guest repeats keys itself */
-            send((PtInputEvent){.type = PT_INPUT_KEY, .usage = u, .pressed = e->type == SDL_KEYDOWN});
+        } else if (!e->key.repeat) /* the guest repeats keys itself */
+            key(e->key.keysym.scancode, e->type == SDL_KEYDOWN, "");
         break;
     }
+#ifdef __linux__
+    case SDL_SYSWMEVENT:
+        x11_mods(e->syswm.msg);
+        break;
+#endif
     case SDL_MOUSEMOTION:
         send_mouse(e->motion.x, e->motion.y, 0, 0);
         break;
@@ -272,7 +349,7 @@ static void event(const SDL_Event *e, int *again) {
         break;
     case SDL_WINDOWEVENT:
         if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) { /* no key stays down in the guest */
-            buttons = 0;
+            buttons = held_mods = 0;
             send((PtInputEvent){.type = PT_INPUT_RELEASE});
         } else /* shown, uncovered, resized, moved to another screen... rare enough: always draw */
             *again = 1;
@@ -308,6 +385,9 @@ int pt_stand_window_main(PtStandWindow *w) {
     SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
     find_modkeys();
+#ifdef __linux__
+    SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
+#endif
     if (SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
         return 1;
