@@ -8,7 +8,7 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   translator), decimal calculations 70 times too slow there (no FMA3), card
   memory reached the long way, Command key; new: settings window, Unix
   folder, sizes of the screen. He is asked for Xbench again, the same
-  machine. The table he wants kept: docs/manual.txt, section 9.  [OPEN]
+  machine. The table he wants kept: docs/manual.txt, section 14.  [OPEN]
 2026-12-24  PP -> SSS  REQUEST 1 (reworded)  The settings window. PP builds
   your prefs_editor_imgui.cpp (7c3fc50): ports/sss/ is a copy with 50 lines
   more, all between #ifdef PTOLEMY_PORTS and #endif; the panes of PP are in
