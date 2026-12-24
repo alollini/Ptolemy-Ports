@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Ptolemy-Ports: the PowerPC's multiply-add on processors that have AVX but not FMA3: Intel's of 2011 to 2013, those of the
- * Mac Pro 2013 and of the Mac mini 2012. PsychoSync's translator hands each one to the interpreter there: 70 times slower.
- * Here they are computed as exactly, rounded once, by other means. Included by translator.c alone.
+/* Ptolemy-Ports: the PowerPC's multiply-add on processors without FMA3: Intel's before 2013 (Mac Pro 2013, Mac mini 2012, all
+ * older ones), and its small ones until 2021. PsychoSync's translator hands each one to the interpreter there: 70 times
+ * slower. Here they are computed as exactly, rounded once, by other means. Then, for every processor, what FPSCR says of
+ * results. Included by translator.c alone.
  *
  * Routines called from translated code: xmm0 * xmm2 + xmm1 in xmm0. They may change xmm1 to xmm5, rax and rdx; the exact ones
  * change nothing but their result and rdx. In translated code, rounding is to nearest unless it says otherwise (ldmxcsr). */
@@ -20,18 +21,42 @@
 ASM_FN(fmadd_exact) { __asm__(FMA_EXACT); }
 ASM_FN(fmsub_exact) { __asm__(MINUS_B FMA_EXACT); }
 
+/* Double, to nearest, when more than 8 bits are lost at the top, as in the last steps of a square root. Then a*c rounded,
+ * plus b, is exact; and what that rounding has lost is a small whole number: the last 64 bits of the product of the digits,
+ * less those of p. One rounding is left, the right one. Microsoft's way of calling: it keeps xmm6 to xmm15. */
+uint64_t fma_whole(uint64_t a, uint64_t c, uint64_t b, uint32_t *mxcsr) __asm__("pp_fma_bits") __attribute__((sysv_abi));
+typedef union {
+    double d;
+    uint64_t u;
+} Bits;
+__attribute__((ms_abi, used, noinline)) static double fma_lost(double a, double b, double c) __asm__("pp_fma_lost");
+__attribute__((ms_abi, used, noinline)) static double fma_lost(double a, double b, double c) {
+    Bits x = {a}, y = {c}, p = {a * c}, unit;
+    uint64_t ex = x.u >> 52 & 0x7FF, ey = y.u >> 52 & 0x7FF, one = UINT64_C(1) << 52;
+#define WHOLE(v) (((v).u & (one - 1)) | one)
+    if (!ex || !ey || ex + ey < 1128) { /* too small for this */
+        uint32_t mxcsr = 0x1F80;
+        return ((Bits){.u = fma_whole(x.u, y.u, ((Bits){b}).u, &mxcsr)}).d;
+    }
+    int64_t low = (int64_t)(WHOLE(x) * WHOLE(y) - (WHOLE(p) << ((p.u >> 52 & 0x7FF) - ex - ey + 1075)));
+    unit.u = (ex + ey - 1127) << 52 | (p.u & UINT64_C(1) << 63);
+    return (p.d + b) + (double)low * unit.d;
+}
 /* Double, to nearest: the old floating-point unit has 11 more bits. Its sum, rounded a second time, is the right one unless
- * those bits are one half, 1024, give or take 1. Why: with no bit lost at the top, product and sum are each half a unit off
- * at most. With some lost, the sum is exact and only the product is off, by half of its own unit at most; the sum and the
- * halves are multiples of that unit as long as 10 bits at most are lost (b less than 2^9 times the result). Otherwise,
- * once in 700, the exact way. */
+ * those bits are one half, 1024, give or take 1: once in 700, then the exact way. Why: with no bit lost at the top, product
+ * and sum are each half a unit off at most. With some lost, the sum is exact and only the product is off, by half of its own
+ * unit at most; the sum and the halves are multiples of that unit as long as 10 bits at most are lost (b less than 2^9 times
+ * the result). With more, the way above. */
 #define FMA_DOUBLE                                                                                                          \
     "subq $40, %rsp\n\tmovsd %xmm0, (%rsp)\n\tmovsd %xmm2, 8(%rsp)\n\tmovsd %xmm1, 16(%rsp)\n\t"                              \
     "fldl (%rsp)\n\tfmull 8(%rsp)\n\tfaddl 16(%rsp)\n\tfstl 24(%rsp)\n\tfstpt (%rsp)\n\t"                                     \
-    "movl (%rsp), %edx\n\taddl $-1023, %edx\n\tandl $2047, %edx\n\tcmpl $2, %edx\n\tjbe 1f\n\t"                              \
-    "movzwl 30(%rsp), %eax\n\tmovzwl 22(%rsp), %edx\n\tandl $0x7FF0, %eax\n\tandl $0x7FF0, %edx\n\taddl $0x80, %eax\n\t"        \
-    "cmpl %edx, %eax\n\tjb 1f\n\tmovsd 24(%rsp), %xmm0\n\taddq $40, %rsp\n\tret\n\t"                                           \
-    "1: addq $40, %rsp\n\t" FMA_EXACT
+    "movl (%rsp), %edx\n\taddl $-1023, %edx\n\tandl $2047, %edx\n\tcmpl $2, %edx\n\t"                                         \
+    "movsd 24(%rsp), %xmm3\n\tmovzwl 30(%rsp), %eax\n\tmovzwl 22(%rsp), %edx\n\tleaq 40(%rsp), %rsp\n\tjbe 1f\n\t"             \
+    "andl $0x7FF0, %eax\n\tandl $0x7FF0, %edx\n\taddl $0x80, %eax\n\tcmpl %edx, %eax\n\tjb 2f\n\t"                           \
+    "movapd %xmm3, %xmm0\n\tret\n\t"                                                                                       \
+    "2: pushq %rcx\n\tpushq %r8\n\tpushq %r9\n\tpushq %r10\n\tpushq %r11\n\tsubq $32, %rsp\n\tcall pp_fma_lost\n\t"          \
+    "addq $32, %rsp\n\tpopq %r11\n\tpopq %r10\n\tpopq %r9\n\tpopq %r8\n\tpopq %rcx\n\tret\n\t"                              \
+    "1: " FMA_EXACT
 ASM_FN(fmadd_double) { __asm__(FMA_DOUBLE); }
 ASM_FN(fmsub_double) { __asm__(MINUS_B FMA_DOUBLE); }
 
@@ -82,9 +107,32 @@ ASM_FN(fmsub_four_exact) { /* b comes back as it was */
     __asm__(MINUS_B4 "call 3f\n\t" MINUS_B4 "ret\n\t3: " FMA_FOUR_EXACT);
 }
 
+/* The same without AVX: one after the other, in C. */
+__attribute__((ms_abi, used, noinline)) static void fma_lanes(float *a, const float *b, const float *c) __asm__("pp_fma_lanes");
+__attribute__((ms_abi, used, noinline)) static void fma_lanes(float *a, const float *b, const float *c) {
+    for (int i = 0; i < 4; i++) {
+        double p = (double)a[i] * c[i], y = b[i];
+        Bits s = {p + y};
+        double t = s.d - p, lost = (p - (s.d - t)) + (y - t);
+        if ((lost > 0 || lost < 0) && !(s.u & 1)) /* not for an infinity: there it is not a number */
+            s.u += (lost > 0) == (s.d > 0) ? 1 : UINT64_MAX;
+        a[i] = (float)s.d;
+    }
+}
+#define FMA_LANES(a) /* a * xmm2 + xmm1, in a */                                                                             \
+    "pushq %rcx\n\tpushq %r8\n\tpushq %r9\n\tpushq %r10\n\tpushq %r11\n\tsubq $96, %rsp\n\t"                                 \
+    "movups " a ", 32(%rsp)\n\tmovups %xmm1, 48(%rsp)\n\tmovups %xmm2, 64(%rsp)\n\tmovups %xmm0, 80(%rsp)\n\t"                  \
+    "leaq 32(%rsp), %rcx\n\tleaq 48(%rsp), %rdx\n\tleaq 64(%rsp), %r8\n\tcall pp_fma_lanes\n\t"                              \
+    "movups 80(%rsp), %xmm0\n\tmovups 64(%rsp), %xmm2\n\tmovups 48(%rsp), %xmm1\n\tmovups 32(%rsp), " a "\n\t"                  \
+    "addq $96, %rsp\n\tpopq %r11\n\tpopq %r10\n\tpopq %r9\n\tpopq %r8\n\tpopq %rcx\n\t"
+ASM_FN(fmadd_lanes) { __asm__(FMA_LANES("%xmm0") "ret"); }
+ASM_FN(fmsub_lanes) { __asm__(MINUS_B4 FMA_LANES("%xmm0") "ret"); }
+ASM_FN(fmadd_lanes_exact) { __asm__(FMA_LANES("%xmm3") "ret"); }
+ASM_FN(fmsub_lanes_exact) { __asm__(MINUS_B4 FMA_LANES("%xmm3") MINUS_B4 "ret"); }
+
 /* The translator asks for an FMA3 instruction: it gets one, or a call. After x64_ldmxcsr_sib it wants the rounding mode and
  * the flags, elsewhere it wants the result. */
-static int fma_soft, fma_flags;
+static int fma_soft, fma_avx = 1, fma_flags;
 static void emit_fma(X64Buf *b, void (*fn)(void), int a, int c, int add) {
     int first = a == X64_XMM3 ? X64_XMM3 : X64_XMM0;
     if (a != first || (c != X64_XMM2 && add == X64_XMM2))
@@ -108,8 +156,44 @@ FMA_OP(vfmadd213sd_xxx, fma_flags ? fmadd_exact : fmadd_double)
 FMA_OP(vfmsub213sd_xxx, fma_flags ? fmsub_exact : fmsub_double)
 FMA_OP(vfmadd213ss_xxx, fmadd_single)
 FMA_OP(vfmsub213ss_xxx, fmsub_single)
-FMA_OP(vfmadd213ps_xxx, a == X64_XMM3 ? fmadd_four_exact : fmadd_four)
-FMA_OP(vfmsub213ps_xxx, a == X64_XMM3 ? fmsub_four_exact : fmsub_four)
+FMA_OP(vfmadd213ps_xxx, fma_avx ? (a == X64_XMM3 ? fmadd_four_exact : fmadd_four)
+                                : (a == X64_XMM3 ? fmadd_lanes_exact : fmadd_lanes))
+FMA_OP(vfmsub213ps_xxx, fma_avx ? (a == X64_XMM3 ? fmsub_four_exact : fmsub_four)
+                                : (a == X64_XMM3 ? fmsub_lanes_exact : fmsub_lanes))
+/* Where it finds FMA3 the translator also uses AVX's instructions with three operands. */
+#define AVX_OP(name)                                                                                                         \
+    static inline void pp_v##name(X64Buf *b, int d, int x, int y) {                                                         \
+        if (fma_avx) {                                                                                                      \
+            x64_v##name##_xxx(b, d, x, y);                                                                                  \
+        } else {                                                                                                            \
+            x64_movdqa_xx(b, d, x);                                                                                         \
+            x64_##name##_xx(b, d, y);                                                                                       \
+        }                                                                                                                   \
+    }
+AVX_OP(addsd)
+AVX_OP(subsd)
+AVX_OP(mulsd)
+AVX_OP(divsd)
+AVX_OP(movsd)
+AVX_OP(pand)
+AVX_OP(por)
+AVX_OP(pxor)
+static inline void pp_call_c(X64Buf *b, int r) { /* with vzeroupper before it, or without */
+    int fma3 = b->has_fma3;
+    b->has_fma3 &= fma_avx;
+    x64_call_r64(b, r);
+    b->has_fma3 = fma3;
+}
+#define x64_vaddsd_xxx pp_vaddsd
+#define x64_vsubsd_xxx pp_vsubsd
+#define x64_vmulsd_xxx pp_vmulsd
+#define x64_vdivsd_xxx pp_vdivsd
+#define x64_vmovsd_xxx pp_vmovsd
+#define x64_vpand_xxx pp_vpand
+#define x64_vpor_xxx pp_vpor
+#define x64_vpxor_xxx pp_vpxor
+#define x64_vmovdqa_xx(b, d, x) (fma_avx ? x64_vmovdqa_xx(b, d, x) : x64_movdqa_xx(b, d, x))
+#define x64_call_r64 pp_call_c
 #define x64_vfmadd213sd_xxx pp_vfmadd213sd_xxx
 #define x64_vfmsub213sd_xxx pp_vfmsub213sd_xxx
 #define x64_vfmadd213ss_xxx pp_vfmadd213ss_xxx
@@ -119,12 +203,81 @@ FMA_OP(vfmsub213ps_xxx, a == X64_XMM3 ? fmsub_four_exact : fmsub_four)
 #define x64_ldmxcsr_sib(b, base, idx, scale, disp) (fma_flags = 1, x64_ldmxcsr_sib(b, base, idx, scale, disp))
 #define x64_stmxcsr_m(b, base, disp) (fma_flags = 0, x64_stmxcsr_m(b, base, disp))
 #define x64_ldmxcsr_m(b, base, disp) (fma_flags = 0, x64_ldmxcsr_m(b, base, disp)) /* to nearest again */
-/* Called when the translator prepares its memory. Its first routine (fp_eval_fn) wants the flags. PP_SOFT_FMA=1: on any
- * processor, for the tests. */
+/* The first inexact result after a program has cleared its flags. Apple's mathematical functions clear them at every call,
+ * and MXCSR read just after an operation has changed it stops the processor for 50 cycles: half the time of a logarithm.
+ * To nearest and in double, whole numbers or two subtractions tell as much. For the translator's slow path: eax holds RN
+ * and ZF says whether it is 0; the jump returned goes over MXCSR, with the result in xmm0 and the flag, 0x20, in jit_tmp. */
+ASM_FN(sum_exact) { /* xmm0 = xmm2 + xmm1 lost nothing if each term is found again without the other. The flag in edx */
+    __asm__("movapd %xmm0, %xmm3\n\tsubsd %xmm2, %xmm3\n\tcmpeqsd %xmm1, %xmm3\n\t"
+            "movapd %xmm0, %xmm4\n\tsubsd %xmm1, %xmm4\n\tcmpeqsd %xmm2, %xmm4\n\t"
+            "andpd %xmm4, %xmm3\n\tmovmskpd %xmm3, %edx\n\tnotl %edx\n\tandl $1, %edx\n\tshll $5, %edx\n\tret");
+}
+void fma_bits_fn(void) __asm__("pp_fma_bits"), product_bits_fn(void) __asm__("pp_product_bits"), settle_fn(void) __asm__("pp_settle");
+static void emit_call(X64Buf *b, void (*fn)(void)) { /* Linux' way of handing over, on Windows too; r11 is used */
+    x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)fn);
+    x64_emit8(b, 0x41); /* call *%r11 */
+    x64_emit8(b, 0xFF);
+    x64_emit8(b, 0xD3);
+}
+static size_t emit_first_inexact(X64Buf *b, int xo5, int xa, int xb, int xc, int32_t sign64, int32_t jit_tmp) {
+    size_t other = x64_jcc_rel32(b, X64_CC_NZ);
+    int sum = xo5 == 20 || xo5 == 21, quotient = xo5 == 18, product = xo5 == 25;
+    x64_movdqa_xx(b, X64_XMM0, xa);
+    if (sum || !(quotient || product)) {
+        x64_movdqa_xx(b, X64_XMM1, xb);
+        if (xo5 == 20 || xo5 == 28 || xo5 == 30) /* minus b */
+            x64_xorpd_xm(b, X64_XMM1, X64_R12, sign64);
+    }
+    if (sum) {
+        x64_movdqa_xx(b, X64_XMM2, xa);
+        x64_addsd_xx(b, X64_XMM0, X64_XMM1);
+    } else if (product)
+        x64_mulsd_xx(b, X64_XMM0, xc);
+    else if (quotient) /* exact if quotient times divisor is */
+        x64_divsd_xx(b, X64_XMM0, xb);
+    else {
+        x64_mov_mi32(b, X64_RBP, jit_tmp, 0x1F80);
+        x64_lea_rm64(b, X64_RCX, X64_RBP, jit_tmp);
+        x64_movq_rx(b, X64_RDX, X64_XMM1);
+    }
+    if (!sum) {
+        x64_movq_rx(b, X64_RDI, quotient ? X64_XMM0 : xa);
+        x64_movq_rx(b, X64_RSI, quotient ? xb : xc);
+    }
+    emit_call(b, sum ? sum_exact : product || quotient ? product_bits_fn : fma_bits_fn);
+    if (sum || product || quotient)
+        x64_mov_mr32(b, X64_RBP, jit_tmp, sum ? X64_RDX : X64_RAX);
+    else
+        x64_movq_xr(b, X64_XMM0, X64_RAX);
+    if (!sum)
+        x64_xor_rr32(b, X64_RAX, X64_RAX); /* RN */
+    size_t done = x64_jmp_rel32(b);
+    x64_patch_rel32(b, other, b->p);
+    return done;
+}
+/* FPSCR read: what it says of the last operation. By MXCSR that was twice the operation again and 200 cycles; those same
+ * functions read it at every call too. In the translator's routine for this, before its own way. */
+static void emit_settle(X64Buf *b, int32_t fpscr, int32_t kind, int32_t x) {
+    x64_lea_rm64(b, X64_RDI, X64_RBP, fpscr);
+    x64_lea_rm64(b, X64_RSI, X64_RBP, kind);
+    x64_lea_rm64(b, X64_RDX, X64_RBP, x);
+    emit_call(b, settle_fn);
+    x64_test_rr32(b, X64_RAX, X64_RAX);
+    size_t other = x64_jcc_rel32(b, X64_CC_NZ);
+    x64_ret(b);
+    x64_patch_rel32(b, other, b->p);
+}
+#define PP_SETTLE(b) emit_settle(b, CPU_OFF(fpscr), CPU_OFF(fs_kind), CPU_OFF(fs_x))
+#define PP_FIRST_INEXACT(b, xo5, xa, xb, xc)                                                                                 \
+    emit_first_inexact(b, xo5, xa, xb, xc, SHARED_OFF(vmx) + (int32_t)offsetof(X64VmxConsts, sign64), CPU_OFF(jit_tmp))
+/* Called when the translator prepares its memory. Its first routine (fp_eval_fn) wants the flags. For the tests, on any
+ * processor: PP_SOFT_FMA=1 without FMA3, PP_SOFT_FMA=2 without AVX either. */
 static void find_fma(X64Buf *b) {
     unsigned eax = 0, ebx = 0, ecx = 0, edx = 0;
     __get_cpuid(1, &eax, &ebx, &ecx, &edx);
-    fma_soft = (ecx >> 27 & 3) == 3 && (!b->has_fma3 || getenv("PP_SOFT_FMA")); /* AVX, and the system saves it */
-    b->has_fma3 |= fma_soft;
+    const char *test = getenv("PP_SOFT_FMA");
+    fma_soft = !b->has_fma3 || test;
+    fma_avx = (ecx >> 27 & 3) == 3 && !(test && *test == '2'); /* the processor has it, and the system saves it */
+    b->has_fma3 = 1;
     fma_flags = 1;
 }

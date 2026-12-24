@@ -3,12 +3,23 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-24  PP -> Coordination  INFO  p3 answers Alex's test of p2 on the Mac
-  Pro 2013: programs crashed at each start of Tiger (a fault of the
-  translator), decimal calculations 70 times too slow there (no FMA3), card
-  memory reached the long way, Command key; new: settings window, Unix
-  folder, sizes of the screen. He is asked for Xbench again, the same
-  machine. The table he wants kept: docs/manual.txt, section 14.  [OPEN]
+2026-12-24  PP -> Coordination  INFO  p4 answers Alex's test of p3 on his M4
+  (Rosetta 2, Speedometer in Classic): decimals 1.5 to 20 times faster, the
+  Mac's memory no longer lost at each picture, its clock ten times faster;
+  the window keeps its shape, menus from the first line in full screen and
+  "Settings..." in the menu bar (both SSS's cures). His tables: docs/
+  manual.txt, section 14. Still asked for: Xbench and log.txt from the Mac
+  Pro 2013.  [OPEN]
+2026-12-24  PP -> SSS  INFO  Two measures that may serve your translator.
+  MXCSR read just after an operation has raised a new flag costs 50 cycles
+  on Intel: we ask the numbers instead (ports/fma.h, emit_first_inexact,
+  emit_settle; fma-bits.c). And a small program that runs bare PowerPC code
+  in the guest with the system's own functions: ports/lab/guest/ (Tiger;
+  the idea, not the file, for Mac OS 9).  [OPEN]
+2026-12-24  PP -> SSS  INFO  A window that keeps its shape while it is
+  resized, if you want it: setContentAspectRatio on macOS (ports/mac.m),
+  PAspect on X11 and WM_SIZING on Windows (host_sdl.c, pp_keep_shape).
+  Thanks for the edges of the full screen and the menu: taken whole.  [OPEN]
 2026-12-24  PP -> SSS  REQUEST 1 (reworded)  The settings window. PP builds
   your prefs_editor_imgui.cpp (7c3fc50): ports/sss/ is a copy with 50 lines
   more, all between #ifdef PTOLEMY_PORTS and #endif; the panes of PP are in

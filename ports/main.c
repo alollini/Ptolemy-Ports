@@ -125,6 +125,12 @@ void pp_set(const char *name, const char *value) {
     }
     free(old);
 }
+#ifdef __APPLE__
+void pp_mac_start(char **argv); /* mac.m */
+int pp_rosetta(void);
+#else
+#define pp_rosetta() 0
+#endif
 /* What decides the speed, in the log: the processor, what it has (FMA3: fma.h), what a look at the clock costs. */
 static void log_host(void) {
 #ifdef __x86_64__
@@ -135,10 +141,18 @@ static void log_host(void) {
     Uint64 began = SDL_GetPerformanceCounter();
     for (int i = 0; i < 10000; i++)
         clock_gettime(CLOCK_MONOTONIC, &t);
-    fprintf(stderr, "computer: %s, %d threads; AVX %s, FMA3 %s; clock %d ns\n", (char *)name, SDL_GetCPUCount(),
+    fprintf(stderr, "computer: %s%s, %d threads; AVX %s, FMA3 %s; clock %d ns\n", (char *)name,
+            pp_rosetta() ? " (Rosetta)" : "", SDL_GetCPUCount(),
             __builtin_cpu_supports("avx") ? "yes" : "no", __builtin_cpu_supports("fma") ? "yes" : "no",
             (int)((SDL_GetPerformanceCounter() - began) * 100000 / SDL_GetPerformanceFrequency()));
 #endif
+}
+static int can_translate(void) {
+#ifdef __x86_64__
+    if (!__builtin_cpu_supports("sse4.1"))
+        return fprintf(stderr, "translator: it needs SSE4.1, Intel since 2008, AMD since 2011: without it, very slow\n"), 0;
+#endif
+    return 1;
 }
 static void say(const char *text) {
     fprintf(stderr, "%s\n", text);
@@ -236,6 +250,9 @@ int pp_dropped(const char *path, int (*insert)(const char *, int)) {
 }
 
 int main(int argc, char **argv) {
+#ifdef __APPLE__
+    pp_mac_start(argv);
+#endif
 #ifdef SIGPIPE
     signal(SIGPIPE, SIG_IGN); /* a network connection closed by the other side is an error code, not the end */
 #endif
@@ -295,7 +312,7 @@ int main(int argc, char **argv) {
     if (*pp_setting("extfs", ""))
         share(pp_setting("extfs", ""));
     ADD("--of"), ADD("auto-boot?=true");
-    if (!strcmp(pp_setting("jit", "true"), "false"))
+    if (!strcmp(pp_setting("jit", "true"), "false") || !can_translate())
         ADD("--interpreter"); /* one instruction after the other: slow, to compare when something goes wrong */
     if (!disk || !cd || !cpu)
         return 1;

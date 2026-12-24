@@ -1016,6 +1016,9 @@ static void emit_runtime_helpers(X64Buf *b) {
     while (((uintptr_t)b->p & 15u) != 0)
         x64_nop(b);
     fp_settle_fn = b->p;
+#ifdef PP_SETTLE /* Ptolemy-Ports: in whole numbers, without MXCSR (ports/fma.h) */
+    PP_SETTLE(b);
+#endif
     x64_movzx_r32_m16(b, X64_RSI, X64_RBP, CPU_OFF(fs_kind));
     x64_test_rr32(b, X64_RSI, X64_RSI);
     size_t j_fs_empty = x64_jcc_rel32(b, X64_CC_NZ);
@@ -1484,8 +1487,15 @@ static void write_be_buf(uint8_t *p, int n, uint64_t v) {
 }
 
 static inline void tlb_miss_inc(void) {
-    if (tls_cpu_state)
-        tls_cpu_state->tlb_misses++;
+    X64CpuState *st = tls_cpu_state;
+    if (!st)
+        return;
+    st->tlb_misses++;
+    /* Ptolemy-Ports: a change of rights elsewhere (invalidate_all_tlbs: the card's memory, at every picture) has made this
+     * processor forget its pages. Take a new epoch here: until the next sync_cpu_state, thousands of blocks later, no page
+     * would be remembered and every access come this way. */
+    if (!hvf_mode && !atomic_load_explicit(&st->tlb->sh.rd_gen, memory_order_acquire))
+        us_tlb_select_asid(st->cpu, st);
 }
 
 static int x64_slow_ld(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t *out) {
@@ -3062,9 +3072,16 @@ static void emit_stubs(X64Ctx *ctx) {
             /* 2. Cold FPSCR path (XX==0 || RN!=0; EAX holds fpscr & 0x02000003) */
             x64_patch_rel32(b, st->fp_j_cold_fpscr, b->p);
             x64_and_ri32(b, X64_RAX, 3);
+#ifdef PP_FIRST_INEXACT /* Ptolemy-Ports: XX==0 && RN==0 in double without MXCSR (ports/fma.h) */
+            size_t j_known = sgl ? 0 : PP_FIRST_INEXACT(b, xo5, xa, xb, xc);
+#endif
             x64_ldmxcsr_sib(b, X64_R12, X64_RAX, 2, SHARED_OFF(mxcsr_rm));
             emit_fp_arith_op(b, sgl, xo5, xa, xb, xc);
             x64_stmxcsr_m(b, X64_RBP, CPU_OFF(jit_tmp));
+#ifdef PP_FIRST_INEXACT
+            if (!sgl)
+                x64_patch_rel32(b, j_known, b->p);
+#endif
             x64_test_rr32(b, X64_RAX, X64_RAX);
             size_t j_c_rn0 = x64_jcc_rel32(b, X64_CC_Z);
             x64_ldmxcsr_m(b, X64_R12, SHARED_OFF(mxcsr_rm));

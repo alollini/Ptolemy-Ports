@@ -10,8 +10,11 @@
 #include "stand_window.h"
 #include "version.h"
 #include <SDL.h>
-#ifdef __linux__
+#ifndef __APPLE__
 #include <SDL_syswm.h>
+#endif
+#ifdef __linux__
+#include <X11/Xutil.h>
 #endif
 #include <errno.h>
 #include <stdio.h>
@@ -36,6 +39,65 @@ static Uint32 mouse_at;
 static int seen_pointer; /* the guest has shown a pointer: a system runs */
 static int edges_cut = 1; /* see learn_edges(); 1 as in 10.4.11, the likeliest guest */
 static void send_mouse(int x, int y, int wheel, int pan);
+
+/* ---- a window resized by hand keeps the shape of the guest's screen; 0, 0: any shape, in full screen ------------- */
+
+void pp_keep_shape(SDL_Window *window, int w, int h); /* macOS: mac.m */
+#ifdef __APPLE__
+void pp_mac_menu(void (*settings)(void)); /* the others: mac.m too */
+void pp_mac_edges(SDL_Window *window, int resizable);
+#elif defined _WIN32
+static WNDPROC sdl_window;
+static int shape_w, shape_h;
+static LRESULT CALLBACK resizing(HWND window, UINT message, WPARAM edge, LPARAM place) {
+    if (message != WM_SIZING || !shape_w)
+        return CallWindowProcW(sdl_window, window, message, edge, place);
+    RECT *r = (RECT *)place, all, in;
+    GetWindowRect(window, &all);
+    GetClientRect(window, &in);
+    int frame_w = all.right - all.left - in.right, frame_h = all.bottom - all.top - in.bottom;
+    int w = r->right - r->left - frame_w, h = r->bottom - r->top - frame_h, corner = edge > 3 && edge != WMSZ_BOTTOM;
+    if (edge == WMSZ_LEFT || edge == WMSZ_RIGHT || (corner && (int64_t)w * shape_h > (int64_t)h * shape_w))
+        h = (int)((int64_t)w * shape_h / shape_w);
+    else
+        w = (int)((int64_t)h * shape_w / shape_h);
+    if (edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT)
+        r->left = r->right - w - frame_w;
+    else
+        r->right = r->left + w + frame_w;
+    if (edge == WMSZ_TOP || edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT)
+        r->top = r->bottom - h - frame_h;
+    else
+        r->bottom = r->top + h + frame_h;
+    return TRUE;
+}
+void pp_keep_shape(SDL_Window *window, int w, int h) {
+    SDL_SysWMinfo i;
+    SDL_VERSION(&i.version);
+    if (!sdl_window && SDL_GetWindowWMInfo(window, &i))
+        sdl_window = (WNDPROC)SetWindowLongPtrW(i.info.win.window, GWLP_WNDPROC, (LONG_PTR)resizing);
+    shape_w = w, shape_h = h;
+}
+#else /* X11: the window manager does it, once told. Wayland has no word for it: black bands there. */
+void pp_keep_shape(SDL_Window *window, int w, int h) {
+    static Status (*get)(Display *, Window, XSizeHints *, long *);
+    static void (*set)(Display *, Window, XSizeHints *);
+    SDL_SysWMinfo i;
+    XSizeHints hints;
+    long given;
+    SDL_VERSION(&i.version);
+    if (!SDL_GetWindowWMInfo(window, &i) || i.subsystem != SDL_SYSWM_X11)
+        return;
+    void *x11 = get ? NULL : SDL_LoadObject("libX11.so.6"); /* SDL has it already */
+    if (x11)
+        *(void **)&get = SDL_LoadFunction(x11, "XGetWMNormalHints"), *(void **)&set = SDL_LoadFunction(x11, "XSetWMNormalHints");
+    if (!get || !set || !get(i.info.x11.display, i.info.x11.window, &hints, &given))
+        return;
+    hints.flags = w ? hints.flags | PAspect : hints.flags & ~PAspect;
+    hints.min_aspect.x = hints.max_aspect.x = w, hints.min_aspect.y = hints.max_aspect.y = h;
+    set(i.info.x11.display, i.info.x11.window, &hints);
+}
+#endif
 
 /* ---- the picture ---------------------------------------------------------------------------------------------- */
 
@@ -121,10 +183,12 @@ static void fit_window(int w, int h) {
 }
 /* Draws the newest frame, only the rows that changed: the frame on the screen is kept to compare the next one with.
  * again: the window itself needs its picture again. At rest: one comparison of the pixels per display period. */
+static int drawing; /* a window that present() itself resizes says so at once, on macOS and Windows: uncovered() */
 static void present(int again) {
     static uint32_t seen_cursor, seen_gamma, cursor_h;
     static uint64_t seen_pos;
     PtRadeonFrame f = {0};
+    drawing = 1;
     SDL_LockMutex(frames);
     PtRadeon *card = detached ? NULL : *cfg->radeon;
     if (card && pt_radeon_frame_acquire(card, &f) && f.pixels) {
@@ -152,6 +216,8 @@ static void present(int again) {
                     y0 = y0 < y1 ? SDL_min(y0, top) : top, y1 = SDL_max(y1, end);
             }
         } else if (!tex || tex_w != f.width || tex_h != f.height) {
+            if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN))
+                pp_keep_shape(win, (int)f.width, (int)f.height);
             if (tex && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
                 fit_window((int)f.width, (int)f.height);
             if (tex)
@@ -210,8 +276,8 @@ static void present(int again) {
         SDL_GetRendererOutputSize(ren, &rw, &rh);
         SDL_GetWindowSize(win, &ww, &wh);
         double s = SDL_min((double)rw / tex_w, (double)rh / tex_h);
-        if (s > 1 && s - (int)s < 0.02 * s) /* just above a whole scale: the whole one, every pixel the same size */
-            s = (int)s;
+        if (s > 1 && s - (int)s < 0.02 * s && SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))
+            s = (int)s; /* just above a whole scale: the whole one, every pixel the same size */
         SDL_Rect r = {0, 0, (int)(tex_w * s + 0.5), (int)(tex_h * s + 0.5)};
         r.x = (rw - r.w) / 2, r.y = (rh - r.h) / 2;
         SDL_SetTextureScaleMode(tex, s == (int)s ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
@@ -227,6 +293,7 @@ static void present(int again) {
                 send_mouse(ww, wh, 0, 0);
         }
     }
+    drawing = 0;
 }
 
 /* ---- mouse and keyboard ---------------------------------------------------------------------------------------- */
@@ -346,31 +413,52 @@ static void x11_mods(const SDL_SysWMmsg *m) {
 }
 #endif
 void pp_session_settings(int (*insert)(const char *, int)); /* main.c */
-static int uncovered(void *unused, SDL_Event *e) { /* the settings window has the events: it is moved over ours */
-    if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_EXPOSED && e->window.windowID == SDL_GetWindowID(win))
+/* Another loop has the events, and our picture is to be drawn from here: the settings window's, when it is moved over ours;
+ * on macOS and Windows also the system's own, for as long as the window is resized by hand. */
+static int elsewhere =
+#ifdef __linux__
+        0;
+#else
+        1;
+#endif
+static int uncovered(void *unused, SDL_Event *e) {
+    if (elsewhere && !drawing && e->type == SDL_WINDOWEVENT && e->window.windowID == SDL_GetWindowID(win) &&
+        (e->window.event == SDL_WINDOWEVENT_EXPOSED || e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED))
         present(1);
     return unused != NULL;
 }
 static void full_screen(int full) {
+#ifdef __APPLE__
+    if (!full)
+        pp_mac_edges(win, 1);
+#endif
+    if (full)
+        pp_keep_shape(win, 0, 0);
     SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     SDL_SetWindowKeyboardGrab(win, full ? SDL_TRUE : SDL_FALSE); /* Command-Tab is the Mac's (not on macOS) */
+    if (!full)
+        pp_keep_shape(win, (int)tex_w, (int)tex_h);
 }
+static void settings(int *again) {
+    int full = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN, was = elsewhere;
+    buttons = held_mods = 0;
+    send((PtInputEvent){.type = PT_INPUT_RELEASE});
+    if (full)
+        full_screen(0);
+    SDL_ShowCursor(SDL_ENABLE);
+    elsewhere = 1;
+    pp_session_settings(cfg->media);
+    elsewhere = was;
+    if (full)
+        full_screen(1);
+    find_modkeys();
+    *again = 1;
+}
+static Uint32 window_changed; /* when */
 static void event(const SDL_Event *e, int *again) {
     int x, y;
     if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_COMMA && e->key.keysym.mod & KMOD_CTRL) { /* as ShapeShiftShaver */
-        buttons = held_mods = 0;
-        send((PtInputEvent){.type = PT_INPUT_RELEASE});
-        int full = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
-        if (full)
-            full_screen(0);
-        SDL_ShowCursor(SDL_ENABLE);
-        SDL_AddEventWatch(uncovered, NULL);
-        pp_session_settings(cfg->media);
-        SDL_DelEventWatch(uncovered, NULL);
-        if (full)
-            full_screen(1);
-        find_modkeys();
-        *again = 1;
+        settings(again);
         return;
     }
     switch (e->type) {
@@ -408,7 +496,7 @@ static void event(const SDL_Event *e, int *again) {
             buttons = held_mods = 0;
             send((PtInputEvent){.type = PT_INPUT_RELEASE});
         } else /* shown, uncovered, resized, moved to another screen... rare enough: always draw */
-            *again = 1;
+            *again = 1, window_changed = SDL_GetTicks() | 1;
         break;
     }
 }
@@ -424,6 +512,13 @@ void pp_tell(const char *text, int box) {
     e.user.data1 = text ? SDL_strdup(text) : NULL;
     SDL_PushEvent(&e);
 }
+
+#ifdef __APPLE__
+static void menu_settings(void) { /* not from here, inside the menu: from our own loop */
+    SDL_Event e = {.type = ended + 2};
+    SDL_PushEvent(&e);
+}
+#endif
 
 static int machine_thread(void *arg) {
     (void)arg;
@@ -474,7 +569,7 @@ int pt_stand_window_main(PtStandWindow *w) {
                            height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     ren = win ? SDL_CreateRenderer(win, -1, 0) : NULL;
     frames = SDL_CreateMutex();
-    ended = SDL_RegisterEvents(2);
+    ended = SDL_RegisterEvents(3);
     if (!ren || !frames) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
         return 1;
@@ -483,6 +578,10 @@ int pt_stand_window_main(PtStandWindow *w) {
     SDL_GetRendererInfo(ren, &info);
     fprintf(stderr, "window: SDL %s, %s, drawn by %s; modkeys %s\n", SDL_GetRevision(), SDL_GetCurrentVideoDriver(),
             info.name, modkeys);
+    SDL_AddEventWatch(uncovered, NULL);
+#ifdef __APPLE__
+    pp_mac_menu(menu_settings);
+#endif
     SDL_StartTextInput(); /* undone at once: with it on, some systems open an on-screen keyboard or eat dead keys */
     SDL_StopTextInput();
     SDL_Thread *t = SDL_CreateThread(machine_thread, "machine", NULL);
@@ -501,6 +600,8 @@ int pt_stand_window_main(PtStandWindow *w) {
                     SDL_SetWindowTitle(win, e.user.data1 ? e.user.data1 : own_title);
                 SDL_free(e.user.data1);
             }
+            else if (e.type == ended + 2)
+                settings(&again);
             else if (e.type == SDL_DROPFILE) {
                 if (pp_dropped(e.drop.file, w->media))
                     atomic_store(w->stop, 1);
@@ -523,6 +624,13 @@ int pt_stand_window_main(PtStandWindow *w) {
         if (run)
             present(again);
         again = 0;
+#ifdef __APPLE__
+        if (window_changed && SDL_GetTicks() - window_changed > 2000) { /* it has come to rest, in full screen or not */
+            pp_keep_shape(win, (int)tex_w, (int)tex_h);
+            pp_mac_edges(win, 0);
+            window_changed = 0;
+        }
+#endif
     }
     SDL_WaitThread(t, NULL);
     SDL_DestroyRenderer(ren);

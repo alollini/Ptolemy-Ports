@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Ptolemy-Ports: PsychoSync's translator from PowerPC to x86-64, epicycle/jit_x86_64.c, whole and untouched, with half
- * the memory for its work, and with what Windows needs around it. The translated code hands over arguments the way Linux
- * and macOS do (rdi, rsi, rdx...), Windows' C functions expect them elsewhere (rcx, rdx, r8...): both ways between the two
- * pass through here. */
+/* Ptolemy-Ports: PsychoSync's translator from PowerPC to x86-64, epicycle/jit_x86_64.c, whole (what we corrected in it:
+ * docs/manual.txt, section 2), with half the memory for its work, and with what Windows needs around it. The translated code
+ * hands over arguments the way Linux and macOS do (rdi, rsi, rdx...), Windows' C functions expect them elsewhere (rcx, rdx,
+ * r8...): both ways between the two pass through here. */
 #include "x86_64_emit.h"
 #include "fma.h"
 #ifdef _WIN32
@@ -23,8 +23,9 @@ static inline void to_windows_call(X64Buf *b, int r) {
     if (r != X64_R11)
         __builtin_trap(); /* upstream always takes r11: seen when a new version is merged */
     x64_mov_ri64(b, X64_RAX, (uint64_t)(uintptr_t)to_windows);
-    x64_call_r64(b, X64_RAX);
+    pp_call_c(b, X64_RAX);
 }
+#undef x64_call_r64
 #define x64_call_r64 to_windows_call
 /* From C to translated code: the compiler does it, once told. (A name before "(" only: the variable stays itself.) And
  * Windows starts a thread with a shorter old floating-point unit than fma.h counts on. */
@@ -45,6 +46,20 @@ static inline uint8_t *pp_pmem_at(CPU *c, uint32_t ra, uint32_t n, int write) {
     return p ? p : pp_view(ra, n, write);
 }
 #define pmem_at pp_pmem_at
+/* The processor's counter, read in place of the clock (nohv.c). Never further than a few hundredths of a second from its last
+ * comparison with the clock: the counter runs on while the computer sleeps, the clock does not. */
+static inline void pp_rdtsc(X64Buf *b, int32_t tsc_base) {
+    enum { TSC_LIMIT = 1 << 26 }; /* the same in nohv.c */
+    x64_rdtsc(b);
+    x64_shl_ri64(b, X64_RDX, 32);
+    x64_or_rr64(b, X64_RAX, X64_RDX);
+    x64_mov_rm64(b, X64_RDX, X64_R12, tsc_base);
+    x64_lea_rm64(b, X64_RDX, X64_RDX, TSC_LIMIT);
+    x64_cmp_rr64(b, X64_RAX, X64_RDX);
+    x64_cmovcc_rr64(b, X64_CC_A, X64_RAX, X64_RDX);
+    x64_xor_rr32(b, X64_RDX, X64_RDX); /* the translator still adds edx on top of eax */
+}
+#define x64_rdtsc(b) pp_rdtsc(b, SHARED_OFF(tsc_base))
 /* 256 MB of translated code are kept, not 512: Tiger starts as fast, and the rest stays with the computer. (128 MB: its
  * desktop takes half as long again.) Full, all of it is dropped and made again as needed. */
 #ifdef PP_PROF

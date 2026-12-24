@@ -32,6 +32,8 @@ else ifneq (,$(findstring linux,$(TARGET)))
   INC := -include compat/pp_compat.h -Icompat $(INC)
 else
   DEF += -D_DARWIN_C_SOURCE
+  SRC += mac.m
+  LIB += -framework Cocoa
 endif
 
 OBJ := $(addprefix $(B)/,$(addsuffix .o,$(basename $(subst $(T)/,,$(SRC)))))
@@ -45,6 +47,9 @@ $(B)/compat/win/pp_win.o: INC :=
 $(B)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 -Wall -Wextra $(OPT) $(CFLAGS) $(DEF) $(INC) $(SDL_CFLAGS) -MMD -c $< -o $@
+$(B)/%.o: %.m
+	@mkdir -p $(@D)
+	$(CC) -Wall -Wextra $(OPT) $(CFLAGS) $(SDL_CFLAGS) -MMD -c $< -o $@
 $(B)/%.o: %.cpp # the settings window, as it comes from ShapeShiftShaver
 	@mkdir -p $(@D)
 	$(CXX) -std=c++17 -w $(OPT) $(CFLAGS) $(SDL_CFLAGS) -MMD -c $< -o $@

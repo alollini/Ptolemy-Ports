@@ -10,7 +10,7 @@ not checked by us.
  4 Decisions and why           10 Giving back
  5 The files of the ports      11 Two people, two Claudes
  6 Versions and releases       12 Open questions, 13 Changelog
-                               14 Alex's figures (Xbench)
+                               14 Alex's figures
 
 
 1. THE PROJECT IN ONE PAGE
@@ -39,9 +39,10 @@ whole) + ports/ + .github/ + docs/manual.txt, threads.txt, release-notes/,
 releases-keep.txt + CLAUDE.md. Files that are not ours stay as they are:
 where something had to be added to one, a file of ours includes it whole
 (machine.c, translator.c, nohv.c, net.c, settings.cpp). Two exceptions, to
-keep at each merge: epicycle/jit_x86_64.c, a fault of its own corrected
-(code_xl_note_locked, section 9), and ports/sss/, SSS's settings window
-with the lines between #ifdef PTOLEMY_PORTS and #endif. README.md is
+keep at each merge: epicycle/jit_x86_64.c (code_xl_note_locked; a new page
+memory in tlb_miss_inc; PP_SETTLE and PP_FIRST_INEXACT, two calls into
+fma.h; reasons in section 9), and ports/sss/, SSS's settings window with
+the lines between #ifdef PTOLEMY_PORTS and #endif. README.md is
 PsychoSync's: GitHub shows .github/README.md first.
 
 The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
@@ -52,8 +53,11 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
   ports/lab/tiger.sh DISK FOLDER        Tiger's desktop, in pictures
   make -C ports B=/tmp/prof CFLAGS="-DPP_PROF -g"    with ports/lab/prof.py:
                                         where the time goes, C and Tiger
+  ports/lab/guest/run.sh FILE.c         a bare PowerPC program of ours, run
+                                        in Tiger with Tiger's own functions
   PP_NOGUI=1 (environment): no settings window. PP_SOFT_FMA=1: multiply-add
-  as on a Mac Pro 2013. PT_NO_FMA3=1: as p2 did it there.
+  as on a Mac Pro 2013, =2: as without AVX. PT_NO_FMA3=1: as p2 did it
+  there. PT_X64_FALLBACK_PROF=1: what still goes to the interpreter.
 Tiger obeys from outside: tools/agentctl.py --socket
   ~/.config/Ptolemy-Ports/tools.PID -- /bin/sh -c '...' (Python 2.3,
   osascript, sample are there). LOOK AT ITS CRASH REPORTS at each version:
@@ -64,18 +68,21 @@ The Tiger disk: Tiger-installed.sparsebundle, a clean 10.4.11 of Alex's, on
   ports/lab/bundle.py (825 MB instead of 6.3 GB; pieces of 130 MB, larger
   ones failed on the way; take the pieces off his disk afterwards). It
   opens its session by itself; its keyboard is French.
-Old processors: apt install qemu-user; qemu-x86_64 -cpu IvyBridge-v1 runs
-  the translator's test as a Mac Pro 2013 would (its test p10b waits 20 ms
-  for an interrupt: too short under emulation, 3 s will do).
+Old processors: apt install qemu-user; qemu-x86_64 -cpu IvyBridge runs the
+  translator's test as a Mac Pro 2013 would. Passed (24 Dec): Penryn
+  (2008), Nehalem, Westmere (Mac Pro 2010), Denverton (small Celerons),
+  IvyBridge, Haswell. Conroe (2006) has no SSE4.1: interpreter there.
 Windows from Linux: Debian 13's g++-mingw-w64-ucrt64, SDL2-devel 2.32.10
   for mingw (address and checksum in build.yml), ports/windows.sh, then
   wine64 to try it. Wine wants a clean environment (env -i): the lab's
   MALLOC_ variables make it stop at once.
 macOS from Linux, a check only: pip install ziglang, then make with
   TARGET=x86_64-apple-darwin CC="python3 -m ziglang cc -target
-  x86_64-macos.10.13", CXX the same with c++, a stand-in for sys/disk.h,
-  and SDL2.framework from its .dmg (7z). It compiles and links; only
-  GitHub's Intel Mac runs it.
+  x86_64-macos.10.13", CXX the same with c++, a stand-in for sys/disk.h
+  and for mac.o, and SDL2.framework from its .dmg (7z). It compiles and
+  links; only GitHub's Intel Mac runs it. mac.m alone: clang
+  -fsyntax-only with GNUstep's headers (libgnustep-gui-dev) finds wrong
+  names; of what it uses GNUstep lacks setStyleMask only.
 A new version: section 6.
 
 
@@ -213,19 +220,22 @@ Resolutions: upstream's display driver knows them all; it offers those that
   fit in PT_HOST_SCREEN, the largest screen's size (host_sdl.c).
 
 
-5. THE FILES OF THE PORTS (ports/, about 4,100 lines for three systems)
+5. THE FILES OF THE PORTS (ports/, about 4,700 lines for three systems)
 -----------------------------------------------------------------------
 version.h        the version, only there
 main.c           start: settings, log, the engine's options, dropped disks
 host_sdl.c       window, drawing, mouse, keyboard, sound
+mac.m            macOS alone: menu, shape of the window, the edges of the
+                 full screen, Rosetta
 settings.cpp     the panes of the settings window; sss/: SSS's own file
 machine.c        upstream's firmware.c + the card without 3D, the page of a
                  machine without a system, a network card that waits, a
                  Restart that reads the settings again
 translator.c     PsychoSync's jit_x86_64.c + what Windows needs around it
-fma.h            the multiply-add of processors without FMA3
-nohv.c           "no virtual machine": short answers for the translator, and
-                 the card's memory seen directly
+fma.h            the multiply-add of processors without FMA3; what FPSCR
+                 says of results; fma-bits.c: both in whole numbers
+nohv.c           "no virtual machine": short answers for the translator, the
+                 card's memory seen directly, the clock
 net.c, nfs.c     upstream's net_user.c + the Unix folder; marks.h: accents
 tools.c          Ptolemy Tools: the folder at login, dropped files
 host.c           what only macOS has, answered "not here"
@@ -265,8 +275,8 @@ M1  Linux amd64
 M2  Usable: Linux and Windows
     [done] sound, network (Safari), full screen, keyboards, restart, CDs,
     settings window, Unix folder, dropped files, screen sizes.
-    [next] Alex's second Xbench; a second processor (section 9); Ptolemy
-    Tools on Windows; clipboard.
+    [next] Alex's Xbench and log.txt from the Mac Pro 2013; a second
+    processor (section 9); Ptolemy Tools on Windows; clipboard.
     Done when: Photoshop 7.0.1 and its two filters work on the Mac Pro 2013
     (Alex), and Tiger starts on ccmac6100's Windows PC.
 M3  The graphics card (OpenGL)
@@ -274,6 +284,8 @@ M3  The graphics card (OpenGL)
     upstream's own drawing tests agree with Apple's software renderer.
 M4  Raspberry Pi 5 (merge softmmu)
 M5  Intel Macs, everything the others have
+    [seen by Alex, 24 Dec, p3 on his M4 through Rosetta 2] Tiger, Classic,
+    Unix folder, AppleShare. On a real Intel Mac: not yet.
 M6  installing from a DVD image, Mac OS 9.2.2
 
 
@@ -320,6 +332,19 @@ M6  installing from a DVD image, Mac OS 9.2.2
 - Where a window's drag goes now: two thirds translated code (a third of it
   the kernel's page faults, a fifth CoreGraphics), 5 % copying to the
   picture. Faster still: only the 3D card (M3), as on a real Mac.
+- p4 against p3, in Tiger, in the lab (24 Dec; ports/lab/guest). Tiger's
+  mathematics, ns a call, processor with FMA3 / as a Mac Pro 2013:
+    sin 70 -> 49 / 207 -> 73     log  160 -> 103 / 287 -> 145
+    cos 73 -> 45 / 206 -> 72     sqrt 168 -> 101 / 335 -> 163
+    exp 113 -> 79 / 270 -> 110   pow  303 -> 178 / 436 -> 299
+  Whetstones, millions a second: 895 -> 1,378 / 499 -> 831; with no AVX at
+  all (what p3 found under Rosetta) 41 -> 837.
+  System: the clock 587 -> 58 ns, an empty call 2.2 -> 1.1 us, a message to
+  itself 6.0 -> 4.4 us, two threads in turn 16 -> 10 us, a page fault 8.3
+  -> 6.1 us. The clock never stepped back in 69 million readings.
+  QuickDraw straight on the screen: CopyBits with a colour 48 -> 500 a
+  second in thousands, 39 -> 260 to 470 in millions; at 256 colours all of
+  it 1.2 to 1.8 times faster. A large window dragged: 36 -> 42 moves.
 - Merging softmmu into PsychoSync's main: 3 files in conflict, 7 places
   (README.md 2, tools/build-optics.sh 4, epicycle/jit.c 1: keep the side
   with link_old_entries).
@@ -339,6 +364,37 @@ M6  installing from a DVD image, Mac OS 9.2.2
   replacement in the translator, FMA3 had none: fmadd and its family left
   for the interpreter, 70 times slower. Now fma.h. Test it on any computer
   with PP_SOFT_FMA=1.
+- FPSCR (p4). Apple's mathematical functions clear it at each call and read
+  it back. By MXCSR, as PsychoSync does it: the first inexact result after
+  that and each reading cost 50 to 200 cycles, because the processor stops
+  when MXCSR is read just after a change of its flags. Now the numbers
+  themselves tell (fma.h: emit_first_inexact, emit_settle; 100 million
+  cases in fma-test).
+- The translator's page memory (p4). Any change of rights, and the card's
+  memory changes them at every picture, sets rd_gen and wr_gen to 0; they
+  came back only with the next return to C, up to 32,768 blocks later, and
+  until then every access took the long way. tlb_miss_inc() takes a new one
+  at the first miss.
+- The clock (p4). PsychoSync reads the time base from the processor's
+  counter in its virtual machine; as ordinary code each reading left for
+  the interpreter, 200 ns, several times at each system call. nohv.c now
+  gives the counter's meaning. Not when Linux has chosen another clock
+  (hpet, acpi_pm), nor when the counter is not "invariant".
+- Rosetta 2 (macOS 15 and later) runs AVX and FMA3 but hides them, unless
+  the program is started with ROSETTA_ADVERTISE_AVX=1: mac.m starts it
+  again so. Without it, multiply-adds went to the interpreter.
+- has_fma3 in the translator also means "AVX's instructions with three
+  operands": where fma.h says yes for FMA3, it gives their older forms.
+- 256 colours are slow in Tiger, on a real Mac too: at 8 bits IOGraphics
+  (convertCursorImage) refuses a hardware pointer, so the window server
+  draws it, and whoever draws straight on the screen, QuickDraw and
+  Classic, first asks it to put the pointer away: two messages each time.
+  Thousands and millions of colours are 5 to 10 times faster.
+- present() can resize the window (another resolution in Tiger); on macOS
+  and Windows that calls uncovered() at once, inside it: "drawing" keeps it
+  from starting again with its locks held.
+- macOS keeps for itself the presses on the very edge of a window that can
+  be resized, also in full screen: mac.m, from SSS r79.
 - The card's memory: upstream shows it to the processor through the virtual
   machine ("fast VRAM"); as ordinary code each access went to the device,
   130 ns. nohv.c's pp_view() gives the page when its rights allow; rights
@@ -399,9 +455,10 @@ Metal types, the shared folder (26), faults found by comparing hosts.
 PsychoSync and coreycusick: the same, for their files. SSS: settings
 window, what we learn on Windows.
 In hand (24 Dec), no letter sent: for PsychoSync, code_xl_note_locked (the
-crashes; 30 lines moved, one added), fma.h, the card's memory without the
-virtual machine. For dadanobel, the network card that waits, the Unix
-folder, the CRC of each packet by bits (12 us) that a table would save.
+crashes; 30 lines moved, one added), tlb_miss_inc (the page memory), fma.h,
+the card's memory and the clock without the virtual machine. For
+dadanobel, the network card that waits, the Unix folder, the CRC of each
+packet by bits (12 us) that a table would save.
 
 
 11. TWO PEOPLE, TWO CLAUDES
@@ -415,16 +472,20 @@ here also gives the workflow and any secret kept in the repository.
 ------------------
 - The translator in the lab: refused once by the lab's automatic check,
   then done with Alex's yes (23 Dec).
-- Not tried: Photoshop 7 with its filters, Classic, 10.2, 10.3, 10.5, Mac
-  OS 9, a real Windows PC. Not known: p3's speed on the Mac Pro 2013.
-- The time base is read 300,000 times a second when Tiger is busy: nothing
-  with the usual clock of a PC, a quarter of the time if Linux had to use a
-  slow one (HPET). log.txt says what a reading costs: 20 to 40 ns is well.
+- Not tried: Photoshop 7 with its filters, 10.2, 10.3, 10.5, Mac OS 9, a
+  real Windows PC, a real Intel Mac. Not known: the speed on the Mac Pro
+  2013 since p3. Classic works (Alex); the lab has none.
+- The clock: log.txt says what a look at the system's costs, 20 to 40 ns is
+  well; much more means a slow one (HPET), and Tiger slower with it.
 - Pi 5: speed not known before softmmu runs there.
 
 
 13. CHANGELOG
 -------------
+2026-12-24  p4, after Alex's test of p3 through Rosetta 2, Speedometer in
+            Classic: FPSCR, page memory, clock, Rosetta's AVX, processors
+            without AVX; the window keeps its shape, menus from the first
+            line in full screen, "Settings..." in the Mac's menu.
 2026-12-24  p3, after Alex's test on the Mac Pro 2013: the crashes at each
             start, FMA3, card memory, Command key, network card; settings
             window, Unix folder, dropped files, screen sizes; profiler.
@@ -436,8 +497,9 @@ here also gives the workflow and any secret kept in the repository.
 2026-12-23  Inventory, merge trial, decisions, plan.
 
 
-14. ALEX'S FIGURES (Xbench 1.3, in Tiger, kept at his wish)
------------------------------------------------------------
+14. ALEX'S FIGURES (kept at his wish)
+-------------------------------------
+XBENCH 1.3, IN TIGER
 Mac Pro 2013, Q4OS, p2 (24 Dec 2026) / Mac mini G4 1.5 GHz, ATI 64 MB, the
 least that is usable / Power Mac 2x G5 2.7 GHz, GeForce 6800 Ultra, SSD:
 comfortable, the aim. p3 on the Mac Pro: asked for.
@@ -476,3 +538,26 @@ Disk                         133.43    35.91    261.43
     Uncached read             35.43       ?     152.84
 A window dragged with its shadow: 4 to 5 pictures a second in p2, 7 to 8
 without shadows (ShadowKiller). One core of the Mac Pro used, never more.
+
+SPEEDOMETER, PPC MODE (24 Dec 2026), both on his Mac mini M4
+p3's Intel Mac program through Rosetta 2, Speedometer in Classic in Tiger /
+SSS r78, made for the M4, in Mac OS 9. Two translations one on the other
+(PowerPC to Intel to ARM) against one: it says where to look, not how fast
+an Intel computer is. 0: not run.
+                     PP p3     SSS r78                  PP p3     SSS r78
+CPU                  110.12     177.49   FPU FFT         12.60      85.08
+Graphics               0         88.51   FPU KWhetst.     7.29     116.73
+Mathematics         9486.2     8889.4    FPU Matrix      13.61     154.62
+KWhetstones           98.70    1897.5    FPU average     11.17     118.81
+Dhrystones           112.68     165.86   Black, white     0         82.97
+Towers               118.81     242.80   2 bits           0         74.20
+Quicksort            275.75     236.83   4 bits           0         80.83
+Bubble sort          177.73     216.42   8 bits           6.17      98.78
+Queens               190.51     181.77   16 bits         27.56     161.02
+Puzzle               242.08     263.08   Colour average  16.87      99.56
+Permutations         128.82     266.67
+Integer matrix       274.49     390.40
+Sieve                292.39     176.57
+Average              191.20     403.79
+Causes found: no AVX seen (FPU, KWhetstones); page memory and clock (the
+rest); 8 bits: section 9.

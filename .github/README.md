@@ -6,13 +6,14 @@ computers, so that machines people already own can keep running their PowerPC so
 
 **Early days.** Mac OS X 10.4.11 Tiger runs, drawn by the processor, with a folder shared between the two computers and the
 settings window of [ShapeShiftShaver](https://github.com/alollini/ShapeShiftShaver); the graphics card comes next. These
-versions are for testers. On an Apple silicon Mac, use Ptolemy itself.
+versions are for testers. They want an Intel or AMD processor with SSE4.1 (2008 and later). On an Apple silicon Mac, use
+Ptolemy itself.
 
 | Computer | State |
 |---|---|
 | Linux amd64 (Debian 13, Q4OS) | Tiger runs, no 3D yet |
 | Windows 10 and 11, 64-bit | the same code; Tiger seen under Wine only |
-| Intel Macs, macOS 10.13 and later | the same code; Tiger not tried yet |
+| Intel Macs, macOS 10.13 and later | the same code; Tiger seen through Rosetta 2, not on an Intel Mac yet |
 | Raspberry Pi 5, Debian 13 | planned |
 
 An Intel Mac with macOS 15 and an AMD graphics card can already use

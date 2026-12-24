@@ -11,6 +11,10 @@ WHAT THIS VERSION DOES
   Other versions of Mac OS were not tried.
   This is for testers. Thank you for trying it.
 
+COMPUTER
+  An Intel or AMD processor of 64 bits with SSE4.1 (Intel since 2008, AMD
+  since 2011). Without it the program starts, and is very slow.
+
 START
   Linux    menu: System, Ptolemy-Ports (or its icon on the desktop)
   Windows  Ptolemy-Ports.exe. Windows may say it does not know the program:
@@ -20,7 +24,8 @@ START
 
 SETTINGS
   Their window opens at each start; Start goes on. During a session: Ctrl
-  and the comma. It is ShapeShiftShaver's and Basilisk II's.
+  and the comma, or, on a Mac, Settings... in the program's menu. It is
+  ShapeShiftShaver's and Basilisk II's.
 
 YOUR DISK
   Choose it in the settings, or drop it on their window: a disk made by
@@ -42,7 +47,9 @@ FILES: THE UNIX FOLDER
 
 SCREEN
   Mac OS X offers all sizes up to this screen's, in System Preferences,
-  Displays, and keeps the one you choose.
+  Displays, and keeps the one you choose. The window can be made larger or
+  smaller and keeps its shape. Thousands or millions of colours: at 256,
+  Mac OS X itself draws 5 to 10 times slower.
 
 STOP
   Close the window: the Mac asks whether to shut down, Return says yes.
