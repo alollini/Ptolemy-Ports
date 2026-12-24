@@ -103,6 +103,21 @@ static void learn_edges(int x, int y, int w, int h) {
         send_mouse(mx, my, 0, 0);
     }
 }
+/* Another resolution was chosen in the guest: the window takes its size, or what this screen has room for. */
+static void fit_window(int w, int h) {
+    SDL_Rect r;
+    int top = 0, x, y, d = SDL_GetWindowDisplayIndex(win);
+    SDL_GetWindowBordersSize(win, &top, NULL, NULL, NULL);
+    if (d < 0 || SDL_GetDisplayUsableBounds(d, &r))
+        r = (SDL_Rect){0, 0, w, h + top};
+    r.y += top, r.h -= top;
+    double s = SDL_min(1, SDL_min((double)r.w / w, (double)r.h / h));
+    w = (int)(w * s), h = (int)(h * s);
+    SDL_GetWindowPosition(win, &x, &y);
+    SDL_SetWindowSize(win, w, h);
+    if (x < r.x || y < r.y || x + w > r.x + r.w || y + h > r.y + r.h)
+        SDL_SetWindowPosition(win, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2);
+}
 /* Draws the newest frame, only the rows that changed: the frame on the screen is kept to compare the next one with.
  * again: the window itself needs its picture again. At rest: one comparison of the pixels per display period. */
 static void present(int again) {
@@ -137,7 +152,7 @@ static void present(int again) {
             }
         } else if (!tex || tex_w != f.width || tex_h != f.height) {
             if (tex && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
-                SDL_SetWindowSize(win, (int)f.width, (int)f.height); /* another resolution was chosen in the guest */
+                fit_window((int)f.width, (int)f.height);
             if (tex)
                 SDL_DestroyTexture(tex);
             tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, (int)f.width, (int)f.height);
@@ -203,7 +218,13 @@ static void present(int again) {
         SDL_RenderCopy(ren, tex, NULL, &r);
         SDL_RenderPresent(ren);
         double k = rw ? (double)ww / rw : 1; /* a Retina screen has more pixels than points; the mouse counts points */
-        shown = (SDL_Rect){(int)(r.x * k), (int)(r.y * k), (int)(r.w * k), (int)(r.h * k)};
+        r = (SDL_Rect){(int)(r.x * k), (int)(r.y * k), (int)(r.w * k), (int)(r.h * k)};
+        if (!SDL_RectEquals(&r, &shown)) { /* the mouse is over another place of the guest's screen now */
+            shown = r;
+            SDL_GetMouseState(&ww, &wh);
+            if (SDL_GetMouseFocus() == win)
+                send_mouse(ww, wh, 0, 0);
+        }
     }
 }
 
@@ -392,6 +413,14 @@ int pt_stand_window_main(PtStandWindow *w) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
         return 1;
     }
+    /* The guest's display driver offers the usual resolutions up to this one (guest/ndrv/display.c): the largest screen's. */
+    char mode[32];
+    SDL_Rect r, best = {0, 0, 0, 0};
+    for (int i = 0; i < SDL_GetNumVideoDisplays(); i++)
+        if (!SDL_GetDisplayBounds(i, &r) && (int64_t)r.w * r.h > (int64_t)best.w * best.h)
+            best = r;
+    snprintf(mode, sizeof mode, "%dx%d", SDL_min(best.w, 4096) & ~7, SDL_min(best.h, 4096));
+    setenv("PT_HOST_SCREEN", mode, 0);
     const PtBootMode *m = pt_boot_mode(getenv("PT_EDID_MODE"));
     int width = m ? (int)m->width : 1024, height = m ? (int)m->height : 768;
     const char *name = getenv("PT_MACHINE_NAME");
