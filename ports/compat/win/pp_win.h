@@ -52,6 +52,11 @@ char *pp_realpath(const char *path, char *out);
 char *pp_mkdtemp(char *name);
 FILE *pp_fopen(const char *path, const char *mode);
 static inline int pp_mkdir(const char *path) { return _mkdir(path); }
+static inline int pp_access(const char *path, int how) { return _access(path, how & 6); } /* no right to run a file here */
+#define AT_FDCWD (-100)
+#define UTIME_NOW 0x3fffffff
+#define UTIME_OMIT 0x3ffffffe
+int pp_utimens(const char *path, const struct timespec t[2]);
 uint32_t pp_arc4random(void);
 void pp_arc4random_buf(void *p, size_t n);
 
@@ -133,6 +138,10 @@ int pp_program_path(char *out, unsigned n);
 #define fopen pp_fopen
 #define execv pp_execv
 #define mkdir(path, mode) pp_mkdir(path)
+#undef access
+#define access pp_access
+#define chmod(path, mode) 0 /* a file made read-only could not be removed any more */
+#define utimensat(folder, path, t, flags) pp_utimens(path, t)
 #define pread pp_pread
 #define pwrite pp_pwrite
 #define fstatat pp_fstatat

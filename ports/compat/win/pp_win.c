@@ -167,6 +167,29 @@ int pp_linkat(int d1, const char *from, int d2, const char *to, int flags) {
     (void)flags;
     return within(a, d1, from) || within(b, d2, to) ? -1 : pp_link(a, b);
 }
+/* The dates of a file: t[0] when it was read, t[1] when it was written; now, or as they are (pp_win.h). */
+int pp_utimens(const char *path, const struct timespec t[2]) {
+    HANDLE h = CreateFileA(path, FILE_WRITE_ATTRIBUTES, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    FILETIME f[2], now;
+    if (h == INVALID_HANDLE_VALUE)
+        return win_fail();
+    GetSystemTimeAsFileTime(&now);
+    for (int i = 0; i < 2; i++) {
+        uint64_t v = ((uint64_t)t[i].tv_sec + 11644473600u) * 10000000u + (uint64_t)t[i].tv_nsec / 100; /* since 1601 */
+        f[i] = t[i].tv_nsec == 0x3fffffff ? now : (FILETIME){(DWORD)v, (DWORD)(v >> 32)};
+    }
+    int e = SetFileTime(h, NULL, t[0].tv_nsec == 0x3ffffffe ? NULL : &f[0], t[1].tv_nsec == 0x3ffffffe ? NULL : &f[1]) ? 0 : win_fail();
+    CloseHandle(h);
+    return e;
+}
+struct statvfs { unsigned long f_frsize; unsigned long long f_blocks, f_bfree, f_bavail, f_files, f_ffree; }; /* sys/statvfs.h */
+int pp_statvfs(const char *path, struct statvfs *v) {
+    ULARGE_INTEGER mine, all, left;
+    if (!GetDiskFreeSpaceExA(path, &mine, &all, &left))
+        return win_fail();
+    *v = (struct statvfs){4096, all.QuadPart / 4096, left.QuadPart / 4096, mine.QuadPart / 4096, 1000000, 1000000};
+    return 0;
+}
 int pp_flock(int fd, int how) {
     OVERLAPPED o = {0};
     DWORD f = (how & 2 ? LOCKFILE_EXCLUSIVE_LOCK : 0) | (how & 4 ? LOCKFILE_FAIL_IMMEDIATELY : 0);
@@ -278,6 +301,8 @@ int pp_connect(int fd, const struct sockaddr *a, int n) {
     int r = net(connect(SOCK(fd), a, n));
     return r && errno == EAGAIN ? fail(EINPROGRESS) : r;
 }
+ssize_t pp_recvfrom(int fd, void *p, size_t n, struct sockaddr *a, int *l) { return net(recvfrom(SOCK(fd), p, (int)n, 0, a, l)); }
+ssize_t pp_sendto(int fd, const void *p, size_t n, const struct sockaddr *a, int l) { return net(sendto(SOCK(fd), p, (int)n, 0, a, l)); }
 int pp_getsockname(int fd, struct sockaddr *a, int *n) { return net(getsockname(SOCK(fd), a, n)); }
 int pp_shutdown(int fd, int how) { return net(shutdown(SOCK(fd), how)); }
 int pp_getsockopt(int fd, int level, int name, void *v, int *n) { return net(getsockopt(SOCK(fd), level, name, v, n)); }

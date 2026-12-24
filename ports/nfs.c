@@ -68,6 +68,11 @@ static void put_text(const char *s) {
 
 /* ---- names: Mac OS X writes an accent as a letter of its own after its letter, Linux and Windows both in one --------- */
 
+#ifdef __APPLE__ /* the same system on both sides */
+static void learn_marks(void) {}
+static void name_for_mac(char *to, const char *name) { strcpy(to, name); }
+static void name_for_here(char *to, const char *name) { strcpy(to, name); }
+#else
 static const struct {
     uint16_t mark;
     const char *text;
@@ -125,9 +130,6 @@ static const char refused[] = "\"*:<>?\\|";
 #endif
 /* A name of this computer as Mac OS X writes it; to: four times its room. */
 static void name_for_mac(char *to, const char *name) {
-#ifdef __APPLE__
-    strcpy(to, name); /* the same system on both sides */
-#else
     while (*name) {
         uint32_t c = letter(&name);
 #ifdef _WIN32
@@ -137,12 +139,8 @@ static void name_for_mac(char *to, const char *name) {
         to = write_apart(to, c);
     }
     *to = 0;
-#endif
 }
 static void name_for_here(char *to, const char *name) {
-#ifdef __APPLE__
-    strcpy(to, name);
-#else
     char *last = NULL; /* where the last letter began: a mark may join it */
     uint32_t before = 0;
     while (*name) {
@@ -165,8 +163,8 @@ static void name_for_here(char *to, const char *name) {
         to = write_letter(last, before);
     }
     *to = 0;
-#endif
 }
+#endif
 
 /* ---- files: a number for each name met, that stays its file's when it is renamed --------------------------------------- */
 

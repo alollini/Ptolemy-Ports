@@ -88,7 +88,7 @@ static void send_file(const char *file, char answer[1024]) {
 }
 static int follow(void *unused) {
     char answer[1024];
-    for (int there = 0, wait = 5, told = 0; !unused;) {
+    for (int there = 0, wait = 5, told = 0;;) {
         ask(0, NULL, 0, 5, answer);
         int now = strstr(answer, "agent=registered") != NULL;
         SDL_LockMutex(lock);
@@ -128,7 +128,7 @@ static int follow(void *unused) {
             SDL_CondWaitTimeout(news, lock, (Uint32)wait * 1000);
         SDL_UnlockMutex(lock);
     }
-    return 0;
+    return unused != NULL;
 }
 void pp_tools_start(const char *path) {
     if (strlen(path) >= sizeof channel)

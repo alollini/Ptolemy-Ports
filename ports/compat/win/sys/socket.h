@@ -8,9 +8,13 @@
 #define SOCK_STREAM 1
 #define SOCK_DGRAM 2
 #define IPPROTO_ICMP 1
+#define IPPROTO_TCP 6
+#define TCP_NODELAY 1
+#define INADDR_LOOPBACK 0x7f000001
 #define SOL_SOCKET 0xffff
 #define SO_LINGER 0x80
 #define SO_ERROR 0x1007
+#define SO_TYPE 0x1008
 #define SO_SNDTIMEO 0x1005
 #define SO_RCVTIMEO 0x1006
 #define SHUT_WR 1
@@ -38,6 +42,8 @@ int pp_listen(int fd, int waiting);
 int pp_accept(int fd, struct sockaddr *a, socklen_t *n);
 int pp_connect(int fd, const struct sockaddr *a, socklen_t n);
 int pp_shutdown(int fd, int how);
+ssize_t pp_recvfrom(int fd, void *p, size_t n, struct sockaddr *a, socklen_t *l);
+ssize_t pp_sendto(int fd, const void *p, size_t n, const struct sockaddr *a, socklen_t l);
 int pp_getsockname(int fd, struct sockaddr *a, socklen_t *n);
 int pp_getsockopt(int fd, int level, int name, void *v, socklen_t *n);
 int pp_setsockopt(int fd, int level, int name, const void *v, socklen_t n);
@@ -50,6 +56,8 @@ int pp_pipe(int fd[2]); /* two joined sockets: Windows' own pipes cannot be wait
 #define accept pp_accept
 #define connect pp_connect
 #define shutdown pp_shutdown
+#define recvfrom(fd, p, n, flags, a, l) pp_recvfrom(fd, p, n, a, l)
+#define sendto(fd, p, n, flags, a, l) pp_sendto(fd, p, n, a, l)
 #define getsockopt pp_getsockopt
 #define setsockopt pp_setsockopt
 #define inet_pton pp_pton

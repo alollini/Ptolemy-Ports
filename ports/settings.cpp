@@ -99,7 +99,11 @@ void pane_of_disks(void)
 	label("Folder:");
 	path_field("##extfs", "extfs", 0, "A folder of this computer");
 	text("Mac OS X shows this folder on its desktop, as the volume \"Unix\": files go both ways, and it can be a Dropbox folder. "
+#ifdef _WIN32
+	     "In its Finder: Go, Connect to Server, nfs://192.0.2.1/Unix; its Ethernet must be set to DHCP.");
+#else
 	     "It needs Ptolemy Tools in Mac OS X, and its Ethernet set to DHCP.");
+#endif
 }
 void pane_of_screen(void)
 {
