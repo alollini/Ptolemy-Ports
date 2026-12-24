@@ -7153,6 +7153,36 @@ static uint8_t *compile_block(CPU *c, uint32_t pc, uint32_t phys_page, uint32_t 
     return entry;
 }
 
+/* An EA page whose code can enter the caches of code addresses (L1, L2) is noted here, with a block that was only found
+ * as with a new one: a tlbie of a page that is not noted leaves those caches as they are. */
+static void code_xl_note_locked(const CPU *c, uint32_t pc, uint32_t phys_page) {
+    if (!(c->msr & MSR_IR))
+        return;
+    uint32_t set = (pc >> 12) & 63u;
+    uint32_t eap = pc & ~0xFFFu;
+    uint32_t srv = c->sr[pc >> 28];
+    uint8_t pr = (uint8_t)!!(c->msr & MSR_PR);
+    uint32_t n = code_xl_n[set];
+    if (n <= X64_CODE_SET_CAP) {
+        int dup = 0;
+        for (uint32_t k = 0; k < n; k++) {
+            if (code_xl[set][k].ea_page == eap && code_xl[set][k].sr_val == srv &&
+                code_xl[set][k].pr == pr && code_xl[set][k].phys_page == phys_page) {
+                dup = 1;
+                break;
+            }
+        }
+        if (!dup) {
+            if (n < X64_CODE_SET_CAP) {
+                code_xl[set][n] = (X64CodeXl){eap, srv, phys_page, pr};
+                code_xl_n[set] = (uint8_t)(n + 1u);
+            } else {
+                code_xl_n[set] = (uint8_t)(X64_CODE_SET_CAP + 1u);
+            }
+        }
+    }
+}
+
 static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
     *faulted = 0;
     if (range_hi && (c->msr & MSR_PR) && pc >= range_lo && pc < range_hi)
@@ -7179,6 +7209,7 @@ static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
             X64Block *blk = &ht[idx];
             if (blk->gen == gen && blk->pc == pc && blk->phys_page == phys_page && blk->mode == mode) {
                 uint8_t *code = blk->code;
+                code_xl_note_locked(c, pc, phys_page);
                 pthread_mutex_unlock(&jit_compile_lock);
                 return code;
             }
@@ -7239,31 +7270,7 @@ static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
             blk_meta[bi].ppnext = pp_head[q];
             pp_head[q] = (int32_t)bi;
             codemap[q] = 1;
-            if (c->msr & MSR_IR) {
-                uint32_t set = (pc >> 12) & 63u;
-                uint32_t eap = pc & ~0xFFFu;
-                uint32_t srv = c->sr[pc >> 28];
-                uint8_t pr = (uint8_t)!!(c->msr & MSR_PR);
-                uint32_t n = code_xl_n[set];
-                if (n <= X64_CODE_SET_CAP) {
-                    int dup = 0;
-                    for (uint32_t k = 0; k < n; k++) {
-                        if (code_xl[set][k].ea_page == eap && code_xl[set][k].sr_val == srv &&
-                            code_xl[set][k].pr == pr && code_xl[set][k].phys_page == phys_page) {
-                            dup = 1;
-                            break;
-                        }
-                    }
-                    if (!dup) {
-                        if (n < X64_CODE_SET_CAP) {
-                            code_xl[set][n] = (X64CodeXl){eap, srv, phys_page, pr};
-                            code_xl_n[set] = (uint8_t)(n + 1u);
-                        } else {
-                            code_xl_n[set] = (uint8_t)(X64_CODE_SET_CAP + 1u);
-                        }
-                    }
-                }
-            }
+            code_xl_note_locked(c, pc, phys_page);
         }
         pthread_mutex_unlock(&jit_compile_lock);
         return entry;
