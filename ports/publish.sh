@@ -20,7 +20,8 @@ ls -l "${FILES[@]}"
 # GitHub refuses (403) a release on a commit that is no longer the last one when the workflow changed since
 HEAD=$(git ls-remote origin refs/heads/main | cut -f1)
 [ "$HEAD" = "$GITHUB_SHA" ] || { echo "main has moved on during this run: Run workflow again"; exit 1; }
-gh release create "$V" --target "$GITHUB_SHA" --prerelease --title "Ptolemy-Ports $V" --notes-file "$NOTES" "${FILES[@]}"
+[ -n "$(git ls-remote origin "refs/tags/$V")" ] || ports/sign-tag.sh "$V" "$GITHUB_SHA"
+gh release create "$V" --verify-tag --prerelease --title "Ptolemy-Ports $V" --notes-file "$NOTES" "${FILES[@]}"
 KEEP=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' docs/releases-keep.txt | grep . || true)
 gh release list --limit 200 --json tagName --jq '.[].tagName' | while read -r OLD; do
 	[ "$OLD" = "$V" ] || grep -qx -- "$OLD" <<< "$KEEP" || gh release delete "$OLD" --yes < /dev/null

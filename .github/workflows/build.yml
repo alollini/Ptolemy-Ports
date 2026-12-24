@@ -10,6 +10,10 @@ on:
         description: 'Publish the release (its number is in ports/version.h)'
         type: boolean
         default: false
+      sign:
+        description: 'Only sign the releases already there (builds nothing)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,7 +21,23 @@ permissions:
 concurrency: build
 
 jobs:
+  sign:
+    if: ${{ inputs.sign }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Sign the tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: ports/sign-tag.sh --all
+
   linux-windows:
+    if: ${{ !inputs.sign }}
     runs-on: ubuntu-24.04
     container: debian:trixie # Debian 13 itself, so that it runs on Debian 13 and Q4OS
     steps:
@@ -68,6 +88,7 @@ jobs:
           ports/smoke.sh run/*/Ptolemy-Ports.exe
 
   macos:
+    if: ${{ !inputs.sign }}
     runs-on: macos-15-intel # GitHub's last Intel Macs, until the autumn of 2027
     steps:
       - uses: actions/checkout@v7
@@ -97,7 +118,7 @@ jobs:
 
   release:
     needs: [linux-windows, windows-start, macos]
-    if: ${{ !cancelled() && inputs.publish }}
+    if: ${{ !cancelled() && inputs.publish && !inputs.sign }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -110,6 +131,7 @@ jobs:
       - name: Publish what started
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           LINUX: ${{ needs.linux-windows.result }}
           WINDOWS: ${{ needs.windows-start.result }}
           MACOS: ${{ needs.macos.result }}

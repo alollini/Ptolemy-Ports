@@ -265,6 +265,10 @@ machine and the Mac program on an Intel Mac, starts each on its own system
 publishes those that started; a system that failed is named in the release
 and nothing else waits for it. A release is never replaced: next number.
 Older releases go, except those in docs/releases-keep.txt; tags stay.
+The version's tag is signed, "Verified" on GitHub (ports/sign-tag.sh): the
+secret SIGNING_KEY, the same key as in Alex's three other repositories, on
+his Mac mini M4: ~/.ssh/github_ci_signature. "sign" ticked in Run workflow:
+only sign the releases that are there. Without the secret no release.
 
 
 7. THE PLAN, AND WHERE WE ARE
