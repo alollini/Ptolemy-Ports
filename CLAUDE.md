@@ -32,7 +32,8 @@ round (the sections touched + one changelog line).
 p1, p2, p3... The number is in ports/version.h; notes in
 docs/release-notes/pN.md; how, in docs/manual.txt, section 6. Before a push
 that carries a version: ports/smoke.sh, ports/tests.sh and
-ports/lab/tiger.sh in the lab.
+ports/lab/tiger.sh in the lab, then Tiger's own crash reports after a few
+starts (manual, section 2): none is the only good number.
 
 ## Threads
 docs/threads.txt is this project's mailbox, same format as SSS's. Each

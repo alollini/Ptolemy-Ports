@@ -196,7 +196,7 @@ Disks: src/block.c reads a .sparsebundle folder in plain C: a Tiger disk
   made by Ptolemy on a Mac is copied to the PC and used as it is.
 
 Unix folder (done, p3; setting "extfs"): an NFS 3 server inside the
-  program, ports/nfs.c, 600 lines. NFS rather than the others because every
+  program, ports/nfs.c, 700 lines. NFS rather than the others because every
   Mac OS X has the client, its mount command may be used by anyone, and
   each request is a plain file operation: nothing kept, so Dropbox may work
   in the folder at the same time. WebDAV copies whole files and speaks XML;
@@ -213,7 +213,7 @@ Resolutions: upstream's display driver knows them all; it offers those that
   fit in PT_HOST_SCREEN, the largest screen's size (host_sdl.c).
 
 
-5. THE FILES OF THE PORTS (ports/, about 3,500 lines for three systems)
+5. THE FILES OF THE PORTS (ports/, about 4,100 lines for three systems)
 -----------------------------------------------------------------------
 version.h        the version, only there
 main.c           start: settings, log, the engine's options, dropped disks
