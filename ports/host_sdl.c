@@ -351,15 +351,24 @@ static int uncovered(void *unused, SDL_Event *e) { /* the settings window has th
         present(1);
     return unused != NULL;
 }
+static void full_screen(int full) {
+    SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    SDL_SetWindowKeyboardGrab(win, full ? SDL_TRUE : SDL_FALSE); /* Command-Tab is the Mac's (not on macOS) */
+}
 static void event(const SDL_Event *e, int *again) {
     int x, y;
     if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_COMMA && e->key.keysym.mod & KMOD_CTRL) { /* as ShapeShiftShaver */
         buttons = held_mods = 0;
         send((PtInputEvent){.type = PT_INPUT_RELEASE});
+        int full = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
+        if (full)
+            full_screen(0);
         SDL_ShowCursor(SDL_ENABLE);
         SDL_AddEventWatch(uncovered, NULL);
         pp_session_settings(cfg->media);
         SDL_DelEventWatch(uncovered, NULL);
+        if (full)
+            full_screen(1);
         find_modkeys();
         *again = 1;
         return;
@@ -368,11 +377,8 @@ static void event(const SDL_Event *e, int *again) {
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
         if (e->key.keysym.scancode == SDL_SCANCODE_RETURN && e->key.keysym.mod & KMOD_CTRL) { /* as ShapeShiftShaver */
-            if (e->type == SDL_KEYDOWN && !e->key.repeat) {
-                int full = !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN);
-                SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-                SDL_SetWindowKeyboardGrab(win, full ? SDL_TRUE : SDL_FALSE); /* Command-Tab is the Mac's (not on macOS) */
-            }
+            if (e->type == SDL_KEYDOWN && !e->key.repeat)
+                full_screen(!(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN));
         } else if (!e->key.repeat) /* the guest repeats keys itself */
             key(e->key.keysym.scancode, e->type == SDL_KEYDOWN, "");
         break;

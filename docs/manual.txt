@@ -312,6 +312,8 @@ M6  installing from a DVD image, Mac OS 9.2.2
   circles 1,720 -> 3,390 or less, curves 930 -> 2,510, text 8,000 ->
   11,200; rectangles the same. A large window dragged: 19 -> 31 to 49
   moves. Fifteen starts of Tiger without a crash report (p2: 3 to 6 each).
+- The Windows p3 under Wine: settings window, Tiger, and the Unix folder by
+  Connect to Server (24 Dec).
 - Unix folder: 30 MB written in 1.25 s, read in 1.16 s; mounted 25 s after
   the start. Before the card waited (section 9), the same read took more
   than 100 s.
