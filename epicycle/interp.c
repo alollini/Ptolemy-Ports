@@ -8,6 +8,9 @@
 #include <fenv.h>
 #include <float.h>
 #include <stdlib.h>
+#ifdef PP_G4
+#include "g4.h"
+#endif
 
 int trace_unimpl = 1;
 #define LD(n, ea)                  \
@@ -506,6 +509,9 @@ static int arith(CPU *c, uint32_t in, int d, int a, int b) {
     case 491:
         if (y == 0 || (x == 0x80000000u && y == 0xFFFFFFFFu)) {
             r = y ? x : 0;
+#ifdef PP_G4
+            r = pp_is_g4(c) ? 0 : r;
+#endif
             ov = 1;
         } else
             r = (uint32_t)((int32_t)x / (int32_t)y);
@@ -855,6 +861,10 @@ int ppc_store_window(const CPU *c, uint32_t in, uint32_t *ea) {
 /* FPU instruction (op 59/63) in: 0 executed, -1 not implemented. Split out of interp_step for ppc_fp_settle, which
  * replays a JIT fast operation from its recorded inputs. */
 static int fp_exec(CPU *c, uint32_t in) {
+#ifdef PP_G4
+    if (pp_fp(c, in))
+        return 0;
+#endif
     int op = in >> 26, d = in >> 21 & 31, a = in >> 16 & 31, b = in >> 11 & 31, rc = in & 1;
     int C = in >> 6 & 31, xo5 = in >> 1 & 31, xo = in >> 1 & 0x3ff, sgl = op == 59;
     uint64_t ab = fbits(c, a), bb = fbits(c, b), cb = fbits(c, C), r;

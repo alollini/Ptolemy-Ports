@@ -41,6 +41,17 @@ void pt_hv_set_protect_cb(void (*cb)(void));
 #endif
 
 #if PT_EXEC_HAS_X86_64_JIT
+/* Ptolemy-Ports: the common engine, for ShapeShiftShaver too. Set before the first jit_run: with pt_jit_flat the program's own
+ * loads and stores ask no page table: address a of the Mac is byte pt_jit_flat_base + a of this program, for the whole 4 GB. The
+ * instructions, and what goes through the interpreter, are still found by CPU.preg: two regions of 2 GB with the same base. An
+ * access to what is not there is a fault of the host, for its own handler. */
+extern int pt_jit_flat;
+extern uintptr_t pt_jit_flat_base;
+/* 0: CPU.icount is not kept (statistics and tests only). Counting makes each block wait for the one before, 5 cycles on the
+ * processors of the Mac Pro 2013 and the mini 2012. */
+extern int pt_jit_count;
+/* The Mac's calls to its host, words of operation 6 (SSS): special.h. */
+extern int (*pt_jit_call)(CPU *c, uint32_t instruction);
 enum {
     X64_VMCALL_EXIT = 0,
     X64_VMCALL_SLOW_LD = 1,

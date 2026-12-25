@@ -1,19 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Ptolemy-Ports: arithmetic with numbers that are not ordinary (infinite, not a number, too small). The translator hands each
- * one to the interpreter, 200 to 700 ns; a program whose sums have overflowed does nothing else (Xbench's two decimal tests).
- * Here 20 to 40 ns, the same results and flags (special-test.c). Included by translator.c. */
+/* Ptolemy-Ports: what translated code does not do itself. First, arithmetic: numbers that are not ordinary (infinite, not a
+ * number, too small), results with an exception enabled, the G4's estimates. The interpreter took 200 to 700 ns for each, and a
+ * program whose sums have overflowed does nothing else (Xbench's two decimal tests); g4.c takes 20 to 40 ns. Included by
+ * translator.c. */
 #include <emmintrin.h>
-int pp_special(uint32_t in, const uint64_t x[3], uint32_t *fpscr, uint64_t *result); /* fma-bits.c */
-static int pp_fp(CPU *c, uint32_t in) {
-    uint64_t x[3], r;
-    if (c->spr[287] >> 16 != 0x8003 || c->is970) /* the rules of the 7447A */
-        return 0;
-    memcpy(x, &c->fpr[in >> 16 & 31], 8), memcpy(x + 1, &c->fpr[in >> 11 & 31], 8), memcpy(x + 2, &c->fpr[in >> 6 & 31], 8);
-    if (!pp_special(in, x, &c->fpscr, &r))
-        return 0;
-    memcpy(&c->fpr[in >> 21 & 31], &r, 8);
-    return 1;
-}
+#include "g4.h"
+void pp_g4_fres(void), pp_g4_frsqrte(void), pp_g4_lanes(void); /* for emit_call (fma.h): their own way of handing over */
 /* vaddfp, vsubfp. Intel's rules, but for the sign of a new "not a number", and AltiVec's "tiny is zero" when it is on. */
 static __m128i pp_swap(__m128i v) {
     v = _mm_or_si128(_mm_slli_epi16(v, 8), _mm_srli_epi16(v, 8));
@@ -64,9 +56,17 @@ static int pp_leave(uint32_t pc, uint32_t in, const uint8_t *page) {
     pp_known = pc;
     return 1;
 }
+/* What the translator leaves to the interpreter, one instruction. The common engine's calls to the host come here too: every word
+ * of operation 6 (PowerPC has none), with CPU.pc already at the next instruction and every register in its place. The host may
+ * start jit_run again inside: it ends when CPU.halted is set, which the host then clears. */
+int (*pt_jit_call)(CPU *c, uint32_t instruction);
 static int pp_step(CPU *c) {
     uint8_t code[60];
     uint32_t w;
+    if (pt_jit_call && !c->irq && !ppc_peek_insn32(c, c->pc, &w) && w >> 26 == 6) {
+        c->pc += 4;
+        return pt_jit_call(c, w);
+    }
     if (c->pc != pp_known || !pp_known)
         return interp_step(c);
     for (unsigned i = 0; i < 60; i += 4)

@@ -68,9 +68,8 @@ static void prof_thread(void);
 #define prof_thread() (void)0
 #endif
 #define x64_buf_init(buf, mem, size) (x64_buf_init(buf, mem, (size) / 2), find_fma(buf), prof_thread())
-/* What the translated code leaves to the interpreter: first our quicker way for numbers that are not ordinary. */
+/* What the translated code leaves to the interpreter: first our quicker way. */
 #include "special.h"
-#define ppc_fp_execute(c, in) (void)(pp_fp(c, in) || ppc_fp_execute(c, in))
 #define ppc_altivec(c, in) (pp_vector(c, in) || ppc_altivec(c, in))
 #define interp_step pp_step
 #define PP_LEAVE pp_leave

@@ -185,6 +185,7 @@ typedef struct {
     int has_vec;
     int is_7447a;
     int target_7447a;
+    int g4; /* the real one's estimates and undefined results: g4.c */
     uint32_t msr_mask;
     uint32_t insns;
     int slot_guest[6];
@@ -221,7 +222,7 @@ static uint8_t *code_start;
 static int (*enter_fn)(CPU *c, X64Tlb *tlb, void *code, int64_t budget);
 static uint8_t *exit_common_fn;
 static uint8_t *ras_return_fn;
-static uint8_t *l1_lookup_fn, *ras_miss_fn; /* Ptolemy-Ports: ras_miss_fn, emit_ras_pop, emit_l1_lookup */
+static uint8_t *l1_lookup_fn;
 static uint8_t *l2_lookup_fn;
 static uint8_t *ras_clear_fn;
 static uint8_t *exit_fault_fn;
@@ -235,6 +236,7 @@ static uint8_t *code_reset_ptr;
 static int hvf_mode;
 int pt_jit_flat; /* Ptolemy-Ports: the common engine (exec_backend.h) */
 uintptr_t pt_jit_flat_base;
+int pt_jit_count = 1;
 static int hvf_invpcid;
 static int64_t jit_hv_delta;
 
@@ -646,6 +648,13 @@ static X64CpuState *get_cpu_state(CPU *c) {
     exit(1);
 }
 
+enum { CALLS_MAX = 128 }; /* 2 KB of stack */
+#define CALLS_BASE SHARED_OFF(ras_host[0]) /* the places of the table that is not used */
+#define CALLS_END SHARED_OFF(ras_host[1])
+static inline void x64_push_i8(X64Buf *b, int v) {
+    x64_emit8(b, 0x6A);
+    x64_emit8(b, (uint8_t)v);
+}
 static void emit_trampolines(void) {
     X64Buf *b = &code_buf;
     b->p = code_start;
@@ -662,11 +671,22 @@ static void emit_trampolines(void) {
     x64_mov_rr64(b, X64_RBP, X64_RDI);
     x64_mov_rr64(b, X64_R12, X64_RSI);
     x64_mov_rr64(b, X64_R13, X64_RCX);
+    /* Ptolemy-Ports: calls and returns are the computer's own, so that its processor foresees where each return goes. bl leaves
+     * the Mac's return address on the stack and calls (emit_guest_call); blr finds that address there and returns (emit_ras_return), or
+     * looks its target up. The stack of calls is forgotten at each exit from translated code, at each change of address space
+     * (emit_ras_clear) and when it is full; its last place holds an address no program has. (In a virtual machine: PsychoSync's
+     * table of 16 calls.) */
+    x64_push_i8(b, -1);
+    x64_push_i8(b, -1);
+    x64_mov_mr64(b, X64_R12, CALLS_BASE, X64_RSP);
+    x64_lea_rm64(b, X64_RAX, X64_RSP, -16 * CALLS_MAX);
+    x64_mov_mr64(b, X64_R12, CALLS_END, X64_RAX);
     x64_jmp_r64(b, X64_RDX);
 
     exit_common_fn = b->p;
+    x64_mov_rm64(b, X64_RSP, X64_R12, CALLS_BASE);
     x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(jit_exit));
-    x64_add_ri64(b, X64_RSP, 8);
+    x64_add_ri64(b, X64_RSP, 24);
     x64_pop_r64(b, X64_R15);
     x64_pop_r64(b, X64_R14);
     x64_pop_r64(b, X64_R13);
@@ -682,8 +702,8 @@ static inline uint32_t l2_hash(uint32_t pc, uint32_t key_hi) {
     return ((pc >> 2) ^ (pc >> 17) ^ key_hi ^ (key_hi >> 15)) & (X64_L2_SETS - 1u);
 }
 
-/* Ptolemy-Ports: the lookup and the return stack are written out at each jump (emit_exit_l1_rax, emit_ras_return), not once
- * for all: the processor then foresees each jump by itself. Aqua's buttons 15 to 20 % sooner, text and rectangles 5 to 15 %. */
+/* Ptolemy-Ports: written out at each jump (emit_exit_l1_rax), not once for all: the processor then foresees each jump by
+ * itself. Aqua's buttons 15 to 20 % sooner. */
 static void emit_l1_lookup(X64Buf *b) {
     x64_mov_rr32(b, X64_RDX, X64_RAX);
     x64_shr_ri32(b, X64_RDX, 2);
@@ -700,7 +720,11 @@ static void emit_l1_lookup(X64Buf *b) {
     x64_modrm_sib(b, X64_RSI, X64_R12, X64_RDX, 0, SHARED_OFF(l1));
 }
 
-static void emit_ras_pop(X64Buf *b, size_t miss[2]) {
+static void emit_runtime_helpers(X64Buf *b) {
+    /* 1a. ras_return_fn: EAX = aligned LR target PC. Pops RAS on match, else falls through to l1_lookup_fn. */
+    while (((uintptr_t)b->p & 15u) != 0)
+        x64_nop(b);
+    ras_return_fn = b->p;
     x64_mov_rr32(b, X64_RDX, X64_RAX);
     x64_mov_rm32(b, X64_RAX, X64_R12, SHARED_OFF(ras_idx));
     x64_add_ri32(b, X64_RAX, -1);
@@ -708,24 +732,14 @@ static void emit_ras_pop(X64Buf *b, size_t miss[2]) {
     x64_rex(b, 0, X64_RDX, X64_RAX, X64_R12);
     x64_emit8(b, 0x39);
     x64_modrm_sib(b, X64_RDX, X64_R12, X64_RAX, 2, SHARED_OFF(ras_pc));
-    miss[0] = x64_jcc_rel32(b, X64_CC_NE);
+    size_t j_ras_pc_miss = x64_jcc_rel32(b, X64_CC_NE);
     x64_mov_sib_rm64(b, X64_R11, X64_R12, X64_RAX, 3, SHARED_OFF(ras_host));
     x64_test_rr64(b, X64_R11, X64_R11);
-    miss[1] = x64_jcc_rel32(b, X64_CC_Z);
+    size_t j_ras_host_miss = x64_jcc_rel32(b, X64_CC_Z);
     x64_mov_mr32(b, X64_R12, SHARED_OFF(ras_idx), X64_RAX);
     x64_jmp_r64(b, X64_R11);
-}
-
-static void emit_runtime_helpers(X64Buf *b) {
-    /* 1a. ras_return_fn: EAX = aligned LR target PC. Pops RAS on match, else falls through to l1_lookup_fn. */
-    while (((uintptr_t)b->p & 15u) != 0)
-        x64_nop(b);
-    ras_return_fn = b->p;
-    size_t j_ras_miss[2];
-    emit_ras_pop(b, j_ras_miss);
-    x64_patch_rel32(b, j_ras_miss[0], b->p);
-    x64_patch_rel32(b, j_ras_miss[1], b->p);
-    ras_miss_fn = b->p;
+    x64_patch_rel32(b, j_ras_pc_miss, b->p);
+    x64_patch_rel32(b, j_ras_host_miss, b->p);
     x64_mov_rr32(b, X64_RAX, X64_RDX);
 
     /* 1b. l1_lookup_fn: RAX = aligned 32-bit pc. Probes 8192-entry L1 table, falls through to l2_lookup_fn on miss. */
@@ -2328,6 +2342,9 @@ static void ctx_init(X64Ctx *ctx, X64Buf b, const CPU *c, uint32_t pc, uint32_t 
     ctx->has_vec = ppc_has_vec(c);
     ctx->is_7447a = ppc_7447a(c);
     ctx->target_7447a = pvr_7447a(c);
+#ifdef PP_G4
+    ctx->g4 = pp_is_g4(c);
+#endif
     ctx->msr_mask = ppc_msr_mask(c);
     for (int i = 0; i < 6; i++)
         ctx->slot_guest[i] = -1;
@@ -2503,7 +2520,7 @@ static X64Stub *add_stub(X64Ctx *ctx, int kind) {
 }
 
 static void emit_icount_add(X64Buf *b, uint32_t n) {
-    if (n)
+    if (n && pt_jit_count)
         x64_add_mi64(b, X64_RBP, CPU_OFF(icount), (int32_t)n);
 }
 
@@ -2535,7 +2552,7 @@ static int emit_require_vec(X64Ctx *ctx) {
     return 0;
 }
 
-/* Indirect jump through shared 8192-entry L1 table; aligned target already in RAX. */
+/* Indirect jump through the 8192-entry L1 table; aligned target already in RAX. */
 static void emit_exit_l1_rax(X64Buf *b) {
     if (!l2_lookup_fn) {
         x64_jmp_to(b, l1_lookup_fn);
@@ -2598,15 +2615,57 @@ static uint8_t *emit_ras_push(X64Ctx *ctx, uint32_t guest_return) {
     return host_imm;
 }
 
-static void emit_ras_return(X64Buf *b) {
-    size_t miss[2];
-    emit_ras_pop(b, miss);
-    x64_patch_rel32(b, miss[0], ras_miss_fn);
-    x64_patch_rel32(b, miss[1], ras_miss_fn);
+static void emit_ras_return(X64Buf *b) { /* blr: its target in eax */
+    if (hvf_mode) {
+        x64_jmp_to(b, ras_return_fn);
+        return;
+    }
+    x64_cmp_mr32(b, X64_RSP, 8, X64_RAX);
+    size_t other = x64_jcc_rel32(b, X64_CC_NE);
+    x64_ret(b);
+    x64_patch_rel32(b, other, b->p);
+    emit_exit_l1_rax(b);
 }
 
 static void emit_ras_clear(X64Buf *b) {
-    x64_call_to(b, ras_clear_fn);
+    if (hvf_mode)
+        x64_call_to(b, ras_clear_fn);
+    else
+        x64_mov_rm64(b, X64_RSP, X64_R12, CALLS_BASE);
+}
+
+/* Ptolemy-Ports: bl (to target) and bctrl, blrl (to eax). All registers are in their places. */
+static void emit_guest_call(X64Ctx *ctx, int indirect, uint32_t target, uint32_t guest_return) {
+    X64Buf *b = &ctx->b;
+    x64_cmp_mr64(b, X64_R12, CALLS_END, X64_RSP);
+    size_t j_full = x64_jcc_rel32(b, X64_CC_AE);
+    uint8_t *go = b->p;
+    x64_emit8(b, 0x68); /* push the Mac's return address */
+    x64_emit32(b, guest_return);
+    int near = !indirect && !nolink && (!ctx->ir || ((target ^ ctx->start_pc) >> 12) == 0);
+    while (near && ((uintptr_t)b->p & 3u) != 3u)
+        x64_nop(b);
+    uint8_t *disp = b->p + 1;
+    x64_emit8(b, 0xE8); /* call; linked to its target as a jump is (emit_link_site) */
+    x64_emit32(b, 0);
+    x64_add_ri64(b, X64_RSP, 8);
+    emit_link_site(ctx, guest_return);
+    int32_t there = (int32_t)(b->p - (disp + 4));
+    memcpy(disp, &there, 4);
+    if (near) {
+        x64_mov_mi32(b, X64_RBP, CPU_OFF(pc), target);
+        x64_mov_ri64(b, X64_RAX, (uint64_t)(uintptr_t)disp);
+        x64_mov_mr64(b, X64_RBP, CPU_OFF(jit_link), X64_RAX);
+        x64_mov_mi32(b, X64_RBP, CPU_OFF(jit_exit), X64_EXIT_LINK_MISS);
+        x64_jmp_to(b, exit_common_fn);
+    } else {
+        if (!indirect)
+            x64_mov_ri32(b, X64_RAX, target);
+        emit_exit_l1_rax(b);
+    }
+    x64_patch_rel32(b, j_full, b->p);
+    x64_mov_rm64(b, X64_RSP, X64_R12, CALLS_BASE);
+    x64_jmp_to(b, go);
 }
 
 /* --- Self-loop back-edges (branch to the block's own start_pc) --- */
@@ -4421,7 +4480,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             return -1; /* `b .` goes to interpreter idle/stand halt */
         if (lk)
             x64_mov_mi32(b, X64_RBP, CPU_OFF(lr), pc + 4);
-        uint8_t *ras_host_imm = lk && !nolink ? emit_ras_push(ctx, pc + 4) : NULL;
+        uint8_t *ras_host_imm = hvf_mode && lk && !nolink ? emit_ras_push(ctx, pc + 4) : NULL;
         ctx->insns++;
         if (!lk && loop_backedge(ctx, tgt)) {
             if (emit_loop_backedge(ctx, ctx->insns) == 0)
@@ -4429,6 +4488,11 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             loop_note(ctx);
         }
         rc_flush_all(ctx);
+        if (lk && !hvf_mode) {
+            emit_icount_add(b, ctx->insns);
+            emit_guest_call(ctx, 0, tgt, pc + 4);
+            return 1;
+        }
         if (!ras_host_imm) {
             emit_exit_direct_or_link(ctx, tgt, ctx->insns);
             return 1;
@@ -4576,7 +4640,11 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                 vr_snapshot_take(ctx, vsg, vsd);
                 emit_flush_snapshot(b, sg, sd);
                 emit_vr_flush_snapshot(b, vsg, vsd, ctx->xmm_is_fpr);
-                emit_exit_ind_rax(ctx, ctx->insns);
+                if (!hvf_mode && !is_ctr && !lk) { /* Ptolemy-Ports: beqlr and the like are returns too */
+                    emit_icount_add(b, ctx->insns);
+                    emit_ras_return(b);
+                } else
+                    emit_exit_ind_rax(ctx, ctx->insns);
                 uint8_t *fall = b->p;
                 if (has_ctr)
                     x64_patch_rel32(b, j_not_ctr, fall);
@@ -4587,7 +4655,11 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                 return 0;
             }
             rc_flush_all(ctx);
-            emit_exit_ind_rax(ctx, ctx->insns);
+            if (lk && !hvf_mode) {
+                emit_icount_add(b, ctx->insns);
+                emit_guest_call(ctx, 1, 0, pc + 4);
+            } else
+                emit_exit_ind_rax(ctx, ctx->insns);
             return 1;
         }
         if (xo == 0) { /* mcrf */
@@ -5093,8 +5165,11 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                 x64_idiv_r32(b, X64_RSI);
                 size_t jok = x64_jmp_rel32(b);
                 x64_patch_rel32(b, jz, b->p);
+                if (ctx->g4)
+                    x64_patch_rel32(b, jmin, b->p);
                 x64_xor_rr32(b, X64_RAX, X64_RAX);
-                x64_patch_rel32(b, jmin, b->p);
+                if (!ctx->g4)
+                    x64_patch_rel32(b, jmin, b->p);
                 x64_mov_ri32(b, X64_R11, 1);
                 x64_patch_rel32(b, jok, b->p);
             } else { /* divwu */
@@ -6383,8 +6458,8 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             x64_mov_rr64(b, X64_RSI, X64_RCX);
             x64_shr_ri64(b, X64_RSI, 52);
             x64_and_ri32(b, X64_RSI, 0x7FF);
-            x64_sub_ri32(b, X64_RSI, 897);
-            x64_cmp_ri32(b, X64_RSI, 1150 - 897);
+            x64_sub_ri32(b, X64_RSI, 898);
+            x64_cmp_ri32(b, X64_RSI, 1150 - 898);
             size_t j_bad = x64_jcc_rel32(b, X64_CC_A);
             x64_mov_ri32(b, X64_R11, 0x04000);
             x64_mov_ri32(b, X64_RSI, 0x08000);
@@ -6506,7 +6581,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             x64_or_mr32(b, X64_RBP, CPU_OFF(fpscr), X64_RDX);
             x64_patch_rel32(b, j_exact, b->p);
             x64_mov_rr32(b, X64_RCX, X64_RCX);
-            if (ctx->target_7447a) {
+            if (ctx->target_7447a || ctx->g4) {
                 x64_test_rr32(b, X64_RCX, X64_RCX);
                 size_t j_nz = x64_jcc_rel32(b, X64_CC_NZ);
                 x64_movq_rx(b, X64_RAX, xb);
@@ -6531,8 +6606,9 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             size_t j_exact_min = x64_jcc_rel32(b, X64_CC_E);
             x64_mov_ri64(b, X64_RSI, UINT64_C(0xC1E0000000200000)); /* -2147483649.0 */
             size_t j_not_edge = 0;
-            /* If (-2147483649.0, -2147483648.0): signed-magnitude bit compare RAX in (0xC1E0000000000000, 0xC1E0000000200000) */
+            /* If (-2147483649.0, -2147483647.5]: rounded, it may be -2147483648, a valid result */
             size_t j_helper_edge = 0;
+            x64_mov_ri64(b, X64_RDX, UINT64_C(0xC1DFFFFFFFE00000));
             x64_cmp_rr64(b, X64_RAX, X64_RDX);
             j_not_edge = x64_jcc_rel32(b, X64_CC_B);
             x64_cmp_rr64(b, X64_RAX, X64_RSI);
@@ -6589,6 +6665,44 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             ctx->insns++;
             return 0;
         }
+#ifdef PP_G4
+        if (ctx->g4 && (op == 59 ? ((in >> 1) & 31) == 24 : ((in >> 1) & 31) == 26)) { /* fres[.], frsqrte[.]: the real G4's tables */
+            int fres = op == 59, xb = fpr_read(ctx, breg), d_slot = -1, xd = fpr_write_nodirty(ctx, d, &d_slot);
+            X64Stub *st = add_stub(ctx, STUB_FP_HELPER_SIDE);
+            if (!st)
+                return -1;
+            st->insn = in;
+            if (!ctx->fp_enables_ok) {
+                x64_test_mi32(b, X64_RBP, CPU_OFF(fpscr), 0xF8);
+                st->has_jcc2 = 1;
+                st->jcc2 = x64_jcc_rel32(b, X64_CC_NZ);
+                ctx->fp_enables_ok = 1;
+            }
+            x64_movq_rx(b, X64_RDI, xb); /* here an ordinary number whose result is one too; the others in g4.c's long way */
+            x64_mov_rr64(b, X64_RCX, X64_RDI);
+            x64_shr_ri64(b, X64_RCX, 52);
+            if (fres)
+                x64_and_ri32(b, X64_RCX, 0x7FF);
+            x64_sub_ri32(b, X64_RCX, fres ? 896 : 1);
+            x64_cmp_ri32(b, X64_RCX, fres ? 1148 - 896 : 2045);
+            st->jcc1 = x64_jcc_rel32(b, X64_CC_A);
+            emit_call(b, fres ? pp_g4_fres : pp_g4_frsqrte);
+            x64_movq_xr(b, xd, X64_RAX);
+            x64_mov_rm32(b, X64_RCX, X64_RBP, CPU_OFF(fpscr));
+            x64_and_ri32(b, X64_RCX, ~0x0007F000);
+            x64_shr_ri64(b, X64_RAX, 63);
+            x64_shl_ri64(b, X64_RAX, 14);
+            x64_lea_sib32(b, X64_RCX, X64_RCX, X64_RAX, 0, 0x4000);
+            x64_mov_mr32(b, X64_RBP, CPU_OFF(fpscr), X64_RCX);
+            x64_mov_mi32(b, X64_RBP, CPU_OFF(fs_kind), 0);
+            if (rc)
+                emit_fp_rc1(b);
+            st->resume = b->p;
+            ctx->vr_slot_dirty[d_slot] = 1;
+            ctx->insns++;
+            return 0;
+        }
+#endif
         if (op == 59 && ((in >> 1) & 31) == 24) { /* fres[.] */
             int xb = fpr_read(ctx, breg);
             int d_slot = -1;

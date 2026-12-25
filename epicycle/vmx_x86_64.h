@@ -501,6 +501,10 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
             st->resume = b->p;
         }
         x64_and_ri32(b, X64_RDI, 15);
+        if (ctx->g4) { /* it clears the others */
+            x64_pxor_xx(b, X64_XMM0, X64_XMM0);
+            x64_movdqa_mx(b, X64_RBP, VR_OFF(d), X64_XMM0);
+        }
         if (bytes == 1)
             x64_mov_sib_mr8(b, X64_RBP, X64_RDI, 0, VR_OFF(d), X64_RAX);
         else if (bytes == 2)
@@ -1695,6 +1699,22 @@ static int vmx_translate_op4_body(X64Ctx *ctx, uint32_t in) {
         return 0;
     }
 
+#ifdef PP_G4
+    if (ctx->g4 && (xo == 0x10a || xo == 0x14a || xo == 0x18a || xo == 0x1ca)) { /* the real G4's estimates, any number: g4.c */
+        int xb = vr_read(ctx, (int)breg), xd = vr_write(ctx, (int)d);
+        x64_movq_rx(b, X64_RDI, xb);
+        x64_movhlps_xx(b, X64_XMM0, xb);
+        x64_movq_rx(b, X64_RSI, X64_XMM0);
+        x64_mov_rm32(b, X64_RDX, X64_RBP, CPU_OFF(vscr));
+        x64_mov_ri32(b, X64_RCX, xo);
+        emit_call(b, pp_g4_lanes);
+        x64_movq_xr(b, xd, X64_RAX);
+        x64_movq_xr(b, X64_XMM0, X64_RDX);
+        x64_punpcklqdq_xx(b, xd, X64_XMM0);
+        ctx->insns++;
+        return 0;
+    }
+#endif
     /* vrefp (0x10a): 1.0f / b on every input. divps matches the interpreter's NaN propagation (b | quiet bit) and
      * Inf/zero results; VSCR[NJ] flushes denormal inputs and outputs to signed zero exactly as vf_bits/fv. */
     if (xo == 0x10a && b->has_ssse3) {

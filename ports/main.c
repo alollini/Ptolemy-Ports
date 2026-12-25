@@ -11,6 +11,7 @@
 #include <SDL.h>
 #ifdef __x86_64__
 #include <cpuid.h>
+extern int pt_jit_count; /* exec_backend.h */
 #endif
 #include <dirent.h>
 #include <errno.h>
@@ -252,6 +253,9 @@ int pp_dropped(const char *path, int (*insert)(const char *, int)) {
 int main(int argc, char **argv) {
 #ifdef __APPLE__
     pp_mac_start(argv);
+#endif
+#ifdef __x86_64__
+    pt_jit_count = 0;
 #endif
 #ifdef SIGPIPE
     signal(SIGPIPE, SIG_IGN); /* a network connection closed by the other side is an error code, not the end */

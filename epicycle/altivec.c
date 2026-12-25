@@ -8,6 +8,9 @@
 #include <float.h>
 #include <limits.h>
 #include <stdio.h>
+#ifdef PP_G4
+#include "g4.h"
+#endif
 static PT_CPU_LOCAL uint64_t vmx_alu, vmx_memory, vmx_op[2048]; /* per extended opcode (VA forms: their low 6 bits) */
 void ppc_altivec_stats(void) {
     uint64_t n[2048];
@@ -203,6 +206,10 @@ int ppc_altivec(CPU *c, uint32_t in) {
     vmx_op[(in & 63) >= 32 && (in & 63) < 48 ? in & 63 : in & 2047]++;
     unsigned d = in >> 21 & 31, ia = in >> 16 & 31, ib = in >> 11 & 31, ic = in >> 6 & 31, xo = in & 2047,
              low = xo & 63;
+#ifdef PP_G4
+    if (pp_estimate(c, in))
+        return 1;
+#endif
     uint8_t a[16], b[16], k[16], r[16] = {0};
     memcpy(a, c->vr[ia], 16);
     memcpy(b, c->vr[ib], 16);
@@ -459,6 +466,10 @@ int ppc_altivec_mem(CPU *c, uint32_t in) {
     int store = xo == 135 || xo == 167 || xo == 199 || xo == 231 || xo == 487;
     uint8_t tmp[16];
     memcpy(tmp, c->vr[d], 16);
+#ifdef PP_G4
+    if (!store && pp_is_g4(c)) /* a G4 clears the others */
+        memset(tmp, 0, 16);
+#endif
     /* Little-endian mode (AltiVec PEM): with the scalar accesses munged, a quadword's doublewords trade places and an
      * element lands at the mirrored position - byte offset XOR (16 - size). */
     unsigned z = n < 4 ? n : 4, le = c->msr & MSR_LE ? 16 - z : 0;
