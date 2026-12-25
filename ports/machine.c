@@ -27,7 +27,11 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifdef __x86_64__
 extern int pp_no_accelerator; /* special.h */
+#else
+static int pp_no_accelerator;
+#endif
 static uint8_t pp_fw_read(PtFwCfg *f);
 static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value);
 static PtNetIo pp_user_net_io(PtUserNet *h);
@@ -73,6 +77,9 @@ static PtNetIo pp_user_net_io(PtUserNet *h) {
 }
 
 static int picture_only(void) {
+#ifdef PP_M4 /* upstream's renderer for Metal is there */
+    return 0;
+#endif
     const char *card = getenv("PP_CARD");
     return RADEON_ON_BUS && (!card || strcmp(card, "radeon"));
 }

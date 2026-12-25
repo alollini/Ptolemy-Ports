@@ -161,9 +161,6 @@ static void state(int running) {
     int folder = !stat(disk, &st) && S_ISDIR(st.st_mode), bad = 0;
     if (running)
         pp_disk_hold(1);
-#ifdef __APPLE__
-    bad = clonefile(disk, making, 0);
-#else
     if (folder) {
         char bands[LONG + 8];
         snprintf(bands, sizeof bands, "%s/bands", making);
@@ -171,11 +168,9 @@ static void state(int running) {
     }
     struct pair p = {strlen(disk), making, 0};
     bad = bad || each(disk, 0, clone_one, &p);
-#endif
     int e = errno;
     if (running)
         pp_disk_hold(0);
-    (void)folder;
     clock_gettime(CLOCK_MONOTONIC, &t1);
     if (!bad && !rename(making, path)) {
         fprintf(stderr, "history: %s kept, in %ld ms\n", date, (long)((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000));

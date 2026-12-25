@@ -1,6 +1,7 @@
 # Ptolemy-Ports: the only workflow. Started by hand ("Run workflow", Alex alone): a push builds nothing.
 # One Linux machine makes the Linux and Windows programs, an Intel Mac makes the Mac one; then each starts on its own
 # system (ports/smoke.sh). With "publish" ticked, those that started become the release named in ports/version.h.
+# "m4" makes a trial for Apple silicon instead, never a release.
 name: build
 
 on:
@@ -12,6 +13,10 @@ on:
         default: false
       sign:
         description: 'Only sign the releases already there (builds nothing)'
+        type: boolean
+        default: false
+      m4:
+        description: 'Only the trial for the Mac mini M4 (for Alex, never published)'
         type: boolean
         default: false
 
@@ -37,7 +42,7 @@ jobs:
         run: ports/sign-tag.sh --all
 
   linux-windows:
-    if: ${{ !inputs.sign }}
+    if: ${{ !inputs.sign && !inputs.m4 }}
     runs-on: ubuntu-24.04
     container: debian:trixie # Debian 13 itself, so that it runs on Debian 13 and Q4OS
     steps:
@@ -88,7 +93,7 @@ jobs:
           ports/smoke.sh run/*/Ptolemy-Ports.exe
 
   macos:
-    if: ${{ !inputs.sign }}
+    if: ${{ !inputs.sign && !inputs.m4 }}
     runs-on: macos-15-intel # GitHub's last Intel Macs, until the autumn of 2027
     steps:
       - uses: actions/checkout@v7
@@ -116,9 +121,29 @@ jobs:
           path: out/*
           retention-days: 3
 
+  m4: # Ptolemy itself for Apple silicon, with our folders and disks: ports/m4/build.sh
+    if: ${{ inputs.m4 && !inputs.sign }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - name: SDL 2.26.5
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
+          echo "58961e409f7966dd418e100c4d4a13321ea5a40652cea4fbe56914f06132748d  /tmp/SDL2.dmg" | shasum -a 256 -c
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
+          ditto /tmp/sdl/SDL2.framework /tmp/SDL2.framework
+          hdiutil detach /tmp/sdl
+      - name: Ptolemy for the M4
+        run: ports/m4/build.sh /tmp/SDL2.framework out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: m4
+          path: out/*
+          retention-days: 3
+
   release:
     needs: [linux-windows, windows-start, macos]
-    if: ${{ !cancelled() && inputs.publish && !inputs.sign }}
+    if: ${{ !cancelled() && inputs.publish && !inputs.sign && !inputs.m4 }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

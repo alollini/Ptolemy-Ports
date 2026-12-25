@@ -1,0 +1,18 @@
+PTOLEMY-PORTS M4 : ESSAI POUR LE MAC MINI M4 D'ALEX
+====================================================
+
+C'est Ptolemy (dadanobel), sa fenêtre et sa carte graphique Metal, avec en plus :
+- vos dossiers partagés, sur le bureau de Tiger, chacun avec son nom ;
+- un disque USB HFS+ que Tiger lit et écrit lui-même ;
+- l'historique du disque : un état à chaque démarrage, puis un par heure.
+
+Il a son nom et ses réglages (Bibliothèque/Application Support/Ptolemy-Ports M4).
+Il ne lit ni n'écrit rien de ce qui est à Ptolemy.
+
+PREMIER ESSAI
+1. Dans le Finder, dupliquez votre disque Tiger (Cmd-D) : la copie prend une seconde.
+   Ne donnez jamais l'original.
+2. Ouvrez Ptolemy-Ports M4 : clic droit, Ouvrir (il n'est pas signé par Apple).
+3. Dans la fenêtre des réglages, donnez la copie comme disque de démarrage, puis Start.
+
+Ptolemy doit être quitté pendant ce temps si les deux utilisent le même disque USB.

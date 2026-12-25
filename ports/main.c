@@ -28,6 +28,23 @@ extern int pt_jit_count; /* exec_backend.h */
 #include <unistd.h>
 
 int pt_engine_main(int argc, char **argv);
+#ifdef PP_M4 /* the trial for Apple silicon: m4/build.sh */
+#include "m4.h"
+#define M4_NAME " M4"
+/* Ptolemy's own engine, as its program starts it */
+static void m4_engine(void) {
+    static const char *const like[][2] = {{"PT_POINTER_V2", "1"}, {"PT_R1_UX", "1"}, {"PT_PRODUCT_UI", "1"}, {"PT_FIT", "1"},
+                                          {"PT_CAMERA", "0"}, {"PT_ANTIKYTHERA", "1"}, {"PT_UPDATE_OFFER", "0"},
+                                          {"PT_MACHINE_NAME", "Ptolemy-Ports M4"}};
+    char cache[PATH_MAX + 32];
+    for (unsigned i = 0; i < sizeof like / sizeof *like; i++)
+        setenv(like[i][0], like[i][1], 0);
+    snprintf(cache, sizeof cache, "%soptics-programs.bin", pp_settings_folder());
+    setenv("OPTICS_PROGRAM_CACHE", cache, 1); /* not beside Ptolemy's */
+}
+#else
+#define M4_NAME ""
+#endif
 
 static const char FIRST[] =
         "# Ptolemy-Ports settings, one \"name value\" a line (the names of ShapeShiftShaver).\n"
@@ -67,7 +84,7 @@ static void find_settings(const char *base) {
     (void)base;
     const char *home = getenv("HOME");
 #ifdef __APPLE__
-    snprintf(folder, sizeof folder, "%s/Library/Application Support/Ptolemy-Ports/", home ? home : ".");
+    snprintf(folder, sizeof folder, "%s/Library/Application Support/Ptolemy-Ports" M4_NAME "/", home ? home : ".");
 #else
     snprintf(folder, sizeof folder, "%s/.config", home ? home : ".");
     mkdir(folder, 0700);
@@ -110,6 +127,7 @@ const char *pp_setting(const char *name, const char *otherwise) {
     return out;
 }
 const char *pp_settings_file(void) { return settings; }
+const char *pp_settings_folder(void) { return folder; }
 static int yes(const char *name) { return !strcmp(pp_setting(name, "false"), "true"); }
 /* Writes one setting; the other lines, the user's own notes included, stay as they are. */
 void pp_set(const char *name, const char *value) {
@@ -165,6 +183,10 @@ static int can_translate(void) {
 }
 static void say(const char *text) {
     fprintf(stderr, "%s\n", text);
+#ifdef PP_M4
+    pp_m4_say(text);
+    return;
+#endif
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Ptolemy-Ports", text, NULL);
 }
 static int disk_is_full(int tries) { /* usbdisk.h: the thread that writes the guest's disk */
@@ -216,7 +238,7 @@ static void share(void) {
     for (int i = 0; i < PP_NFS_VOLUMES; i++) {
         const char *path = pp_setting(shared(i, ""), "");
         int all = yes(shared(i, "all"));
-        snprintf(want, sizeof want, *path ? "%d %s" : "", all, path);
+        snprintf(want, sizeof want, "%s%s", *path ? all ? "all " : "clean " : "", path);
         if (!strcmp(want, now[i]))
             continue;
         strcpy(now[i], want);
@@ -326,6 +348,16 @@ int main(int argc, char **argv) {
     else if (!getenv("PP_NOGUI") && (!yes("nogui") || (!*pp_setting("disk", "") && !*pp_setting("cdrom", ""))) &&
              !pp_settings_window(NULL, 0))
         return 0;
+#ifdef PP_M4
+    if (!getenv("PP_NOGUI")) { /* SDL has shown the settings: the engine, in Cocoa, gets a program without it */
+        static char me[PATH_MAX];
+        uint32_t n = sizeof me;
+        setenv("PP_NOGUI", "1", 1);
+        if (!_NSGetExecutablePath(me, &n))
+            execv(me, (char *[]){me, NULL});
+    }
+    m4_engine();
+#endif
     static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], log[PATH_MAX + 16], ram[16], mode[32];
     snprintf(log, sizeof log, "%slog.txt", folder);
     if (!isatty(2) && !freopen(log, "w", stderr))
@@ -378,6 +410,9 @@ int main(int argc, char **argv) {
         ADD("--network-user");
     if (!yes("nosound"))
         ADD("--audio");
+#ifdef PP_M4
+    ADD("--vram-mb"), ADD("128");
+#endif
     fprintf(stderr, "Ptolemy-Ports " PP_VERSION "; settings: %s\n", settings);
     log_host();
     pp_on_full = disk_is_full;

@@ -7,6 +7,7 @@ extern "C" {
 const char *pp_setting(const char *name, const char *otherwise); /* its value; eight can be in use */
 void pp_set(const char *name, const char *value);
 const char *pp_settings_file(void);
+const char *pp_settings_folder(void); /* "/" at its end */
 const char *pp_modkeys(void); /* host_sdl.c: what "modkeys" is on this keyboard when nothing is chosen */
 /* The window before the start (0: Quit) or during a session (1: something was saved). notice: what to look at first. */
 int pp_settings_window(const char *notice, int during);
