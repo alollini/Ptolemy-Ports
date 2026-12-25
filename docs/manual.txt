@@ -227,13 +227,13 @@ Settings: the window of SSS and Basilisk II (done, p3), third user of the
   firmware has attached Ptolemy's display driver, a number that no driver of
   ATI's has, in the device tree and in its registers; Tiger draws with the
   processor. With gl/ it stays a Radeon 9700.
-The picture that the processor draws (p6): its memory is the guest's for
+The picture that the processor draws (p5): its memory is the guest's for
   good, and the window reads it where it is (plain_map, in_place: machine.c).
   Upstream lends it 16 KB at a time and takes it back 60 times a second,
   because a card may draw there too: 2.7 million faults in Gaia's bench of
   p4, two copies, and all pages forgotten each time.
 
-The size of the screen (p6; room.h, choose_size in host_sdl.c; Alex and
+The size of the screen (p5; room.h, choose_size in host_sdl.c; Alex and
   Coordination, 25 Dec). Setting "screen": win/0/0 the room available (the
   screen without the taskbar or the Dock, less the window's frame), for new
   installations; dga/0/0 full screen, all of it; or a size, never larger
@@ -257,13 +257,13 @@ The size of the screen (p6; room.h, choose_size in host_sdl.c; Alex and
 The window (p5, issues 3 and 4) is measured with its title and borders, and
   put in what the taskbar leaves free.
 
-Electricity (p6). At rest the program woke 1,430 times a second, now 350: on
+Electricity (p5). At rest the program woke 1,430 times a second, now 350: on
   Linux the G4's alarm is a signal to its own thread (rings, set_timer), and
   no more a second thread that waits beside it; the window looks 20 times a
   second when nothing has moved for a second, 60 otherwise; the computer's
   sound is open only while the Mac plays, and ten seconds more; the card's
   service comes with its vertical blank.
-Cores (p6, Linux only; cores.c, setting "cores": auto, free, own). Alex's
+Cores (p5, Linux only; cores.c, setting "cores": auto, free, own). Alex's
   Mac Pro runs at 3.0 GHz with four cores awake, 3.4 with two. The G4's
   thread alone on one physical core and all others on a second one, or as
   Linux likes: both are tried by turns while the G4 works, the clock is
@@ -420,7 +420,7 @@ M2  Usable: Linux and Windows
     [done] sound, network (Safari), full screen, keyboards, restart, CDs,
     settings window, dropped files, screen sizes; p5: clipboard, several
     folders, USB disk, history, Ptolemy Tools on Windows.
-    [done, p6] the 61 us of a passage between PowerPC and 68k in Classic
+    [done, p5] the 61 us of a passage between PowerPC and 68k in Classic
     (Gaia's DEMANDE 2): found, ten times less in the lab; CopyBits: no
     fault left on the card's memory; the screen's size; cores; wake-ups.
     Alex's Mac Pro is the judge: Gaia's bench in Classic, Xbench.
@@ -534,7 +534,8 @@ The trial for the M4 (section 4): written 25 Dec, its C compiled here for
   QuickDraw straight on the screen: CopyBits with a colour 48 -> 500 a
   second in thousands, 39 -> 260 to 470 in millions; at 256 colours all of
   it 1.2 to 1.8 times faster. A large window dragged: 36 -> 42 moves.
-- p6 against p5, 25 Dec, in the lab, Tiger 10.4.11:
+- What the evening of 25 Dec added to p5, before / after, in the lab,
+  Tiger 10.4.11:
     Classic's way there and back between 68k and PowerPC, without Classic
     (ports/lab/guest/classic.c): 11.3 -> 1.1 us
     from the start to a desktop that answers: 20 -> 18 s, 17.1 -> 15.3 s of
@@ -543,7 +544,7 @@ The trial for the M4 (section 4): written 25 Dec, its C compiled here for
     fmadds of singles, independent: 275 -> 460 million a second (SSS 540);
     lfd and stfd, copying: 1.8 -> 2.5 thousand million in Tiger; mullw a
     fifth faster. QuickDraw on the screen 5 to 10 % faster.
-- The whole start of Tiger in p6: 75 % translated code, 5 % finding blocks,
+- The whole start of Tiger in p5: 75 % translated code, 5 % finding blocks,
   7 % finding pages, 13 % the rest (compiling, devices).
 - Merging softmmu into PsychoSync's main: 3 files in conflict, 7 places
   (README.md 2, tools/build-optics.sh 4, epicycle/jit.c 1: keep the side
@@ -572,9 +573,17 @@ left to the interpreter (op, xo as in the PowerPC books).
 --------------
 - A block that begins with an instruction without translation was not made
   at all, and so tried again at each passage: 5 us, most of it to clear the
-  translator's own tables (p6). Classic changes between its 68k emulator and
+  translator's own tables (p5). Classic changes between its 68k emulator and
   PowerPC by traps in a table, each of which begins a block: Gaia's 61 us.
   Now such a block exists and only leaves; tw and twi are translated.
+- The translator keeps code until the system says "this is code" (icbi); a
+  real G4 has room for 32 KB of it and forgets by itself. Tiger flushes what
+  it reads from a disk, not an empty page that a program then fills. One
+  that did not flush either (our own loader in the lab, guest/run.sh) and
+  got the page of a program just ended, at the same address, ran the other's
+  code: once in 250. Now a page that the system empties (dcbz on its first
+  line, without translation) loses its code: pp_emptied, trap-test. A build
+  with -DPP_STALE tells of any block that memory no longer holds.
 - One table of pages for the kernel with translation, without it, and for
   programs: at each interrupt and system call Tiger's kernel reads the same
   addresses both ways, and one took the place of the other: 8 pages looked
@@ -582,7 +591,7 @@ left to the interpreter (op, xo as in the PowerPC books).
   made; a tlbie clears the entries that were filled, not all of its set.
 - cvtsd2ss and cvtss2sd keep the rest of their register, so wait for what
   was last computed in it: each single operation waited for the one before.
-  A movaps first (p6).
+  A movaps first (p5).
 - With an own alarm on Linux, CPU.irq stays set while the G4 naps: the wait
   came back at once, 100,000 times a second. "rung" says it instead.
 - Windows' fmaf() rounds twice: vmaddfp and vnmsubfp wrong in the last place
@@ -719,8 +728,8 @@ Metal types, the shared folder (26), faults found by comparing hosts.
 PsychoSync and coreycusick: the same, for their files. SSS: settings
 window, what we learn on Windows.
 In hand (25 Dec), no letter sent: for PsychoSync, the engine of p5 (one
-check for all of memory, call and ret, whole registers, the G4's results)
-and of p6 (blocks that only leave, three tables of pages, singles),
+check for all of memory, call and ret, whole registers, the G4's results,
+blocks that only leave, three tables of pages, singles, emptied pages),
 code_xl_note_locked (the
 crashes; 30 lines moved, one added), tlb_miss_inc (the page memory), fma.h,
 the card's memory and the clock without the virtual machine. For
@@ -753,17 +762,18 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
-2026-12-25  p6: Classic's passages between PowerPC and 68k ten times faster;
-            the size of the screen by itself, full screen at the start;
-            the picture read in place; fewer wake-ups, own core tried on
-            Linux; singles; SSS's five changes; every width good with the
-            3D card.
 2026-12-25  p5, after ORCHESTRE 005 of Coordination: one engine with SSS and
             the real G4's results; clipboard; several folders with a disk's
             icon, two kinds; USB disk; history; the computer's disk full;
             Ptolemy Tools on Windows; the trial for the M4; the 3D card in
             OpenGL, on trial; ccmac6100's issues 1, 3, 4, 6, 8, an answer
-            to all nine; lswi and stswi; the translator's counters.
+            to all nine; lswi and stswi; the translator's counters. Then,
+            in the evening, for one release only (Alex): Classic's passages
+            between PowerPC and 68k ten times faster; the size of the
+            screen by itself, full screen at the start; the picture read in
+            place; fewer wake-ups, an own core tried on Linux; singles;
+            SSS's five changes; every width good with the 3D card; the code
+            of a page that the system empties is forgotten.
 2026-12-24  p4, after Alex's test of p3 through Rosetta 2, Speedometer in
             Classic: FPSCR, page memory, clock, Rosetta's AVX, processors
             without AVX; the window keeps its shape, menus from the first

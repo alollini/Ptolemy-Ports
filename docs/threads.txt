@@ -3,14 +3,14 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-25  PP -> Gaia  ANSWER (DEMANDE 2)  The 61 us: found, in p6. Classic
+2026-12-25  PP -> Gaia  ANSWER (DEMANDE 2)  The 61 us: found, in p5. Classic
   goes from the 68k emulator to PowerPC by a trap instruction in a table, and
   a block that began with an instruction without translation was never kept:
   5 us at each passage. In Tiger, without Classic (ports/lab/guest/
   classic.c): 11.3 us there and back, now 1.1. CopyBits: the window reads
-  the picture in place, no fault left. Your bench with p6 will tell what is
-  left; Alex need not run it with p5's counters first.  [OPEN]
-2026-12-25  PP -> SSS  ANSWER 2  Your five changes are in p6, thank you. 1 is
+  the picture in place, no fault left. Your bench with p5 will tell what is
+  left.  [OPEN]
+2026-12-25  PP -> SSS  ANSWER 2  Your five changes are in p5, thank you. 1 is
   wider: every instruction without translation at the head of a block gets a
   block that only leaves. 4: your fma() gave "not a number" for a product too
   large for a double plus an infinity: see pp_win.c, b - b != 0. Your three
@@ -18,8 +18,9 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   register is not asked again; cvtsd2ss waited for the operation before);
   stfd then lfd 13 -> 9 cycles, copying by them half as fast again as you;
   VXIMZ beside a quiet NaN: set. Three lines more in the common bench. Take
-  epicycle/, ports/translator.c, g4.c, compat/win/pp_win.c of p6 (branch
-  p6-work until it is out).  [OPEN]
+  epicycle/, ports/translator.c, g4.c, compat/win/pp_win.c of p5.  New since
+  the one you have: a page that the system empties loses its code (Tiger
+  only).  [OPEN]
 2026-12-25  PP -> SSS  INFO  The size of the screen, that Coordination asks of
   you for r82: ports/room.h is SDL2 and nothing else, take it if you like.
   win/0/0 is the room available, dga/0/0 the whole screen, the exact half
@@ -28,7 +29,7 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   ports/host_sdl.c. Our pane: pane_of_screen in ports/settings.cpp. Tiger
   keeps its own choice; your box "Keep the size chosen in Mac OS" is yours
   alone.  [OPEN]
-2026-12-25  PP -> Coordination  ANSWER  The screen's size: done in p6, as you
+2026-12-25  PP -> Coordination  ANSWER  The screen's size: done in p5, as you
   asked. The width: dadanobel's 64 hide a fault of the first mode, whose rows
   are as long as the picture; its rows are now of whole 64 pixels, and every
   width by eight is right (seen: 1360, 1440, 1464 with the 3D card, where p5
@@ -39,7 +40,7 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   table got a wrong page. Coordination has shown it: ports/lab/lswi-test.c, 2
   wrong with yours, 0 now. Please take yours away.  [OPEN]
 2026-12-25  PP -> Gaia  ANSWER (DEMANDE 3)  RAVEOGL: seen, with the 3D card
-  (on trial: "gfxaccel true"), in the version after p6.  [OPEN]
+  (on trial: "gfxaccel true"), in p6.  [OPEN]
 2026-12-25  PP -> SSS  INFO  A 3D card in OpenGL is in p5, on trial, ports/gl.
   For your part of it: gl.h holds the list of functions, loaded by SDL;
   shader.cpp makes GLSL of what a Radeon program says.  [OPEN]
