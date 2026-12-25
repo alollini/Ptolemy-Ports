@@ -163,6 +163,7 @@ jobs:
           MACOS: ${{ needs.macos.result }}
         run: ports/publish.sh out
       - name: Answer the issues that this version is about
+        if: ${{ needs.windows-start.result == 'success' }} # they speak of the Windows program
         env:
           GH_TOKEN: ${{ github.token }}
         run: ports/post-replies.sh "$(sed -n 's/.*PP_VERSION "\(.*\)".*/\1/p' ports/version.h)"
