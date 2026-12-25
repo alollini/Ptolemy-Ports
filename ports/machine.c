@@ -23,12 +23,13 @@
 #ifndef PP_M4
 #include "machine.h"
 #include "gl/context.h"
+#include "optics/executor.h"
 #endif
 #include "net_user.h"
 #include "nfs.h"
 #include "nvram.h"
-#include "optics/executor.h"
 #include "platform.h"
+#include "radeon.h"
 #include "usbdisk.h"
 #include <signal.h>
 #include <stdio.h>
@@ -73,12 +74,14 @@ static void pp_service(PtDevices *d, uint64_t now);
 #define pt_devices_service pp_service
 static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns);
 #define pt_event_wait pp_nap
+#ifndef PP_M4 /* its picture is always the card's */
 static int pp_radeon_create(PtRadeon **out, const PtRadeonConfig *theirs);
+#define pt_radeon_create pp_radeon_create
+#define pt_radeon_frame_acquire pp_picture
+#endif
 static uint64_t pp_radeon_service(PtRadeon *d, uint64_t now);
 static int pp_display_mode(PtRadeon *d, unsigned w, unsigned h, unsigned depth, uint32_t *offset);
-#define pt_radeon_create pp_radeon_create
 #define pt_radeon_service pp_radeon_service
-#define pt_radeon_frame_acquire pp_picture
 #define pt_radeon_display_mode pp_display_mode
 #ifdef __linux__
 static void pp_signal(PtEvent *e);
@@ -195,6 +198,7 @@ static int picture_only(void) { return RADEON_ON_BUS && !pp_card_draws; }
  * place. Upstream lends this memory 16 KB at a time and takes it back at each picture, since a card may draw there too: two
  * copies, a third for the window, and all that the translator knew of its pages forgotten, 60 times a second; a sixth of the
  * G4's time when a window moves. 256 colours and thousands have another address in the same memory. */
+#ifndef PP_M4
 static uint8_t *_Atomic plain;
 static PtRadeonConfig its;
 static void plain_map(void *cpu, uint8_t *memory, size_t n, int enable) {
@@ -230,6 +234,7 @@ int pp_picture(PtRadeon *d, PtRadeonFrame *f) { /* machine.h */
         f->pixels = memory + at, f->metal_texture = NULL, f->big_endian = 1;
     return there;
 }
+#endif
 /* The card's service publishes a picture and raises the vertical blank each 1/60 s, a little apart: the G4 woke for each. */
 static uint64_t pp_radeon_service(PtRadeon *d, uint64_t now) {
     uint64_t late = now % 16666667;
