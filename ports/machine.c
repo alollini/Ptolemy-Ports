@@ -15,19 +15,28 @@
  *
  * A USB disk that can be written: a real disk of this computer (usbdisk.cpp). Upstream only reads those it is given.
  *
- * "Restart" in Mac OS X reads the settings again: the program starts anew by itself, as main.c does, not with its old options. */
+ * "Restart" in Mac OS X reads the settings again: the program starts anew by itself, as main.c does, not with its old options.
+ *
+ * A picture that nobody copies, and an alarm that wakes no other thread: see plain_map() and rings(). */
 #include "devices.h"
 #ifndef PP_M4
+#include "machine.h"
 #include "gl/context.h"
 #endif
 #include "net_user.h"
 #include "nfs.h"
 #include "nvram.h"
+#include "optics/executor.h"
 #include "platform.h"
 #include "usbdisk.h"
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
+#include <time.h>
 #include <unistd.h>
 
 #ifdef __x86_64__
@@ -59,6 +68,15 @@ static void pp_service(PtDevices *d, uint64_t now);
 #define pt_devices_service pp_service
 static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns);
 #define pt_event_wait pp_nap
+static int pp_radeon_create(PtRadeon **out, const PtRadeonConfig *theirs);
+static uint64_t pp_radeon_service(PtRadeon *d, uint64_t now);
+#define pt_radeon_create pp_radeon_create
+#define pt_radeon_service pp_radeon_service
+#define pt_radeon_frame_acquire pp_picture
+#ifdef __linux__
+static void pp_signal(PtEvent *e);
+#define pt_event_signal pp_signal
+#endif
 #define pt_block_open pp_block_open
 #define pt_devices_storage(d, block, read_only, old) pt_devices_storage(d, block, (read_only) && !((block) && (block) == pp_written), old)
 #define main pt_engine_main
@@ -67,7 +85,64 @@ static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns);
 #undef pt_fw_read
 #undef pt_nvram_set_of
 #undef pt_user_net_io
+#undef pt_radeon_create
+#undef pt_radeon_service
+#undef pt_radeon_frame_acquire
+#undef pt_event_signal
 #undef pt_event_wait
+
+#ifdef __linux__
+/* The G4's alarm: the next time that it, or a device, needs its attention. Upstream has a thread that sleeps until then and
+ * wakes the G4's; and it is itself woken each time the alarm is set. That is three wake-ups for one, on two cores, a thousand
+ * times a second with a Mac at rest. Here the G4's thread sleeps until its own alarm; while it works, the system's timer
+ * interrupts it, where it is. That thread stays, asleep, for the end, and for a second G4. */
+static int own_alarm(void) { /* PP_ALARM=0: upstream's, to compare */
+    static int on = -1;
+    return (on < 0 ? on = !getenv("PP_ALARM") || atoi(getenv("PP_ALARM")) : on) && !cpu1;
+}
+static void rings(int signal) {
+    (void)signal;
+    atomic_store(&alarm_ns, UINT64_MAX);
+    atomic_store_explicit(&cpu0->irq, 1, memory_order_release);
+}
+static void set_timer(uint64_t at) { /* UINT64_MAX: none */
+    static timer_t timer;
+    static uint64_t set = UINT64_MAX;
+    if (!timer) {
+        struct sigevent e = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGRTMIN + 4};
+        e._sigev_un._tid = (pid_t)syscall(SYS_gettid);
+        sigaction(SIGRTMIN + 4, &(struct sigaction){.sa_handler = rings, .sa_flags = SA_RESTART}, NULL);
+        if (timer_create(CLOCK_MONOTONIC, &e, &timer))
+            fatal("the G4's timer");
+    }
+    if (at != set)
+        timer_settime(timer, TIMER_ABSTIME, &(struct itimerspec){.it_value = {.tv_sec = at == UINT64_MAX ? 0 : (time_t)(at / 1000000000), .tv_nsec = at == UINT64_MAX ? 0 : (long)(at % 1000000000)}}, NULL);
+    set = at;
+}
+static void pp_signal(PtEvent *e) {
+    if (e != &alarm_event || !own_alarm())
+        pt_event_signal(e);
+    else if (atomic_load(&stop_timer))
+        set_timer(UINT64_MAX), pt_event_signal(e);
+    else
+        set_timer(atomic_load(&alarm_ns));
+}
+static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
+    if (e != &wake || !own_alarm())
+        return pt_event_wait(e, seen, ns);
+    uint64_t at = atomic_load(&alarm_ns), now = host_ns(), left = at == UINT64_MAX ? at : at > now ? at - now : 0;
+    if (ns != UINT64_MAX) /* slowed down, or in pause */
+        return pt_event_wait(e, seen, left < ns ? left : ns);
+    if (atomic_load(&cpu0->irq))
+        return 1;
+    set_timer(UINT64_MAX);
+    int woken = pt_event_wait(e, seen, left);
+    rings(0); /* whatever woke it, the alarm is set anew */
+    return woken;
+}
+#else
+#define pp_wait pt_event_wait
+#endif
 
 /* The setting "jitcounters": also how long the G4 slept, and a line every ten seconds (translator.c). */
 #ifdef __x86_64__
@@ -82,7 +157,7 @@ static int counted(void) {
 }
 static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns) {
     uint64_t began = e == &wake && counted() ? host_ns() : 0;
-    int woken = pt_event_wait(e, seen, ns);
+    int woken = pp_wait(e, seen, ns);
     if (began)
         naps++, asleep_ns += host_ns() - began;
     return woken;
@@ -107,6 +182,50 @@ int pp_card_draws = 1;
 int pp_card_draws; /* host_sdl.c: gl/ found an OpenGL that can */
 #endif
 static int picture_only(void) { return RADEON_ON_BUS && !pp_card_draws; }
+/* The picture that the processor draws, in millions of colours: its memory is the guest's for good, and the window reads it in
+ * place. Upstream lends this memory 16 KB at a time and takes it back at each picture, since a card may draw there too: two
+ * copies, a third for the window, and all that the translator knew of its pages forgotten, 60 times a second; a sixth of the
+ * G4's time when a window moves. 256 colours and thousands have another address in the same memory. */
+static uint8_t *_Atomic plain;
+static PtRadeonConfig its;
+static void plain_map(void *cpu, uint8_t *memory, size_t n, int enable) {
+    CPU *c = cpu;
+    its.direct_map(cpu, memory, n, enable);
+    if (enable) /* the interpreter's way to it, that upstream leaves to the card */
+        c->preg[3] = (PRegion){vram_mapped, n, memory, 0}, c->npreg = 4;
+    if (cpu1)
+        memcpy(cpu1->preg, c->preg, sizeof c->preg), cpu1->npreg = c->npreg;
+    atomic_store(&plain, enable ? memory : NULL);
+}
+static int plain_protect(void *cpu, uint64_t at, uint64_t n, unsigned rights) {
+    return atomic_load(&plain) ? 0 : its.vram_protect(cpu, at, n, rights);
+}
+static int in_place(void *x, PtRadeon *d, uint64_t at, uint32_t w, uint32_t h, uint32_t line, void **handle, void **texture) {
+    (void)x, (void)d, (void)at, (void)w, (void)h, (void)line, (void)handle;
+    return (*texture = atomic_load(&plain)) ? OPTICS_FRAME_READY : OPTICS_FRAME_NONE;
+}
+static int pp_radeon_create(PtRadeon **out, const PtRadeonConfig *theirs) {
+    PtRadeonConfig c = its = *theirs;
+    if (picture_only() && c.direct_map) {
+        c.direct_map = plain_map, c.vram_protect = plain_protect;
+        c.cp_thread = 0; /* the card has no orders to follow */
+        optics_frontend_set_executor(&(OpticsExecutor){.frame = in_place});
+    }
+    return pt_radeon_create(out, &c);
+}
+int pp_picture(PtRadeon *d, PtRadeonFrame *f) { /* machine.h */
+    int there = pt_radeon_frame_acquire(d, f);
+    uint8_t *memory = there ? atomic_load(&plain) : NULL;
+    uint32_t at = memory ? optics_frontend_register(d, 0x224) : 0; /* CRTC_OFFSET */
+    if (memory && !voodoo_enabled && !vsa_enabled && at + (uint64_t)f->line * f->height <= radeon_memory.vram)
+        f->pixels = memory + at, f->metal_texture = NULL, f->big_endian = 1;
+    return there;
+}
+/* The card's service publishes a picture and raises the vertical blank each 1/60 s, a little apart: the G4 woke for each. */
+static uint64_t pp_radeon_service(PtRadeon *d, uint64_t now) {
+    uint64_t late = now % 16666667;
+    return pt_radeon_service(d, late < 1000000 ? now - late : now);
+}
 /* The size of the screen set in our settings holds (issue 8 of Ptolemy-Ports). Mac OS X keeps the size chosen in it for each
  * monitor, and went back to it at the desktop. It knows a monitor without a name by a number, that the display's driver is asked
  * for (cscGetConnection) and upstream's does not tell: 717 then, "unknown". Here a size has its own number, and another each time

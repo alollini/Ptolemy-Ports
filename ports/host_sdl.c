@@ -6,6 +6,7 @@
  * published frames (pt_radeon_frame_acquire) and the guest's cursor and gamma (PtHwCursor). */
 #include "audio.h"
 #include "gl/context.h"
+#include "machine.h"
 #include "pt_boot_mode.h"
 #include "settings.h"
 #include "tools.h"
@@ -194,17 +195,22 @@ static void fit_window(int w, int h) {
     if (x < r.x || y < r.y || x + w > r.x + r.w || y + h > r.y + r.h)
         SDL_SetWindowPosition(win, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2);
 }
-/* Draws the newest frame, only the rows that changed: the frame on the screen is kept to compare the next one with.
- * again: the window itself needs its picture again. At rest: one comparison of the pixels per display period. */
+/* Draws the newest frame, only the rows that changed: what is on the screen is kept (seen) to compare the next one with.
+ * again: the window itself needs its picture again. At rest: one comparison of the pixels each time. */
 static int drawing; /* a window that present() itself resizes says so at once, on macOS and Windows: uncovered() */
+static Uint32 changed; /* when something last did */
+static unsigned drawn, most, moving, moved_sum; /* pictures this second, the most in one; the seconds with ten or more, theirs */
 static void present(int again) {
     static uint32_t seen_cursor, seen_gamma, cursor_h;
     static uint64_t seen_pos;
+    static uint8_t *seen; /* the picture's rows, without room between them */
+    static size_t seen_room;
+    static Uint32 second;
     PtRadeonFrame f = {0};
     drawing = 1;
     SDL_LockMutex(frames);
     PtRadeon *card = detached ? NULL : *cfg->radeon;
-    if (card && pt_radeon_frame_acquire(card, &f) && (f.pixels || f.metal_texture)) {
+    if (card && pp_picture(card, &f) && (f.pixels || f.metal_texture)) {
         PtHwCursor *c = cfg->hw_cursor;
         uint64_t pos = atomic_load(&c->pos);
         int cx = (int16_t)(pos & 0xffff), cy = (int16_t)(pos >> 16 & 0xffff), visible = pos >> 32 & 1;
@@ -213,11 +219,15 @@ static void present(int again) {
         pthread_mutex_lock(&c->lock);
         int moved = pos != seen_pos || c->gen != seen_cursor, curves = c->gamma_gen != seen_gamma;
         int same = held.ticket.seq == f.ticket.seq && held.ticket.epoch == f.ticket.epoch;
+        if (seen_room < bytes * f.height) {
+            free(seen);
+            seen = calloc(seen_room = bytes * f.height, 1);
+            if (!seen)
+                exit(1);
+        }
         if (tex_w == f.width && tex_h == f.height && held.pixels && f.pixels && held.bpp == f.bpp &&
             held.big_endian == f.big_endian && (by_card || !curves) && !memcmp(held.palette, f.palette, sizeof f.palette)) {
-#define SAME(y) !memcmp(held.pixels + (size_t)(y) * held.line, f.pixels + (size_t)(y) * f.line, bytes)
-            if (same)
-                y1 = 0;
+#define SAME(y) !memcmp(seen + (size_t)(y) * bytes, f.pixels + (size_t)(y) * f.line, bytes)
             while (y0 < y1 && SAME(y0))
                 y0++;
             while (y0 < y1 && SAME(y1 - 1))
@@ -257,6 +267,8 @@ static void present(int again) {
         if (visible && pos == seen_pos)
             learn_edges(cx, cy, (int)f.width, (int)f.height);
         seen_pos = pos, seen_cursor = c->gen, seen_gamma = c->gamma_gen, cursor_h = c->h;
+        for (int y = y0; y < y1 && f.pixels; y++) /* first: the guest may be drawing there now, and what is shown is what is kept */
+            memcpy(seen + (size_t)y * bytes, f.pixels + (size_t)y * f.line, bytes);
         SDL_Rect band = {0, y0, (int)f.width, y1 - y0};
         uint32_t pal[256];
         for (unsigned i = 0; i < 256; i++)
@@ -270,7 +282,7 @@ static void present(int again) {
                 if (room < (size_t)f.width * f.height && (rgb = realloc(rgb, (room = (size_t)f.width * f.height) * 4)) == NULL)
                     exit(1);
                 for (int y = y0; y < y1; y++)
-                    row(&f, pal, f.pixels + (size_t)y * f.line, rgb + (size_t)(y - y0) * f.width);
+                    row(&f, pal, seen + (size_t)y * bytes, rgb + (size_t)(y - y0) * f.width);
                 pp_gl_rows(rgb, (int)f.width, (int)f.height, y0, y1 - y0);
             }
             if (moved)
@@ -281,7 +293,7 @@ static void present(int again) {
         } else if (tex && y0 < y1 && !SDL_LockTexture(tex, &band, &out, &pitch)) {
             for (int y = y0; y < y1; y++) {
                 uint32_t *d = (uint32_t *)((uint8_t *)out + (size_t)(y - y0) * (size_t)pitch);
-                row(&f, pal, f.pixels + (size_t)y * f.line, d);
+                row(&f, pal, seen + (size_t)y * bytes, d);
                 if (visible)
                     cursor_row(c, cx, cy, (unsigned)y, d, f.width);
                 if (c->gamma_on)
@@ -300,8 +312,15 @@ static void present(int again) {
     }
     if (card && f.width)
         pt_radeon_frame_release(card, &f);
+    if (SDL_GetTicks() - second >= 1000) {
+        most = SDL_max(most, drawn);
+        if (drawn >= 10)
+            moving++, moved_sum += drawn;
+        drawn = 0, second = SDL_GetTicks();
+    }
     if (again && tex_w && (tex || (by_card && held.width))) {
         int rw, rh, ww, wh;
+        drawn++, changed = SDL_GetTicks();
         if (by_card)
             SDL_GL_GetDrawableSize(win, &rw, &rh);
         else
