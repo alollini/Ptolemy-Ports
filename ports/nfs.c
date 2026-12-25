@@ -285,14 +285,15 @@ static void out_of_file(const char *its) { removexattr(its, XATTR_FINDERINFO_NAM
 #define IN_FILES 1
 #elif !defined IN_FILES
 #define in_file(its) 0
-#define from_file(its, view) (void)0
 #define into_file(view, its) 0
 #define out_of_file(its) (void)0
+#define look_at(n, name, view) (void)0
 #define IN_FILES 0
 #endif
 static int is_view(uint32_t n, const char *name) { /* of what a file of a folder for work has in itself */
     return IN_FILES && volume[volume_of(n)].complete && !strncmp(name, "._", 2) && !(n < VOLUMES && stays_out(n, name));
 }
+#if IN_FILES
 static int newer(const struct timespec *a, const struct timespec *b) { return a->tv_sec != b->tv_sec ? a->tv_sec > b->tv_sec : a->tv_nsec > b->tv_nsec; }
 static void look_at(uint32_t n, const char *name, char *view) { /* the view as the file is now */
     struct stat s, v;
@@ -306,6 +307,7 @@ static void look_at(uint32_t n, const char *name, char *view) { /* the view as t
     } else if (!there || newer(&s.st_ctim, &v.st_mtim))
         make_way(view), from_file(its, view);
 }
+#endif
 static int outside; /* what the last call of path() gave */
 static char *path(uint32_t n, const char *name) { /* one that is in the folder already counts */
     char *p = written(n, name, 0);
@@ -327,8 +329,10 @@ static void settle(uint32_t n) {
         struct stat s;
         if (stat(its, &s) || !pp_companion_whole(from) || into_file(from, its))
             return;
+#if IN_FILES
         utimensat(AT_FDCWD, its, (struct timespec[2]){s.st_atim, s.st_mtim}, 0);
         utimensat(AT_FDCWD, from, NULL, 0); /* the view is the newer one */
+#endif
         return;
     }
     if (!outside || strncmp(name, "._", 2) || !strcmp(name, "._.") || !pp_companion_matters(from, its))
@@ -516,8 +520,10 @@ static uint32_t read_folder(uint32_t n, uint64_t after, const uint8_t *end) {
  * hears of the volume. The record is known by what it says; if none is found, the volume is one of the network, as before. */
 static void call_it_local(const struct volume *v) {
     uint64_t size;
-    uint8_t *ram = pp_guest_ram(&size), what[1100] = "nfs", *p = ram;
+    uint8_t *ram = pp_guest_ram(&size), what[1100] = "nfs";
     int found = 0;
+    uint32_t nfs;
+    memcpy(&nfs, what, 4);
     for (int way = 0; ram && way < 2 && !found; way++) { /* the name with its accents apart, or as it is here */
         memcpy(what + 16, "/Volumes/", 9);
         if (way)
@@ -525,9 +531,9 @@ static void call_it_local(const struct volume *v) {
         else
             name_for_mac((char *)what + 25, v->name);
         size_t n = 25 + strlen((char *)what + 25) + 1;
-        for (p = ram; (p = memmem(p, (size_t)(ram + size - p), what, n)); p++) {
+        for (uint8_t *p = ram + 92; p + n <= ram + size; p += 4) {
             uint8_t *flag = p + 16 - 108; /* then the kernel's own flags, and its state: 0, neither in use for its end nor gone */
-            if (((p - ram) & 4095) < 92 || word(flag) >> 12 || word(flag + 8))
+            if (*(const uint32_t *)p != nfs || memcmp(p, what, n) || ((p - ram) & 4095) < 92 || word(flag) >> 12 || word(flag + 8))
                 continue;
             flag[2] |= 0x10; /* MNT_LOCAL */
             found++;

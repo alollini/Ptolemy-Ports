@@ -12,7 +12,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef _WIN32
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/un.h>
@@ -271,18 +270,16 @@ void pp_tools_mount(void) {
     SDL_UnlockMutex(lock);
 }
 int pp_tools_send(const char *file) {
-    if (!lock || *file != '/')
+    if (!lock)
         return 0;
+    char *copy = malloc(strlen(file) + 2); /* from the root, as upstream wants it; Windows: "/C:/..." */
+    copy[0] = '/', strcpy(copy + (*file != '/'), file);
+    for (char *p = copy; *p; p++)
+        *p = SDL_strcmp(SDL_GetPlatform(), "Windows") || *p != '\\' ? *p : '/';
     SDL_LockMutex(lock);
     if (last - first < 32)
-        queue[last++ % 32] = strdup(file);
+        queue[last++ % 32] = copy;
     SDL_CondSignal(news);
     SDL_UnlockMutex(lock);
     return 1;
 }
-#else /* Windows: the engine's channel is not there yet; "Connect to Server" in the Finder, nfs://192.0.2.1/Unix */
-void pp_tools_start(const char *path) { (void)path; }
-void pp_tools_mount(void) {}
-int pp_tools_send(const char *file) { return (void)file, 0; }
-int pp_clipboard(const SDL_Event *e, SDL_Window *win) { return (void)e, (void)win, 0; }
-#endif

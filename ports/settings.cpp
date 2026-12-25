@@ -113,31 +113,27 @@ void pane_of_disks(void)
 		"during a session: its name (or its UUID). \"*\" before the name: only read");
 #endif
 	ImGui::SeparatorText("Shared folders");
-	static const Choice kinds[] = {{"false", "Clean: for Dropbox"}, {"true", "For work: complete"}};
+	static const Choice kinds[] = {{"false", "For Dropbox"}, {"true", "For work"}};
 	bool empty = false;
 	for (int i = 0; i < 8 && !empty; i++) {			// those there are, and an empty line for another one
 		const char *pref = all[FOLDERS + 2 * i][0];
 		char *b = field_buf(pref);
 		empty = !*b;
 		ImGui::PushID(i);
-		ImGui::SetNextItemWidth(-em(17.5f));
+		ImGui::SetNextItemWidth(-em(15.5f));
 		if (ImGui::InputText("##folder", b, 1024))
 			store_text(pref, b);
 		tip("A folder of this computer. Emptied: no longer shared; what is in it stays as it is");
 		ImGui::SameLine();
-		combo_text("##kind", all[FOLDERS + 2 * i + 1][0], kinds, 2, em(10.5f), "Clean: Mac OS's own files go in it only when "
-			"something would be lost without them. Complete: types, labels, resource forks and windows, all of them");
+		combo_text("##kind", all[FOLDERS + 2 * i + 1][0], kinds, 2, em(8.5f), "For Dropbox: Mac OS's own files go in it only when "
+			"something would be lost without them. For work: types, labels, resource forks and windows, all of them");
 		ImGui::SameLine();
 		if (ImGui::Button("Choose...", ImVec2(-FLT_MIN, 0)))
 			picker_open(pref, "Choose a folder", b, PICK_FOLDER);
 		ImGui::PopID();
 	}
 	text("Mac OS X shows each one on its desktop, under its own name: files go both ways. "
-#ifdef _WIN32
-	     "In its Finder: Go, Connect to Server, nfs://192.0.2.1/ and the folder's name; its Ethernet must be set to DHCP.");
-#else
 	     "It needs Ptolemy Tools in Mac OS X, and its Ethernet set to DHCP.");
-#endif
 }
 static pp_state states[100];
 static int number_of_states = -1;		// looked for when the pane is first shown

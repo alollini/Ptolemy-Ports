@@ -293,9 +293,9 @@ int pp_dropped(const char *path, int (*insert)(const char *, int)) {
             return say("Eight folders are shared already: the settings, Ctrl and the comma, have the list."), 0;
         snprintf(text, sizeof text, "Mac OS X shows this folder on its desktop, now and at each start:\n%s\n\n"
                  "For work: all that Mac OS keeps beside its files (types, labels, resource forks) is written in it.\n"
-                 "Clean: only what would be lost without it, for a folder that Dropbox or others look after.", path);
+                 "For Dropbox: only what would be lost without it.", path);
         const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}, {0, 2, "For work"},
-                                                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Clean"}};
+                                                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "For Dropbox"}};
         const SDL_MessageBoxData box = {0, NULL, "Ptolemy-Ports", text, 3, buttons, NULL};
         if (!SDL_ShowMessageBox(&box, &answer) && answer > 0) {
             pp_set(shared(i, ""), path), pp_set(shared(i, "all"), answer == 2 ? "true" : "false");
@@ -385,11 +385,13 @@ int main(int argc, char **argv) {
 #define ADD(x) a[n++] = (char *)(x)
     ADD("--rom"), ADD(rom), ADD("--radeon-fast"), ADD("--window"), ADD("--seconds"), ADD("0");
     ADD("--cpu"), ADD(cpu), ADD("--ram-mb"), ADD(ram), ADD("--nvram"), ADD(nvram);
-#ifndef _WIN32 /* Ptolemy Tools' channel: upstream wants a path from the root, "/..."; Windows to do */
+#ifdef _WIN32 /* Ptolemy Tools' channel: a name from the root is asked, and means nothing there (compat/win/pp_win.c) */
+    strcpy(tools, "//tools");
+#else
     clean();
+#endif
     if (strlen(tools) < 100) /* a socket's name is short: 104 bytes at most on macOS */
         ADD("--agent-socket"), ADD(tools), pp_tools_start(tools);
-#endif
     share();
     pp_usb_start(pp_setting("usbdisk", ""));
     ADD("--of"), ADD("auto-boot?=true");

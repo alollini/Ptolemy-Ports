@@ -34,7 +34,7 @@ static int waits_for_room(int e, int *tries) {
             ) && pp_on_full && pp_on_full((*tries)++);
 }
 static _Atomic int in_use = -1; /* the real disk's number for the machine */
-static ssize_t pp_pwrite(int fd, const void *p, size_t n, off_t at) {
+static ssize_t late_pwrite(int fd, const void *p, size_t n, off_t at) {
     int tries = 0;
     ssize_t done;
     while ((done = pwrite(fd, p, n, at)) < 0 && waits_for_room(errno, &tries))
@@ -45,7 +45,7 @@ static ssize_t pp_pwrite(int fd, const void *p, size_t n, off_t at) {
         pp_on_write();
     return done;
 }
-static int pp_openat(int dir, const char *name, int how, int mode) {
+static int late_openat(int dir, const char *name, int how, int mode) {
     int tries = 0, f;
     while ((f = openat(dir, name, how, mode)) < 0 && waits_for_room(errno, &tries))
         ;
@@ -53,9 +53,11 @@ static int pp_openat(int dir, const char *name, int how, int mode) {
         pp_on_full(-1);
     return f;
 }
-#define PP_OPENAT(dir, name, how, mode, ...) pp_openat(dir, name, how, mode)
-#define openat(...) PP_OPENAT(__VA_ARGS__, 0, 0)
-#define pwrite pp_pwrite
+#define LATE_OPENAT(dir, name, how, mode, ...) late_openat(dir, name, how, mode)
+#undef openat /* Windows: compat/win has its own */
+#undef pwrite
+#define openat(...) LATE_OPENAT(__VA_ARGS__, 0, 0)
+#define pwrite late_pwrite
 #ifndef _WIN32
 static _Thread_local int real; /* the file being opened is one */
 static int real_open(const char *path, int how, int mode) {

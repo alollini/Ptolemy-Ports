@@ -44,10 +44,10 @@ static int start_anew(const char *path, char *const *options) {
 #define pt_user_net_io pp_user_net_io
 #undef execv
 #define execv start_anew
-static int pp_write;         /* the USB disk being put in is one to be written */
+static int pp_to_write;      /* the USB disk being put in is one to be written */
 static PtBlock *pp_written;
 static PtBlock *pp_block_open(const char *path, int writable, PtEvent *done) {
-    int real = !writable && pp_write && !strncmp(path, "/dev/fd/", 8);
+    int real = !writable && pp_to_write && !strncmp(path, "/dev/fd/", 8);
     PtBlock *b = pt_block_open(path, real ? 1 : writable, done);
     pp_written = real ? b : pp_written;
     return b;
@@ -157,9 +157,9 @@ int pp_media(const char *path, int slot, int write) { /* usbdisk.h. Mac OS X off
     }
     if (path && pt_block_media(path) != PT_MEDIA_DISK)
         return EINVAL;
-    pp_write = write;
+    pp_to_write = write;
     int e = media_change(path, slot);
-    pp_write = 0;
+    pp_to_write = 0;
     return e;
 }
 int pp_media_state(int slot) {

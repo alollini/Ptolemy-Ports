@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Ptolemy-Ports: folders of this computer as volumes of Mac OS X (nfs.c). */
 #pragma once
-#include <netinet/in.h>
 #include <stdint.h>
+struct sockaddr_in;
 #define PP_NFS_ADDRESS 0xC0000201 /* 192.0.2.1: an address kept for examples, no computer has it (RFC 5737) */
 enum { PP_NFS_VOLUMES = 8 };
 /* Volume i shows this folder from now on, NULL: none. complete: everything Mac OS keeps beside its files goes in it; out: a folder

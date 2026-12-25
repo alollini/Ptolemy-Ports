@@ -72,6 +72,7 @@ static int open_folder(const char *path) {
     return fd < 0 ? fail(EMFILE) : fd;
 }
 int pp_open(const char *path, int flags, ...) {
+    path += *path == '/' && path[1] && path[2] == ':'; /* "/C:/...": a path from the root, as upstream wants them */
     if (flags & O_DIRECTORY)
         return open_folder(path);
     return _open(path, flags | _O_BINARY, _S_IREAD | _S_IWRITE);
@@ -201,7 +202,12 @@ int pp_lstat(const char *path, struct stat *st) {
     st->st_mode &= ~077;
     return e;
 }
-char *pp_realpath(const char *path, char *out) { return _fullpath(out, path, out ? MAX_PATH : 0); }
+char *pp_realpath(const char *path, char *out) { /* with "/", which Windows takes too */
+    out = _fullpath(out, path, out ? MAX_PATH : 0);
+    for (char *p = out; p && *p; p++)
+        *p = *p == '\\' ? '/' : *p;
+    return out;
+}
 char *pp_mkdtemp(char *name) { return _mktemp(name) && !_mkdir(name) ? name : NULL; }
 /* The one system file the engine reads: the network's name servers, which Windows keeps elsewhere. */
 FILE *pp_fopen(const char *path, const char *mode) {
@@ -289,15 +295,46 @@ int pp_execv(const char *path, char *const *argv) {
 /* ---- sockets ------------------------------------------------------------------------------------------------------- */
 
 static int numbered(SOCKET s) { return s == INVALID_SOCKET ? net(SOCKET_ERROR) : (int)s + PP_SOCKET; }
-int pp_socket(int family, int type, int protocol) { return numbered(socket(family, type, protocol)); }
+/* A socket with a name (AF_UNIX), for the channel of Ptolemy Tools: here one of 127.0.0.1, which takes only the callers that this
+ * very program has started, known by their ports. One at a time. */
+static SOCKET named = INVALID_SOCKET;
+static struct sockaddr_in named_at;
+static volatile LONG caller[8];
+static int own_port(SOCKET s, struct sockaddr_in *a) {
+    int n = sizeof *a;
+    *a = (struct sockaddr_in){.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    return bind(s, (struct sockaddr *)a, n) ? SOCKET_ERROR : getsockname(s, (struct sockaddr *)a, &n);
+}
+int pp_socket(int family, int type, int protocol) { return numbered(socket(family == AF_UNIX ? AF_INET : family, type, protocol)); }
 int pp_socket_flags(int fd) {
     u_long yes = 1;
     return fd >= PP_SOCKET ? net(ioctlsocket(SOCK(fd), FIONBIO, &yes)) : 0;
 }
-int pp_bind(int fd, const struct sockaddr *a, int n) { return net(bind(SOCK(fd), a, n)); }
+int pp_bind(int fd, const struct sockaddr *a, int n) {
+    return net(a->sa_family == AF_UNIX ? own_port(named = SOCK(fd), &named_at) : bind(SOCK(fd), a, n));
+}
 int pp_listen(int fd, int waiting) { return net(listen(SOCK(fd), waiting)); }
-int pp_accept(int fd, struct sockaddr *a, int *n) { return numbered(accept(SOCK(fd), a, n)); }
+int pp_accept(int fd, struct sockaddr *a, int *n) {
+    if (SOCK(fd) != named)
+        return numbered(accept(SOCK(fd), a, n));
+    struct sockaddr_in its = {0};
+    int size = sizeof its;
+    SOCKET s = accept(named, (struct sockaddr *)&its, &size);
+    for (int i = 0; i < 8; i++)
+        if (its.sin_port && InterlockedCompareExchange(&caller[i], 0, its.sin_port) == its.sin_port)
+            return numbered(s);
+    closesocket(s);
+    return fail(EACCES);
+}
 int pp_connect(int fd, const struct sockaddr *a, int n) {
+    if (a->sa_family == AF_UNIX) {
+        static volatile LONG turn;
+        struct sockaddr_in me;
+        if (own_port(SOCK(fd), &me))
+            return net(SOCKET_ERROR);
+        InterlockedExchange(&caller[InterlockedIncrement(&turn) & 7], me.sin_port);
+        a = (struct sockaddr *)&named_at, n = sizeof named_at;
+    }
     int r = net(connect(SOCK(fd), a, n));
     return r && errno == EAGAIN ? fail(EINPROGRESS) : r;
 }
