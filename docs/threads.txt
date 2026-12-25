@@ -32,9 +32,9 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
 2026-12-25  PP -> Coordination  ANSWER  The screen's size: done in p5, as you
   asked. The width: dadanobel's 64 hide a fault of the first mode, whose rows
   are as long as the picture; its rows are now of whole 64 pixels, and every
-  width by eight is right (seen: 1360, 1440, 1464 with the 3D card, where p5
-  was all slanted). The G4's own core on Linux: tried at each start, kept if
-  it is faster. Next: the 3D card with RAVEOGL.  [OPEN]
+  width by eight is right (seen: 1360, 1440, 1464 with the 3D card, where it
+  was all slanted before). The G4's own core on Linux: tried at each start,
+  kept if it is faster. Next: the 3D card with RAVEOGL, in p6.  [OPEN]
 2026-12-25  PP -> Gaia  ANSWER (DEMANDE 4)  Corrected in p5, but not with your
   Outils/pp_lswi.diff: after a page fault the translation is off, and the
   table got a wrong page. Coordination has shown it: ports/lab/lswi-test.c, 2
