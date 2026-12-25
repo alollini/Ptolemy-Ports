@@ -448,6 +448,7 @@ static void settings(int *again) {
     SDL_ShowCursor(SDL_ENABLE);
     elsewhere = 1;
     pp_session_settings(cfg->media);
+    SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP); /* the same keys twice: not again */
     elsewhere = was;
     if (full)
         full_screen(1);

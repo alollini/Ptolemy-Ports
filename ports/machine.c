@@ -48,6 +48,8 @@ static PtBlock *pp_block_open(const char *path, int writable, PtEvent *done) {
     pp_written = real ? b : pp_written;
     return b;
 }
+static void pp_service(PtDevices *d, uint64_t now);
+#define pt_devices_service pp_service
 #define pt_block_open pp_block_open
 #define pt_devices_storage(d, block, read_only, old) pt_devices_storage(d, block, (read_only) && !((block) && (block) == pp_written), old)
 #define main pt_engine_main
@@ -103,8 +105,50 @@ uint8_t *pp_guest_ram(uint64_t *size) { /* nfs.c */
     *size = guest_ram_bytes;
     return cpu0 ? cpu0->preg[0].host : NULL;
 }
+#undef pt_devices_service
+/* A second USB disk, for a state of the history: a real one may be there too, and upstream has one. On the port that it keeps
+ * for a camera. */
+static PtUsbMsc pp_usb;
+static _Atomic(PtMedia *) pp_wanted;
+static PtMedia *pp_here;
+static void pp_service(PtDevices *d, uint64_t now) {
+    static int ready;
+    PtOhci *o = &d->usb;
+    PtBlock *old = NULL;
+    if (!ready)
+        ready = 1, pt_usb_msc_init(&pp_usb), pt_ohci_camera(o, &(PtUsbDevice){0});
+    if (pt_usb_msc_service(&pp_usb))
+        d->service_requested = 1;
+    PtMedia *m = atomic_load(&pp_wanted);
+    if (m && pt_usb_msc_quiescent(&pp_usb) && !pt_scsi_media(&pp_usb.scsi, m->block, 0, &old)) {
+        atomic_store(&pp_wanted, NULL);
+        if (m->block)
+            pt_block_set_kick(m->block, &cpu0->irq);
+        o->device[4] = m->block ? pt_usb_msc_device(&pp_usb) : (PtUsbDevice){0};
+        o->ports[4] = 0x10100 | (m->block != NULL);
+        o->reset_ticks[4] = 0;
+        o->default_port = o->default_port == 4 ? -1 : o->default_port;
+        o->reg[3] |= 0x40;
+        o->irq(o->opaque, !!(o->reg[4] & 0x80000000u && o->reg[3] & o->reg[4] & 0x7fffffffu));
+        media_release_later(pp_here);
+        pp_here = m;
+        d->service_requested = 1;
+    }
+    pt_devices_service(d, now);
+}
 int pp_media(const char *path, int slot, int write) { /* usbdisk.h. Mac OS X offers to erase a disk that it cannot read */
-    if (path && slot && pt_block_media(path) != PT_MEDIA_DISK)
+    if (slot == 2) {
+        PtMedia *m = calloc(1, sizeof *m), *none = NULL;
+        if (!m || (path && !(m->block = pt_block_open(path, write, &wake)))) {
+            free(m);
+            return errno ? errno : EIO;
+        }
+        if (atomic_compare_exchange_strong(&pp_wanted, &none, m))
+            return 0;
+        media_release(m);
+        return EBUSY;
+    }
+    if (path && pt_block_media(path) != PT_MEDIA_DISK)
         return EINVAL;
     pp_write = write;
     int e = media_change(path, slot);
@@ -112,5 +156,15 @@ int pp_media(const char *path, int slot, int write) { /* usbdisk.h. Mac OS X off
     return e;
 }
 int pp_media_state(int slot) {
-    return !media_now[slot] ? PP_MEDIA_NONE : slot && !peripherals.storage.scsi.present ? PP_MEDIA_EJECTED : PP_MEDIA_THERE;
+    PtMedia *m = slot == 2 ? pp_here : media_now[slot];
+    PtScsi *s = slot == 2 ? &pp_usb.scsi : &peripherals.storage.scsi;
+    return !m || !m->block ? PP_MEDIA_NONE : !s->present ? PP_MEDIA_EJECTED : PP_MEDIA_THERE;
+}
+void pp_block_hold(PtBlock *b, int on); /* block.c */
+void pp_disk_hold(int on) { /* history.h */
+    static PtBlock *held;
+    if (on)
+        held = peripherals.block;
+    if (held)
+        pp_block_hold(held, on);
 }

@@ -3,6 +3,7 @@
  * names, and starts upstream's engine (firmware.c, whose main() the build renames) with the options they stand for.
  * Started with options of its own ("--rom ..."), it hands them to the engine as they are: tests, and a restart. */
 #include "block.h"
+#include "history.h"
 #include "nfs.h"
 #include "settings.h"
 #include "tools.h"
@@ -39,9 +40,11 @@ static const char FIRST[] =
         "# extfsall, extfs2all... true: a folder for work, with all that Mac OS keeps beside its files (types, labels, resource\n"
         "# forks); otherwise only what would be lost goes in it, the rest in \"beside\" next to this file: for Dropbox.\n"
         "# usbdisk: the name (or the UUID) of a USB disk that the Mac uses itself, HFS+, plugged in now or later; \"*\" first: only read.\n"
+        "# history: earlier states of the disk are kept beside it, one at each start and one an hour, in so many GB at most; 0: none.\n"
         "disk\n"
         "cdrom\n"
         "usbdisk\n"
+        "history 10\n"
         "bootcd false\n"
         "ramsize 1610612736\n"
         "cpu 7447a\n"
@@ -361,6 +364,7 @@ int main(int argc, char **argv) {
         ADD("--audio");
     fprintf(stderr, "Ptolemy-Ports " PP_VERSION "; settings: %s\n", settings);
     log_host();
+    pp_history_start(disk, (unsigned)atoi(pp_setting("history", "10")));
     setenv("PP_NOGUI", "1", 1); /* when it starts itself again: here below, and for a Restart (machine.c) */
     setenv("PP_SETTINGS", "1", 1);
     int code = pt_engine_main(n, a);

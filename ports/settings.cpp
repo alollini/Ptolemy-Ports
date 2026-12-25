@@ -2,7 +2,9 @@
 // Ptolemy-Ports: the settings window. It is ShapeShiftShaver's and Basilisk II's (sss/prefs_editor_imgui.cpp, one file for
 // the three programs: the look, the fields, the file picker, the buttons) with this program's panes.
 #define PTOLEMY_PORTS 1
+#include "history.h"
 #include "settings.h"
+#include "usbdisk.h"
 #include "version.h"
 #include <SDL.h>
 #include <map>
@@ -13,7 +15,7 @@
 static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"extfsall", "false"},
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
-	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"screen", "win/1024/768"}, {"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"},
+	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"},
 	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"jit", "true"}, {"nogui", "false"}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
@@ -66,12 +68,18 @@ static std::string Notice(const std::string &p, bool, const char *then) { return
 }
 namespace {
 void pane_of_disks(void);
+void pane_of_history(void);
 void pane_of_screen(void);
 void pane_of_keyboard(void);
 void pane_of_network(void);
 void pane_of_machine(void);
 }
-#define PTOLEMY_PORTS_PANES { "Disks", pane_of_disks }, { "Screen and Sound", pane_of_screen }, \
+#ifdef _WIN32
+#define PANE_OF_HISTORY
+#else
+#define PANE_OF_HISTORY { "History", pane_of_history },
+#endif
+#define PTOLEMY_PORTS_PANES { "Disks", pane_of_disks }, PANE_OF_HISTORY { "Screen and Sound", pane_of_screen }, \
 	{ "Keyboard", pane_of_keyboard }, { "Network", pane_of_network }, { "Machine", pane_of_machine }
 #define PTOLEMY_PORTS_ABOUT "Ptolemy, a PowerPC Macintosh for Mac OS X 10.2 to 10.5 and Mac OS 9 (dadanobel), on Linux, " \
 	"Windows and Intel Macs. The translator to Intel code: PsychoSync. Free software, GNU GPL v2 or later."
@@ -130,6 +138,50 @@ void pane_of_disks(void)
 #else
 	     "It needs Ptolemy Tools in Mac OS X, and its Ethernet set to DHCP.");
 #endif
+}
+static pp_state states[100];
+static int number_of_states = -1;		// looked for when the pane is first shown
+static bool while_it_runs;
+void pane_of_history(void)
+{
+	static const Choice most[] = {{"10", "10 GB"}, {"5", "5 GB"}, {"20", "20 GB"}, {"50", "50 GB"}, {"100", "100 GB"}, {"0", "No history"}};
+	static std::string said;
+	ImGui::SeparatorText("Earlier states of the startup disk");
+	label("At most:");
+	combo_text("##history", "history", most, 6, em(9), "When it takes more, or the computer's disk is nearly full, the oldest goes");
+	text("One state is kept at each start, if the disk has changed, then one an hour, beside the disk. It takes a second, and only the "
+	     "room of what changes afterwards. The disk must be on APFS, btrfs or XFS.");
+	if (number_of_states < 0) {
+		number_of_states = now["disk"].empty() ? 0 : pp_history_list(now["disk"].c_str(), states, 100);
+		said.clear();
+	}
+	if (number_of_states && ImGui::BeginTable("##states", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuter,
+			ImVec2(0, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.6f))) {
+		ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthStretch);
+		ImGui::TableSetupColumn("Its own", ImGuiTableColumnFlags_WidthFixed, em(7));
+		ImGui::TableSetupColumn("##do", ImGuiTableColumnFlags_WidthFixed, em(8));
+		for (int i = 0; i < number_of_states; i++) {
+			ImGui::PushID(i);
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(states[i].name);
+			ImGui::TableNextColumn();
+			ImGui::Text("%.0f MB", states[i].bytes / 1048576.0);
+			tip("About: what no newer state shares with it");
+			ImGui::TableNextColumn();
+			ImGui::BeginDisabled(!while_it_runs);
+			if (ImGui::Button("Open", ImVec2(-FLT_MIN, 0)))
+				said = pp_history_show(states[i].path) ? "The Mac did not take it: eject the one it has first." :
+					std::string("The state of ") + states[i].name + " is on the Mac's desktop, as a second disk.";
+			ImGui::EndDisabled();
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+	text(!said.empty() ? said.c_str() : !number_of_states ? "None yet." : while_it_runs ?
+		"Open: a second disk on the Mac's desktop, to copy files from. What is written on it is not kept. Eject it as any disk." :
+		"During a session (Ctrl and the comma), a state opens as a second disk of the Mac.");
 }
 void pane_of_screen(void)
 {
@@ -192,5 +244,7 @@ int pp_settings_window(const char *notice, int during)
 {
 	for (auto &a : all)
 		saved[a[0]] = now[a[0]] = pp_setting(a[0], a[1]);
+	number_of_states = -1;
+	while_it_runs = during;
 	return during ? PrefsEditorNewSession() > 0 : PrefsEditorNew(notice) != PREFS_EDITOR_QUIT;
 }

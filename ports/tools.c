@@ -2,8 +2,10 @@
 /* Ptolemy-Ports: Ptolemy Tools in the guest, asked through the engine's own channel (src/agent.c) as the Mac's window does:
  * the shared folders (nfs.c) mounted at each login, files dropped on the window copied to the desktop, and the clipboard. One
  * thread, which sleeps between two looks. */
+#include "history.h"
 #include "nfs.h"
 #include "tools.h"
+#include "usbdisk.h"
 #include <SDL.h>
 #include <arpa/inet.h>
 #include <stdint.h>
@@ -212,6 +214,13 @@ static int follow(void *unused) {
         if (text)
             clip = NULL; /* without the guest it waits */
         SDL_UnlockMutex(lock);
+        if (pp_history_due()) {
+            if (now)
+                ask(1, (const char *[]){"/bin/sync"}, 1, 30, answer);
+            pp_history_now();
+        }
+        if (pp_media_state(2) == PP_MEDIA_EJECTED)
+            pp_history_show(NULL);
         if (text)
             clip_to_guest(text);
         if (paste)

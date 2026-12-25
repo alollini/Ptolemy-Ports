@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Ptolemy-Ports: upstream's disks (src/block.c), whole and untouched, with one kind more: a real disk of this computer, that
  * usbdisk.cpp has opened and hands over as "/dev/fd/N". It can be written, is as long as its device says, and usbdisk.cpp hears
- * of each write, to have it on the disk itself two seconds later at most. */
+ * of each write, to have it on the disk itself two seconds later at most. And a moment without any work, for the history. */
 #include "usbdisk.h"
 #include <fcntl.h>
 #include <stdlib.h>
@@ -55,3 +55,15 @@ static ssize_t real_pwrite(int fd, const void *p, size_t n, off_t at) {
 #define pwrite real_pwrite
 #endif
 #include "../src/block.c"
+void pp_block_hold(PtBlock *b, int on) { /* history.c: the machine's requests wait, none is half done */
+    if (!on) {
+        pthread_mutex_unlock(&b->mutex);
+        return;
+    }
+    pthread_mutex_lock(&b->mutex);
+    while (b->started != b->completed) {
+        pthread_mutex_unlock(&b->mutex);
+        usleep(500);
+        pthread_mutex_lock(&b->mutex);
+    }
+}
