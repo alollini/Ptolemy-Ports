@@ -5,7 +5,7 @@
  * The page of a machine without a system says what to do here, not in Ptolemy's own menus.
  *
  * A card that only shows a picture. Mac OS X's ATI drivers know the card by its PCI number, and then have it draw everything, the desktop included.
- * Where the ports have no renderer yet, that is a grey screen for ever. So, unless PP_CARD is "radeon": the firmware
+ * Without a renderer, that is a grey screen for ever. So, unless gl/ has one (pp_card_draws): the firmware
  * finds the Radeon it knows and gives it Ptolemy's display driver; then the card takes a number that no ATI driver
  * has, in the device tree (two Forth words before the boot command) and in its registers (once the last byte of the
  * driver is read). Mac OS X then draws with the processor.
@@ -17,6 +17,7 @@
  *
  * "Restart" in Mac OS X reads the settings again: the program starts anew by itself, as main.c does, not with its old options. */
 #include "devices.h"
+#include "gl/context.h"
 #include "net_user.h"
 #include "nfs.h"
 #include "nvram.h"
@@ -76,13 +77,12 @@ static PtNetIo pp_user_net_io(PtUserNet *h) {
     return io;
 }
 
-static int picture_only(void) {
 #ifdef PP_M4 /* upstream's renderer for Metal is there */
-    return 0;
+int pp_card_draws = 1;
+#else
+int pp_card_draws; /* host_sdl.c: gl/ found an OpenGL that can */
 #endif
-    const char *card = getenv("PP_CARD");
-    return RADEON_ON_BUS && (!card || strcmp(card, "radeon"));
-}
+static int picture_only(void) { return RADEON_ON_BUS && !pp_card_draws; }
 static uint8_t pp_fw_read(PtFwCfg *f) {
     uint8_t v = pt_fw_read(f);
     if (f->selector == PT_FW_BLOB && f->offset == f->blob_len + 4 && picture_only()) {

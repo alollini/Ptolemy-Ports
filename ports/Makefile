@@ -16,7 +16,8 @@ SRC := $(filter-out %_macos.c %/g5_bridge.c %/firmware.c %/net_user.c %/block.c,
        $(filter-out %/cpu_guard.c %/cpu_access.c,$(wildcard $(T)/src/optics/*.c)) $(T)/src/optics/cpu_access.c $(T)/src/optics/cpu_guard.c \
        $(wildcard $(T)/src/optics/foundation/*.c) \
        $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c) \
-       main.c machine.c translator.c fma-bits.c g4.c block.c history.c net.c nfs.c tools.c host.c host_sdl.c nohv.c settings.cpp companion.cpp computer.cpp usbdisk.cpp sss/imgui_unity.cpp
+       main.c machine.c translator.c fma-bits.c g4.c block.c history.c net.c nfs.c tools.c host.c host_sdl.c nohv.c settings.cpp companion.cpp computer.cpp usbdisk.cpp sss/imgui_unity.cpp \
+       gl/context.cpp gl/renderer.cpp gl/shader.cpp
 
 DEF := -DPT_NO_MAIN -DPP_G4
 INC := -iquote . $(addprefix -iquote $(T)/,include epicycle src src/optics src/optics/foundation)
@@ -36,7 +37,7 @@ else
   LIB += -framework Cocoa
 endif
 
-OBJ := $(addprefix $(B)/,$(addsuffix .o,$(basename $(subst $(T)/,,$(SRC)))))
+OBJ := $(addprefix $(B)/,$(addsuffix .o,$(basename $(subst $(T)/,,$(SRC))))) $(B)/gl/frontend.o
 all: $(B)/ptolemy-ports$(EXE)
 $(B)/ptolemy-ports$(EXE): $(OBJ)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) $(LIB)
@@ -53,6 +54,18 @@ $(B)/%.o: %.m
 $(B)/%.o: %.cpp # the settings window, as it comes from ShapeShiftShaver
 	@mkdir -p $(@D)
 	$(CXX) -std=c++17 -w $(OPT) $(CFLAGS) $(SDL_CFLAGS) -MMD -c $< -o $@
+# The card in OpenGL: upstream's front end for Metal, whole, and the structures of its renderer, made C++ at each build
+GL := $(CXX) -std=c++20 -Wall -Wextra $(OPT) $(CFLAGS) $(SDL_CFLAGS) $(addprefix -iquote ,gl $(B)/gl $(T)/src/optics) -MMD
+$(B)/gl/structs.h: $(T)/src/optics/renderer.h gl/objc.py
+	@mkdir -p $(@D)
+	python3 gl/objc.py $< > $@.new && mv $@.new $@
+$(B)/gl/frontend.cpp: $(T)/src/optics/frontend_metal.mm gl/objc.py
+	@mkdir -p $(@D)
+	python3 gl/objc.py $< > $@.new && mv $@.new $@
+$(B)/gl/frontend.o: $(B)/gl/frontend.cpp $(B)/gl/structs.h
+	$(GL) -c $< -o $@
+$(B)/gl/%.o: gl/%.cpp $(B)/gl/structs.h
+	$(GL) -c $< -o $@
 $(B)/win.o: win.rc version.h icon/ptolemy-ports.ico
 	$(WINDRES) $< -O coff -o $@
 clean:

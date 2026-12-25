@@ -5,6 +5,7 @@
  * Two threads: main() runs SDL here; the machine (firmware.c) runs on its own thread. They share the input queue, the
  * published frames (pt_radeon_frame_acquire) and the guest's cursor and gamma (PtHwCursor). */
 #include "audio.h"
+#include "gl/context.h"
 #include "pt_boot_mode.h"
 #include "tools.h"
 #include "stand_window.h"
@@ -612,6 +613,8 @@ int pt_stand_window_main(PtStandWindow *w) {
 #ifdef __APPLE__
     pp_mac_menu(menu_settings);
 #endif
+    const char *card = getenv("PP_CARD");
+    pp_card_draws = card && !strcmp(card, "radeon") && pp_gl_open();
     SDL_StartTextInput(); /* undone at once: with it on, some systems open an on-screen keyboard or eat dead keys */
     SDL_StopTextInput();
     SDL_Thread *t = SDL_CreateThread(machine_thread, "machine", NULL);
