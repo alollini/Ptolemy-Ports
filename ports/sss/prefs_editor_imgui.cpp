@@ -248,6 +248,8 @@ void open_in_text_editor(const char *path)
 		if (fork() == 0) {
 #ifdef __APPLE__
 			execlp("open", "open", "-t", path, (char *)NULL);
+#elif defined(__HAIKU__)
+			execlp("open", "open", path, (char *)NULL);
 #else
 			execlp("xdg-open", "xdg-open", path, (char *)NULL);
 #endif
@@ -943,7 +945,7 @@ void pane_volumes(void)
 	           "This computer's folder that Mac OS shows as a disk named after it (UNIX on Linux and macOS). "
 	           "Empty: none. Mac files keep their resource fork and Finder info there in \"._\" companion files. "
 	           "Files and folders dropped on the Mac window are copied into it.");
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__HAIKU__)
 	// A real disk used directly (0.1.61, Unix/usbdisk_unix.h)
 	static std::vector<std::string> usb_names;
 	static bool usb_listed = false;
@@ -1270,6 +1272,13 @@ void pane_keyboard_mouse(void)
 	if (ImGui::InputInt("lines##wheel", &lines, 1, 1))
 		PrefsReplaceInt32("mousewheellines", std::max(1, std::min(lines, 50)));
 	ImGui::EndDisabled();
+#ifndef __HAIKU__	// (no capture there yet: video_sdl2.cpp, grab_mouse)
+	if (IS_SSS)		// r80 (Alex, Unreal: the view did not follow the mouse)
+		check("Capture the mouse for games that read it themselves", "autograb", false,
+		      "Games that turn the view with the mouse (Unreal, through Apple's InputSprocket) need its moves "
+		      "without end: the pointer stays in the window until the game gives the mouse back. Works at once.");
+	ImGui::TextDisabled("Capture it or let it go by hand: %s + %s + G", HK_CTRL, HK_ALT);
+#endif
 }
 
 std::vector<std::string> ether_names(void)
@@ -1296,18 +1305,25 @@ std::vector<std::string> port_names(void)
 	const char *n[] = { "COM1", "COM2", "COM3", "COM4", "LPT1" };
 	v.assign(n, n + 5);
 #else
-	DIR *d = opendir("/dev");
+#ifdef __HAIKU__
+	const std::string dev = "/dev/ports/";	// pc_serial0, usb0
+#else
+	const std::string dev = "/dev/";
+#endif
+	DIR *d = opendir(dev.c_str());
 	if (d) {
 		struct dirent *de;
 		while ((de = readdir(d)) != NULL) {
 			std::string s = de->d_name;
 #ifdef __APPLE__
 			if (s.compare(0, 3, "cu.") == 0)
+#elif defined(__HAIKU__)
+			if (s[0] != '.')
 #else
 			if (s.compare(0, 4, "ttyS") == 0 || s.compare(0, 6, "ttyUSB") == 0 || s.compare(0, 6, "ttyACM") == 0 ||
 			    s.compare(0, 2, "lp") == 0)
 #endif
-				v.push_back("/dev/" + s);
+				v.push_back(dev + s);
 		}
 		closedir(d);
 	}
@@ -1917,6 +1933,8 @@ void load_font(float size)
 		"/System/Library/Fonts/Supplemental/Verdana.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf",
 #elif defined(_WIN32)
 		"C:\\Windows\\Fonts\\tahoma.ttf", "C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\arial.ttf",
+#elif defined(__HAIKU__)
+		"/boot/system/data/fonts/ttfonts/NotoSans-Regular.ttf",
 #else
 		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
 		"/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
@@ -2047,7 +2065,12 @@ int run_window(const char *first_notice, bool session)
 		return -1;
 	}
 	SDL_SetWindowMinimumSize(win, (int)(620 * scale), (int)(460 * scale));
-	SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+	SDL_Renderer *ren = NULL;
+#ifdef __HAIKU__						// no graphics card behind its OpenGL: slower than none (r80)
+	SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
+#else
+	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+#endif
 	if (!ren)
 		ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
 	if (!ren) {
