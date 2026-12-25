@@ -100,8 +100,9 @@ static int own_alarm(void) { /* PP_ALARM=0: upstream's, to compare */
     static int on = -1;
     return (on < 0 ? on = !getenv("PP_ALARM") || atoi(getenv("PP_ALARM")) : on) && !cpu1;
 }
+static _Atomic int rung; /* since it was set */
 static void rings(int signal) {
-    (void)signal;
+    rung = signal;
     atomic_store(&alarm_ns, UINT64_MAX);
     atomic_store_explicit(&cpu0->irq, 1, memory_order_release);
 }
@@ -125,7 +126,7 @@ static void pp_signal(PtEvent *e) {
     else if (atomic_load(&stop_timer))
         set_timer(UINT64_MAX), pt_event_signal(e);
     else
-        set_timer(atomic_load(&alarm_ns));
+        rung = 0, set_timer(atomic_load(&alarm_ns));
 }
 static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
     if (e != &wake || !own_alarm())
@@ -133,7 +134,7 @@ static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
     uint64_t at = atomic_load(&alarm_ns), now = host_ns(), left = at == UINT64_MAX ? at : at > now ? at - now : 0;
     if (ns != UINT64_MAX) /* slowed down, or in pause */
         return pt_event_wait(e, seen, left < ns ? left : ns);
-    if (atomic_load(&cpu0->irq))
+    if (rung) /* just now, after idle() has looked */
         return 1;
     set_timer(UINT64_MAX);
     int woken = pt_event_wait(e, seen, left);
@@ -146,11 +147,11 @@ static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
 
 /* The setting "jitcounters": also how long the G4 slept, and a line every ten seconds (translator.c). */
 #ifdef __x86_64__
-void pp_counters(uint64_t naps, uint64_t asleep_ns);
+void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns);
 #else
-#define pp_counters(naps, asleep_ns) (void)0
+#define pp_counters(services, naps, asleep_ns) (void)0
 #endif
-static uint64_t naps, asleep_ns;
+static uint64_t services, naps, asleep_ns;
 static int counted(void) {
     static int on = -1;
     return on < 0 ? on = env_on("PT_PROFILE") : on;
@@ -302,8 +303,13 @@ static PtMedia *pp_here;
 static void pp_service(PtDevices *d, uint64_t now) {
     static int ready;
     static uint64_t line;
+    services++;
+#ifndef PP_M4
+    if (d->audio && !atomic_load_explicit(&d->pcm.stopped, memory_order_relaxed))
+        pp_sound_wanted();
+#endif
     if (counted() && now - line >= 10000000000)
-        line = now, pp_counters(naps, asleep_ns);
+        line = now, pp_counters(services, naps, asleep_ns);
     PtOhci *o = &d->usb;
     PtBlock *old = NULL;
     if (!ready)

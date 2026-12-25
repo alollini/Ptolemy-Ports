@@ -20,6 +20,7 @@
 #include <X11/Xutil.h>
 #endif
 #include <errno.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,6 +45,7 @@ static Uint32 mouse_at;
 static int seen_pointer; /* the guest has shown a pointer: a system runs */
 static int edges_cut = 1; /* see learn_edges(); 1 as in 10.4.11, the likeliest guest */
 static void send_mouse(int x, int y, int wheel, int pan);
+static void sound_as_needed(void);
 
 /* ---- a window resized by hand keeps the shape of the guest's screen; 0, 0: any shape, in full screen ------------- */
 
@@ -670,7 +672,7 @@ int pt_stand_window_main(PtStandWindow *w) {
         ren = win ? SDL_CreateRenderer(win, -1, 0) : NULL;
     }
     frames = SDL_CreateMutex();
-    ended = SDL_RegisterEvents(3);
+    ended = SDL_RegisterEvents(4);
     if (!(ren || by_card) || !frames) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
         return 1;
@@ -693,8 +695,9 @@ int pt_stand_window_main(PtStandWindow *w) {
         return 1;
     for (int run = 1, again = 1; run;) {
         SDL_Event e;
-        int got = SDL_WaitEventTimeout(&e, 16);
+        int got = SDL_WaitEventTimeout(&e, SDL_GetTicks() - changed < 1000 ? 16 : 50); /* nothing moves: fewer looks */
         for (; got; got = SDL_PollEvent(&e)) {
+            changed = SDL_GetTicks();
             if (pp_clipboard(&e, win))
                 continue;
             if (e.type == ended)
@@ -728,7 +731,7 @@ int pt_stand_window_main(PtStandWindow *w) {
                 event(&e, &again);
         }
         if (run)
-            present(again);
+            present(again), sound_as_needed();
         again = 0;
 #ifdef __APPLE__
         if (window_changed && SDL_GetTicks() - window_changed > 2000) { /* it has come to rest, in full screen or not */
@@ -739,6 +742,7 @@ int pt_stand_window_main(PtStandWindow *w) {
 #endif
     }
     SDL_WaitThread(t, NULL);
+    fprintf(stderr, "window: at most %u pictures in a second; %.0f on average while something moved (%u s)\n", most, moving ? (double)moved_sum / moving : 0, moving);
     if (by_card)
         pp_gl_close();
     else
@@ -748,45 +752,84 @@ int pt_stand_window_main(PtStandWindow *w) {
     return exit_code;
 }
 
-/* ---- sound ------------------------------------------------------------------------------------------------------ */
+/* ---- sound: this computer's is open only while the Mac plays something, and ten seconds more. An open one wakes this program and
+ * the computer's own sound a hundred times a second, and keeps its circuits awake, for silence. ------------------------------ */
 
 static _Atomic float gain = 1;
 struct PtAudioHost {
     SDL_AudioDeviceID id;
     PtPcm *pcm;
+    int late; /* just opened: more waits than should */
 };
+static PtAudioHost *sound; /* under this lock, but for render() */
+static pthread_mutex_t sound_lock = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic int sound_asked;
 static void render(void *opaque, Uint8 *out, int bytes) {
+    PtAudioHost *h = opaque;
     float *s = (float *)out, g = atomic_load_explicit(&gain, memory_order_relaxed);
-    unsigned n = (unsigned)bytes / 8;
-    pt_pcm_render(((PtAudioHost *)opaque)->pcm, s, n);
+    unsigned n = (unsigned)bytes / 8, waiting = pt_pcm_queued(h->pcm);
+    if (h->late && waiting) { /* the silence that a sound begins with makes up for the time that the opening took */
+        uint32_t at = atomic_load(&h->pcm->read), most = atomic_load(&h->pcm->latency) + 2 * n; /* it takes two parts at once */
+        for (float *f = h->pcm->samples[at % PT_PCM_CAPACITY]; waiting > most && !f[0] && !f[1]; f = h->pcm->samples[at % PT_PCM_CAPACITY])
+            at++, waiting--;
+        atomic_store(&h->pcm->read, at);
+        h->late = 0;
+    }
+    pt_pcm_render(h->pcm, s, n);
     if (g != 1)
         for (unsigned i = 0; i < 2 * n; i++)
             s[i] *= g;
 }
 void pt_audio_set_gain(float g) { atomic_store_explicit(&gain, g < 0 ? 0 : g > 1 ? 1 : g, memory_order_relaxed); }
+static void sound_as_needed(void) { /* each turn of the window's loop */
+    static Uint32 last;
+    static int failed;
+    pthread_mutex_lock(&sound_lock);
+    PtAudioHost *h = sound;
+    if (h && (!atomic_load(&h->pcm->stopped) || pt_pcm_queued(h->pcm))) {
+        last = SDL_GetTicks();
+        if (!h->id && !failed) {
+            SDL_AudioSpec want = {.freq = PT_PCM_RATE, .format = AUDIO_F32SYS, .channels = 2, .samples = 512, .callback = render, .userdata = h};
+            h->late = 1;
+            h->id = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
+            if ((failed = !h->id))
+                fprintf(stderr, "sound: none (%s)\n", SDL_GetError());
+            else
+                SDL_PauseAudioDevice(h->id, 0);
+        }
+    } else if (h && h->id && SDL_GetTicks() - last > 10000)
+        SDL_CloseAudioDevice(h->id), h->id = 0;
+    atomic_store(&sound_asked, h && h->id);
+    pthread_mutex_unlock(&sound_lock);
+}
+void pp_sound_wanted(void) { /* machine.h: from the machine's thread, as long as it plays */
+    if (frames && !atomic_exchange(&sound_asked, 1))
+        SDL_PushEvent(&(SDL_Event){.type = ended + 3});
+}
 PtAudioHost *pt_audio_open(PtPcm *pcm, int32_t *status) {
     PtAudioHost *h = calloc(1, sizeof *h);
-    if (h && !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        h->pcm = pcm;
-        SDL_AudioSpec want = {.freq = PT_PCM_RATE, .format = AUDIO_F32SYS, .channels = 2, .samples = 512,
-                              .callback = render, .userdata = h};
-        h->id = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
-    }
-    if (!h || !h->id) {
+    if (!h || SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         fprintf(stderr, "sound: none (%s)\n", SDL_GetError());
         free(h);
         if (status)
             *status = -ENODEV;
         return NULL;
     }
-    SDL_PauseAudioDevice(h->id, 0);
+    h->pcm = pcm;
+    pthread_mutex_lock(&sound_lock);
+    sound = h;
+    pthread_mutex_unlock(&sound_lock);
     if (status)
         *status = 0;
     return h;
 }
 int32_t pt_audio_close(PtAudioHost *h) {
     if (h) {
-        SDL_CloseAudioDevice(h->id);
+        pthread_mutex_lock(&sound_lock);
+        sound = NULL;
+        pthread_mutex_unlock(&sound_lock);
+        if (h->id)
+            SDL_CloseAudioDevice(h->id);
         fprintf(stderr, "sound: %.1f s played; ran dry %llu times, %.0f ms missing; %llu frames lost\n",
                 (double)atomic_load(&h->pcm->frames) / PT_PCM_RATE, (unsigned long long)atomic_load(&h->pcm->underruns),
                 (double)atomic_load(&h->pcm->missing_frames) * 1000 / PT_PCM_RATE, (unsigned long long)atomic_load(&h->pcm->dropped));

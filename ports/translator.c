@@ -119,16 +119,16 @@ void pp_counters_end(void) {
     if (fallback_prof_on && pp_most(line, sizeof line, 40, 1))
         fprintf(stderr, "counters, where the Mac was most, in %% (u: in a program):%s\n", line);
 }
-void pp_counters(uint64_t naps, uint64_t asleep_ns) {
+void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns) {
     static const char *const name[] = {"blocks", "link", "ind", "interp", "fault", "budget", "so", "burst", "compiled", "killed", "kept", "flushes",
-                                       "miss", "all", "wiped", "segments", "tlbie", "l1", "naps", "asleep_ms", "code_ms", "compile_ms", "sync_ms", "interp_ms"};
+                                       "miss", "all", "wiped", "segments", "tlbie", "l1", "services", "naps", "asleep_ms", "code_ms", "compile_ms", "sync_ms", "interp_ms"};
     static uint64_t before[sizeof name / sizeof *name];
     const X64CpuState *st = &cpu_states[0];
 #define EXITS(why) atomic_load(&st_exits[X64_EXIT_##why])
 #define MS(ticks) (uint64_t)jit_ticks_to_ms(ticks)
     const uint64_t now[] = {st->blocks, EXITS(LINK_MISS), EXITS(IND), EXITS(INTERP), EXITS(FAULT), EXITS(BUDGET), EXITS(SO), EXITS(MMIO_BURST),
                             st_compiled, st_icbi_killed, st_icbi_kept, st_flushes, st->tlb_misses, pp_forgot[0], pp_forgot[1], pp_forgot[2],
-                            pp_forgot[3], pp_forgot[4], naps, asleep_ns / 1000000, MS(st->vcpu_loop_ticks), MS(st->compile_ticks),
+                            pp_forgot[3], pp_forgot[4], services, naps, asleep_ns / 1000000, MS(st->vcpu_loop_ticks), MS(st->compile_ticks),
                             MS(st->sync_ticks), MS(st->interp_ticks)};
     char line[1024], clock[16];
     time_t t = time(NULL);
