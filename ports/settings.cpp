@@ -3,6 +3,7 @@
 // the three programs: the look, the fields, the file picker, the buttons) with this program's panes.
 #define PTOLEMY_PORTS 1
 #include "history.h"
+#include "room.h"
 #include "settings.h"
 #include "usbdisk.h"
 #include "version.h"
@@ -16,7 +17,7 @@
 static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"extfsall", "false"},
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
-	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"},
+	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"},
 	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"jit", "true"}, {"jitcounters", "false"}, {"nogui", "false"}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
@@ -34,7 +35,7 @@ static int PrefsFindInt32(const char *name)		// memory: bytes in the file, megab
 static void PrefsReplaceInt32(const char *name, int v) { now[name] = std::to_string((long long)v << 20); }
 static void SavePrefs(void)
 {
-	if (now["screen"] != saved["screen"]) // another monitor for Mac OS X, which then takes this size (machine.c)
+	if (now["screen"] != saved["screen"] || now["macsize"] != saved["macsize"]) // another monitor for Mac OS X, which then takes this size (host_sdl.c)
 		pp_set("monitor", std::to_string(atoi(pp_setting("monitor", "0")) + 1).c_str());
 	for (auto &a : all)
 		if (now[a[0]] != saved[a[0]])
@@ -182,35 +183,70 @@ void pane_of_history(void)
 		"Open: a second disk on the Mac's desktop, to copy files from. What is written on it is not kept. Eject it as any disk." :
 		"During a session (Ctrl and the comma), a state opens as a second disk of the Mac.");
 }
+int here[2][2]; // the room available on this computer's screen, and the whole of it; 0: to be measured
+void measure(void)
+{
+	SDL_Window *w = NULL; // with the frame that the Mac's will have
+#ifdef __linux__ // X11 knows only that of a window that is seen: this one
+	for (Uint32 i = 1; i < 32 && !w; i++)
+		w = SDL_GetWindowFromID(i);
+#else
+	w = SDL_CreateWindow("", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480, SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
+#endif
+	pp_screen_size("win/0/0", w, &here[0][0], &here[0][1]);
+	pp_screen_size("dga/0/0", w, &here[1][0], &here[1][1]);
+#ifndef __linux__
+	SDL_DestroyWindow(w);
+#endif
+}
 void pane_of_screen(void)
 {
 	// upstream's display driver's own list (guest/ndrv/display.c): what Mac OS X offers too, up to this computer's screen
 	static const int known[][2] = {{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 800}, {1280, 960}, {1360, 768}, {1440, 900},
 		{1600, 900}, {1600, 1200}, {1680, 1050}, {1920, 1080}, {1920, 1200}, {2560, 1440}, {2560, 1600}, {3440, 1440}, {3840, 2160}};
-	static std::vector<std::string> names, values;
-	static std::vector<Choice> sizes;
-	if (sizes.empty()) {
-		SDL_Rect here = pp_largest_screen();
-		std::vector<std::pair<int, int>> v = {{here.w, here.h}};
-		int w, h;
-		for (auto &k : known)
-			if ((k[0] <= here.w && k[1] <= here.h && (k[0] != here.w || k[1] != here.h)) || (k[0] == 1024 && here.w < 1024))
-				v.push_back({k[0], k[1]});
-		if (sscanf(now["screen"].c_str(), "%*[^/]/%d/%d", &w, &h) == 2 && std::find(v.begin(), v.end(), std::make_pair(w, h)) == v.end())
-			v.push_back({w, h}); // the one of an earlier version
-		std::sort(v.begin(), v.end());
-		for (auto &x : v) {
-			names.push_back(std::to_string(x.first) + " x " + std::to_string(x.second));
-			values.push_back("win/" + std::to_string(x.first) + "/" + std::to_string(x.second));
-		}
-		for (size_t i = 0; i < v.size(); i++)
-			sizes.push_back({values[i].c_str(), names[i].c_str()});
-	}
+	std::string &screen = now["screen"], &chosen = now["macsize"];
+	auto name = [](int w, int h) { return std::to_string(w) + " x " + std::to_string(h); };
+	int w = 0, h = 0;
+	bool full = !screen.compare(0, 3, "dga");
 	ImGui::SeparatorText("Screen");
+	label("Show the Mac in:");
+	if (ImGui::RadioButton("A window", !full) && full)
+		screen = "win/0/0", chosen = "", full = false;
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Full screen", full) && !full)
+		screen = "dga/0/0", chosen = "", full = true;
+	if (!here[0][0])
+		measure();
+	if (sscanf(screen.c_str(), "%*[^/]/%d/%d", &w, &h) != 2 || w <= 0 || h <= 0)
+		w = h = 0;
+	std::string rule = (full ? "The whole screen: " : "Room available: ") + name(here[full][0], here[full][1]), shown = w ? name(w, h) : rule;
+	if (!chosen.empty())
+		shown = chosen.substr(0, chosen.find('x')) + " x " + chosen.substr(chosen.find('x') + 1) + ", chosen in Mac OS X";
 	label("The Mac's screen:");
-	combo_text("##screen", "screen", sizes.data(), (int)sizes.size(), em(10), "At the next start");
-	text("Mac OS X has the same list (System Preferences, Displays), and keeps what you choose there until you choose another size here. "
-	     "Ctrl-Return: full screen, and back; a size with the shape of this computer's screen fills it, without black bands.");
+	ImGui::SetNextItemWidth(em(18));
+	if (ImGui::BeginCombo("##screen", shown.c_str())) {
+		SDL_Rect most = pp_largest_screen();
+		auto item = [&](const std::string &t, int iw, int ih) {
+			if (menu_item(t.c_str(), chosen.empty() && iw == w && ih == h))
+				screen = std::string(full ? "dga/" : "win/") + std::to_string(iw) + "/" + std::to_string(ih), chosen = "";
+		};
+		menu_begin();
+		item(rule, 0, 0);
+		bool listed = !w;
+		for (auto &k : known)
+			if (k[0] <= most.w && k[1] <= most.h)
+				item(name(k[0], k[1]), k[0], k[1]), listed |= k[0] == w && k[1] == h;
+		if (!listed)
+			item(name(w, h), w, h); // typed in the file, or the one of another computer
+		menu_end();
+		ImGui::EndCombo();
+	}
+	tip("At the next start");
+	text(full ? "The whole screen: that of this computer, found again at each start. Another size keeps its shape: black bands if it is not this screen's." :
+		w > here[0][0] || h > here[0][1] ? "Larger than the room available here: the window will be made smaller, and the picture a little less sharp." :
+		"Room available: what the taskbar and the window's own frame leave of this computer's screen, found again at each start.");
+	text("Mac OS X has the same sizes (System Preferences, Displays): what you choose there is kept, until you choose a size here. "
+		"Ctrl-Return: full screen, and back.");
 #ifndef PP_M4 // Metal does it there, always
 	check("Drawn by this computer's graphics card (on trial)", "gfxaccel", false, "At the next start");
 	text("The Mac then has its own 3D card: OpenGL, Quartz Extreme, Core Image. This computer's card does the work, with OpenGL 3.3. "
@@ -280,6 +316,7 @@ int pp_settings_window(const char *notice, int during)
 	for (auto &a : all)
 		saved[a[0]] = now[a[0]] = pp_setting(a[0], a[1]);
 	number_of_states = -1;
+	here[0][0] = 0;
 	while_it_runs = during;
 	return during ? PrefsEditorNewSession() > 0 : PrefsEditorNew(notice) != PREFS_EDITOR_QUIT;
 }

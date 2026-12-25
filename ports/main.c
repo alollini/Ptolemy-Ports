@@ -53,7 +53,8 @@ static const char FIRST[] =
         "# Ptolemy-Ports settings, one \"name value\" a line (the names of ShapeShiftShaver).\n"
         "# disk: a disk made by Ptolemy (the .sparsebundle folder) or a raw disk image; work on a copy.\n"
         "# cdrom: a CD or DVD image, .iso or .cdr; bootcd true starts from it.\n"
-        "# cpu: 750 (G3), 7400, 7447a or 7455 (G4). screen: win/width/height.\n"
+        "# cpu: 750 (G3), 7400, 7447a or 7455 (G4).\n"
+        "# screen: win/0/0 the room that a window has here, dga/0/0 full screen, or a size: win/1024/768.\n"
         "# modkeys: Ctrl, Alt and Windows (Command) keys give c Control, o Option, m Command: com, cmo...\n"
         "# nogui true: no settings window at the start; Ctrl and the comma show it during a session.\n"
         "# extfs, extfs2, extfs3... extfs8: folders of this computer that Mac OS X shows on its desktop, under their own names.\n"
@@ -69,7 +70,7 @@ static const char FIRST[] =
         "ramsize 1610612736\n"
         "cpu 7447a\n"
         "jit true\n"
-        "screen win/1024/768\n"
+        "screen win/0/0\n"
         "modkeys\n"
         "extfs\n"
         "ether slirp\n"
@@ -385,7 +386,7 @@ int main(int argc, char **argv) {
     }
     m4_engine();
 #endif
-    static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], log[PATH_MAX + 16], ram[16], mode[32];
+    static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], log[PATH_MAX + 16], ram[16];
     snprintf(log, sizeof log, "%slog.txt", folder);
     if (!isatty(2) && !freopen(log, "w", stderr))
         return 1;
@@ -394,12 +395,16 @@ int main(int argc, char **argv) {
     snprintf(nvram, sizeof nvram, "%snvram.bin", folder);
     snprintf(tools, sizeof tools, "%stools.%d", folder, (int)getpid());
     snprintf(ram, sizeof ram, "%u", ram_mb());
-    unsigned w = 1024, h = 768;
-    sscanf(pp_setting("screen", "win/1024/768"), "%*[^/]/%u/%u", &w, &h);
-    snprintf(mode, sizeof mode, "%ux%u", w, h);
     int anew = getenv("PP_SETTINGS") != NULL; /* started by itself: the settings may have changed since */
-    setenv("PT_EDID_MODE", mode, anew);
-    setenv("PP_MONITOR", pp_setting("monitor", "0"), anew); /* machine.c */
+    if (anew)
+        unsetenv("PT_EDID_MODE"), unsetenv("PP_MONITOR"); /* host_sdl.c finds the size again */
+#ifdef PP_M4 /* upstream's window: without a size, it takes the screen's */
+    unsigned w = 0, h = 0;
+    char mode[32];
+    if (sscanf(pp_setting("screen", "win/1024/768"), "%*[^/]/%u/%u", &w, &h) == 2 && w && h)
+        snprintf(mode, sizeof mode, "%ux%u", w, h), setenv("PT_EDID_MODE", mode, 0);
+    setenv("PP_MONITOR", pp_setting("monitor", "0"), 0); /* machine.c */
+#endif
     setenv("PT_CPUS", pp_setting("cpus", "1"), anew); /* 2: for the lab, Mac OS X still crashes now and then */
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
     setenv("PP_CORES", pp_setting("cores", "auto"), anew); /* cores.c */

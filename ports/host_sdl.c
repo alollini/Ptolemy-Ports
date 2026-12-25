@@ -7,7 +7,7 @@
 #include "audio.h"
 #include "gl/context.h"
 #include "machine.h"
-#include "pt_boot_mode.h"
+#include "room.h"
 #include "settings.h"
 #include "tools.h"
 #include "stand_window.h"
@@ -181,21 +181,66 @@ static void learn_edges(int x, int y, int w, int h) {
         send_mouse(mx, my, 0, 0);
     }
 }
-/* Another resolution was chosen in the guest: the window takes its size, or what this screen has room for. */
+/* The window takes this size, or what its screen has room for. */
 static void fit_window(int w, int h) {
-    SDL_Rect r;
-    int top = 0, left = 0, bottom = 0, right = 0, x, y, d = SDL_GetWindowDisplayIndex(win);
-    if (SDL_GetWindowBordersSize(win, &top, &left, &bottom, &right))
-        top = 30; /* X11 knows once it is seen */
-    if (d < 0 || SDL_GetDisplayUsableBounds(d, &r))
-        r = (SDL_Rect){0, 0, w + left + right, h + top + bottom};
-    r.x += left, r.w -= left + right, r.y += top, r.h -= top + bottom;
+    SDL_Rect r = pp_room(win);
+    int x, y;
     double s = SDL_min(1, SDL_min((double)r.w / w, (double)r.h / h));
     w = (int)(w * s), h = (int)(h * s);
     SDL_GetWindowPosition(win, &x, &y);
     SDL_SetWindowSize(win, w, h);
     if (x < r.x || y < r.y || x + w > r.x + r.w || y + h > r.y + r.h)
         SDL_SetWindowPosition(win, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2);
+}
+/* The same for a size of the Mac's screen. */
+static void fit_screen(int w, int h) {
+    SDL_Rect r = pp_room(win);
+    int points = pp_points(r.h);
+    if (w * points > r.w || h * points > r.h)
+        points = 1;
+    fit_window(w * points, h * points);
+}
+/* The size of the Mac's screen: what the setting "screen" means here today (room.h), and whether it starts in full screen.
+ * Mac OS X keeps what is chosen in its own Displays preferences for the monitor that it knows, by a number (machine.c). The
+ * number changes only with this size, or when one is chosen in our settings (settings.cpp): what was chosen in it is then
+ * forgotten. */
+static int choose_size(int *w, int *h) {
+    const char *given = getenv("PT_EDID_MODE"), *setting = pp_setting("screen", "win/1024/768");
+    if (given && sscanf(given, "%dx%d", w, h) == 2) /* by the lab */
+        return 0;
+    char v[48];
+    int full = pp_screen_size(setting, win, w, h), n = 0, was_w = 0, was_h = 0;
+#ifdef __linux__
+    snprintf(v, sizeof v, "/%d/%d", *w, *h);
+    if (!full && !strstr(setting, v)) { /* the room available: the window's frame is known once it is there. It is, a little early */
+        fit_window(*w - 12, *h - 36);
+        SDL_ShowWindow(win);
+        for (int top = 0, turn = 0; !top && turn < 25; turn++)
+            SDL_Delay(turn ? 20 : 0), SDL_PumpEvents(), SDL_GetWindowBordersSize(win, &top, NULL, NULL, NULL);
+        pp_screen_size(setting, win, w, h);
+    }
+#endif
+    sscanf(pp_setting("monitor", "0"), "%d/%d/%d", &n, &was_w, &was_h);
+    if (was_w && (was_w != *w || was_h != *h))
+        n++, pp_set("macsize", "");
+    snprintf(v, sizeof v, "%d/%d/%d", n, *w, *h);
+    if (strcmp(v, pp_setting("monitor", "0")))
+        pp_set("monitor", v);
+    setenv("PP_MONITOR", v, 0);
+    snprintf(v, sizeof v, "%dx%d", *w, *h);
+    setenv("PT_EDID_MODE", v, 1);
+    fprintf(stderr, "window: the Mac's screen: %s, for \"%s\"\n", v, setting);
+    return full;
+}
+/* What was chosen in Mac OS X itself, for our settings window to tell: the last size that has stayed 20 seconds, not that of the
+ * screen of the end, nor a game's. After a session that ends well, or to start again (machine.c). */
+static unsigned stays_w, stays_h;
+static Uint32 size_since;
+void pp_keep_size(void) {
+    char v[32], *given = getenv("PT_EDID_MODE");
+    snprintf(v, sizeof v, "%ux%u", stays_w, stays_h);
+    if (stays_w && given)
+        pp_set("macsize", strcmp(v, given) ? v : "");
 }
 /* Draws the newest frame, only the rows that changed: what is on the screen is kept (seen) to compare the next one with.
  * again: the window itself needs its picture again. At rest: one comparison of the pixels each time. */
@@ -245,12 +290,12 @@ static void present(int again) {
             if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN))
                 pp_keep_shape(win, (int)f.width, (int)f.height);
             if (tex_w && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
-                fit_window((int)f.width, (int)f.height);
+                fit_screen((int)f.width, (int)f.height);
             if (tex)
                 SDL_DestroyTexture(tex);
             if (!by_card)
                 tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, (int)f.width, (int)f.height);
-            tex_w = f.width, tex_h = f.height;
+            tex_w = f.width, tex_h = f.height, size_since = SDL_GetTicks();
         }
 #ifdef PP_PROF /* the lab counts the places where the window's red button has been */
         static Uint32 moves, since;
@@ -658,8 +703,7 @@ int pt_stand_window_main(PtStandWindow *w) {
     SDL_Rect best = pp_largest_screen();
     snprintf(mode, sizeof mode, "%dx%d", best.w, best.h);
     setenv("PT_HOST_SCREEN", mode, 0);
-    const PtBootMode *m = pt_boot_mode(getenv("PT_EDID_MODE"));
-    int width = m ? (int)m->width : 1024, height = m ? (int)m->height : 768;
+    int width = 1024, height = 768;
     const char *name = getenv("PT_MACHINE_NAME");
     snprintf(own_title, sizeof own_title, "%s", name && *name ? name : "Ptolemy-Ports " PP_VERSION);
     const char *card = getenv("PP_CARD");
@@ -682,8 +726,11 @@ int pt_stand_window_main(PtStandWindow *w) {
         SDL_GetRendererInfo(ren, &info);
     fprintf(stderr, "window: SDL %s, %s, drawn by %s; modkeys %s\n", SDL_GetRevision(), SDL_GetCurrentVideoDriver(),
             info.name, modkeys);
-    fit_window(width, height); /* before it is seen: with its title in reach, whole beside the taskbar (issue 3) */
+    int full = choose_size(&width, &height);
+    fit_screen(width, height); /* before it is seen: with its title in reach, whole beside the taskbar (issue 3) */
     SDL_ShowWindow(win);
+    if (full)
+        full_screen(1);
     SDL_AddEventWatch(uncovered, NULL);
 #ifdef __APPLE__
     pp_mac_menu(menu_settings);
@@ -732,6 +779,8 @@ int pt_stand_window_main(PtStandWindow *w) {
         }
         if (run)
             present(again), sound_as_needed();
+        if (SDL_GetTicks() - size_since > 20000)
+            stays_w = tex_w, stays_h = tex_h;
         again = 0;
 #ifdef __APPLE__
         if (window_changed && SDL_GetTicks() - window_changed > 2000) { /* it has come to rest, in full screen or not */
@@ -742,6 +791,8 @@ int pt_stand_window_main(PtStandWindow *w) {
 #endif
     }
     SDL_WaitThread(t, NULL);
+    if (!exit_code)
+        pp_keep_size();
     fprintf(stderr, "window: at most %u pictures in a second; %.0f on average while something moved (%u s)\n", most, moving ? (double)moved_sum / moving : 0, moving);
     if (by_card)
         pp_gl_close();

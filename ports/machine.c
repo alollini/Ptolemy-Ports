@@ -51,6 +51,9 @@ static PtNetIo pp_user_net_io(PtUserNet *h);
 static int start_anew(const char *path, char *const *options) {
     char *alone[] = {(char *)path, NULL};
     pp_cores_free();
+#ifndef PP_M4
+    pp_keep_size(); /* host_sdl.c */
+#endif
     return execv(path, getenv("PP_SETTINGS") ? alone : options);
 }
 #define pt_fw_read pp_fw_read
