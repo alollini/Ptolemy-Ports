@@ -6,9 +6,9 @@ the same machine on Linux, on Windows and on Intel Macs.
 
 WHAT THIS VERSION DOES
   It runs Mac OS X 10.4.11 Tiger: desktop, Finder, network, sound. The
-  PowerPC is translated for this processor. Everything is drawn by the
-  processor: no 3D card for the Mac yet (no Quartz Extreme, no Core Image).
-  Other versions of Mac OS were not tried.
+  PowerPC is translated for this processor, which also draws everything,
+  unless you try the 3D card (SCREEN, below).
+  Other versions of Mac OS X were not tried; Mac OS 9 does not start yet.
   This is for testers. Thank you for trying it.
 
 COMPUTER
@@ -57,10 +57,14 @@ HISTORY (Linux on btrfs or XFS, Mac on APFS)
   it: settings, History. Open shows one as a second disk, during a session.
 
 SCREEN
-  Mac OS X offers all sizes up to this screen's, in System Preferences,
-  Displays, and keeps the one you choose. The window can be made larger or
-  smaller and keeps its shape. Thousands or millions of colours: at 256,
-  Mac OS X itself draws 5 to 10 times slower.
+  Its size: in the settings, at the next start; or in Mac OS X, System
+  Preferences, Displays, which offers the same ones. In full screen, a size
+  with the shape of this screen has no black bands. The window can be made
+  larger or smaller and keeps its shape. Thousands or millions of colours:
+  at 256, Mac OS X itself draws 5 to 10 times slower.
+  On trial, a 3D card (Quartz Extreme, Core Image, OpenGL): settings,
+  "Drawn by this computer's graphics card". It takes OpenGL 3.3. Untick it
+  if the picture is wrong or does not come.
 
 STOP
   Close the window: the Mac asks whether to shut down, Return says yes.
@@ -69,7 +73,8 @@ STOP
 KEYBOARD
   Apple keyboard, or a computer made by Apple: the keys are what is printed
   on them. PC keyboard: where a Mac has them, Command is Alt and Option is
-  the Windows key. The settings change this.
+  the Windows key. The settings change this. On Windows, the Windows key
+  goes to the Mac only while it has the keyboard; the settings give it back.
   Control-Return: full screen, and back. In full screen, on Linux and
   Windows, every shortcut goes to the Mac (Command-Tab too).
 
@@ -81,6 +86,8 @@ WHERE THINGS ARE
            program
   Mac      ~/Library/Application Support/     log.txt, same folder
            Ptolemy-Ports/prefs
+  If someone asks you for a measure: settings, Machine, "Count what the
+  translator does"; the numbers are in log.txt when the Mac has shut down.
   Problems: https://github.com/alollini/Ptolemy-Ports/issues
   (here, please, not to dadanobel).
 

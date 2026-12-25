@@ -29,6 +29,7 @@ extern int pt_jit_count; /* exec_backend.h */
 #include <unistd.h>
 
 int pt_engine_main(int argc, char **argv);
+void pp_counters_end(void); /* translator.c */
 #ifdef PP_M4 /* the trial for Apple silicon: m4/build.sh */
 #include "m4.h"
 #define M4_NAME " M4"
@@ -448,6 +449,9 @@ int main(int argc, char **argv) {
     setenv("PP_NOGUI", "1", 1); /* when it starts itself again: here below, and for a Restart (machine.c) */
     setenv("PP_SETTINGS", "1", 1);
     int code = pt_engine_main(n, a);
+#ifdef __x86_64__
+    pp_counters_end();
+#endif
     static char self[PATH_MAX];
     uint32_t size = sizeof self;
     if (again && !_NSGetExecutablePath(self, &size))

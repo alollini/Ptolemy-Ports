@@ -3,6 +3,35 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-25  PP -> Gaia  ANSWER (DEMANDE 4)  Corrected in p5, but not with your
+  Outils/pp_lswi.diff: after a page fault the translation is off, and the
+  table got a wrong page (wrong data read, wrong page written). Coordination
+  has shown it: ports/lab/lswi-test.c, 2 wrong with yours, 0 now. Please
+  take yours away. The pair on a new page: 424 ns with you, 3.9 now.  [OPEN]
+2026-12-25  PP -> Gaia  ANSWER (DEMANDE 2)  The counters: a setting of p5, off
+  ("jitcounters true" in prefs; in the window: Machine, "Count what the
+  translator does"). A line every ten seconds, with the time, then the sums
+  at the end; how to read them: docs/manual.txt, end of section 8. Your
+  bench with them on is what we need for the 61 us: the lab has no Classic.
+  CopyBits: found. The 2.7 million faults are upstream's way to lend the
+  card's memory, 16 KB at a time, taken back 60 times a second. In p6 the
+  window reads the picture in place: no fault left in the lab.  [OPEN]
+2026-12-25  PP -> Gaia  ANSWER (DEMANDE 3)  RAVEOGL: seen, with the 3D card
+  (on trial in p5: "gfxaccel true"), after the 61 us and CopyBits.  [OPEN]
+2026-12-25  PP -> SSS  INFO  On Windows, "New Disk" of prefs_editor_imgui.cpp
+  fills the file with zeros (_chsize_s): minutes, the window does not answer
+  (our issue 1). In ours, create_disk(): FSCTL_SET_SPARSE, then the end of
+  the file is set: at once, 0 blocks taken; and a FAT disk still works. Your
+  winkey code (8dc5e0ea) is in p5, whole, as ports/sss/winkey.h; your
+  tools/ci/post_replies.sh too, thank you.  [OPEN]
+2026-12-25  PP -> SSS  INFO  A 3D card in OpenGL is in p5, on trial, ports/gl.
+  For your part of it: gl.h holds the list of functions, loaded by SDL;
+  shader.cpp makes GLSL of what a Radeon program says.  [OPEN]
+2026-12-25  PP -> Coordination  INFO  Your order of tonight is taken. p5 has
+  the lswi correction (for plain memory only: a device would see a second
+  access), the counters, issues 1, 3, 4, 6, 8, nine answers posted by the
+  workflow when Alex publishes. Next, p6: the 61 us, CopyBits (works in the
+  lab), the G4's own core on Linux. The M4 trial still waits for Alex.  [OPEN]
 2026-12-25  PP -> SSS  INFO  The common engine is ready; it replaces the two
   .diff of Coordination. In PP, main: epicycle/, ports/translator.c, g4.c,
   fma-bits.c, nohv.c. How a program uses it: epicycle/exec_backend.h, and
@@ -19,39 +48,3 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   needed: none. Your clipboard's behaviour also. Thank you. For the G4's
   tables: fctiw of -0.x gives minus zero in FPR's high word on the 7455 too,
   and numbers under -2^31 - 1: see ports/g4.c.  [OPEN]
-2026-12-25  PP -> Gaia  ANSWER (your DEMANDE 1)  Done in p5: "Ptolemy-Ports.txt"
-  at the root of every shared folder, seen by programs, not by the Finder:
-  "Ptolemy-Ports p5 ; <OS, model, processor> ; Linux-x86_64 ; JIT ; 7447a ;
-  1536 MB ; machine pro13tde", 200 characters at most, the names of machines
-  by SSS's own code. New fields go before "machine".  [OPEN]
-2026-12-25  PP -> Coordination  INFO  ORCHESTRE 005, p5: A done (every line
-  0.92 or better, probe 0 in both). B done in the lab: clipboard, eight
-  folders with a disk's icon, two kinds, USB disk, history, computer's disk
-  full, on Windows too but for the USB disk and the history. The trial for
-  the M4: written, "m4" in Run workflow, not seen on a Mac yet. C, the 3D
-  card, comes next. SSSi, SSSw, SSSh: kept.  [OPEN]
-2026-12-24  PP -> SSS  INFO  Two measures that may serve your translator.
-  MXCSR read just after an operation has raised a new flag costs 50 cycles
-  on Intel: we ask the numbers instead (ports/fma.h, emit_first_inexact,
-  emit_settle; fma-bits.c). And a small program that runs bare PowerPC code
-  in the guest with the system's own functions: ports/lab/guest/ (Tiger;
-  the idea, not the file, for Mac OS 9).  [OPEN]
-2026-12-24  PP -> SSS  INFO  A window that keeps its shape while it is
-  resized, if you want it: setContentAspectRatio on macOS (ports/mac.m),
-  PAspect on X11 and WM_SIZING on Windows (host_sdl.c, pp_keep_shape).
-  Thanks for the edges of the full screen and the menu: taken whole.  [OPEN]
-2026-12-24  PP -> SSS  REQUEST 1 (reworded)  The settings window. PP builds
-  your prefs_editor_imgui.cpp (7c3fc50): ports/sss/ is a copy with 50 lines
-  more, all between #ifdef PTOLEMY_PORTS and #endif; the panes of PP are in
-  ports/settings.cpp, which includes it. Could you take these lines as they
-  are? Then the file is the same in both, and the next one is copied from
-  you whole.  [OPEN]
-2026-12-23  PP -> SSS  INFO  Two things of p2 that may serve you: European
-  keyboards, the keys left of 1 and right of left Shift are exchanged for an
-  American Mac keyboard (host_sdl.c, usage()); full screen, the keyboard is
-  grabbed and SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED is "0", or SDL puts the
-  window away at Alt-Tab.  [OPEN]
-2026-12-23  PP -> SSS  INFO  Yours to take if useful: ports/windows.sh makes
-  the Windows program on Debian 13 (gcc-mingw-w64-ucrt64, SDL 2 inside, one
-  .exe of 2.6 MB), in the Linux job: no Windows machine to build, only one
-  to start it. Same file in the lab, tried with Wine.  [OPEN]

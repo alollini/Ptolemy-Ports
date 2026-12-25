@@ -25,7 +25,8 @@ Focus Fixer and Neat Image, which run nowhere else.
 
 In one sentence: nearly everything exists in three trees that merge almost
 by themselves; written here: the window, a small system layer, folders and
-disks; to write: one OpenGL renderer. Tiger runs since 23 Dec 2026 (p2).
+disks, and one OpenGL renderer (p5, on trial). Tiger runs since 23 Dec 2026
+(p2).
 Since p5, PP and ShapeShiftShaver (SSS) have one engine for the processor,
 and it gives the real G4's bits.
 
@@ -51,7 +52,7 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
   apt install g++ clang make libsdl2-dev xvfb xdotool imagemagick
   make -C ports -j4                     the Linux program (ports/build)
   ports/smoke.sh ports/build/ptolemy-ports    4 s: does it start?
-  ports/tests.sh                        44 tests, five of them ours
+  ports/tests.sh                        54 tests, seven of them ours
   ports/lab/lab.sh                      Tiger in its window, and what to ask
                                         of it: start, do, shot, drop,
                                         crashes, stress (its first lines)
@@ -64,7 +65,8 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
                                         in Tiger with Tiger's own functions
   PP_NOGUI=1 (environment): no settings window. PP_SOFT_FMA=1: multiply-add
   as on a Mac Pro 2013, =2: as without AVX. PT_NO_FMA3=1: as p2 did it
-  there. PT_X64_FALLBACK_PROF=1: what still goes to the interpreter.
+  there. PT_PROFILE=1 (setting "jitcounters"): the translator's counters in
+  log.txt, section 8. PP_CARD=radeon (setting "gfxaccel"): the 3D card.
   PP_HISTORY_EVERY=seconds: a state of the disk so often.
 Tiger obeys from outside: lab.sh do '...' (tools/agentctl.py; Python 2.3,
   osascript, sample are there). LOOK AT ITS CRASH REPORTS at each version:
@@ -176,13 +178,21 @@ Drawing: one new renderer in OpenGL for all these computers; Metal stays on
   - the driver looks after memory and order: less code.
   Price: first use of a shader may stutter; Apple calls OpenGL deprecated
   (it still works). If it fails us: ppc-osx-vgpu's Vulkan. (80 %)
-  Where to cut: frontend_metal.mm names Metal on 5 of its 3,280 lines; all
-  the rest goes through PtR2Renderer (renderer.h). Make that interface free
-  of Metal types, then write the OpenGL side of it. The shader text comes
-  from shader_msl.c: C-like, a GLSL prelude of macros should carry most of
-  it. (75 %)
-  Floor: OpenGL 3.1, no storage buffer in the vertex stage (the Pi's driver
-  has none), no compute, 4 samples, textures up to 4096.
+  How (p5, gl/): upstream's front end for Metal, frontend_metal.mm, is not
+  copied nor changed: gl/objc.py makes C++ of it at each build (python3),
+  with foundation.h in the place of Apple's headers, and it draws through
+  renderer.cpp, the OpenGL side of upstream's renderer.mm. shader.cpp makes
+  GLSL of the text that shader_msl.c writes. A new version of upstream then
+  brings its corrections by itself; what objc.py does not know stops the
+  build, tests.sh says when renderer.mm's own shaders have changed.
+  One thread owns the card's context (render_owner.h), the window has the
+  other; they share the finished picture, which is never copied.
+  Rows: the first is the Mac's first one, so y is negated in the vertex
+  program and the front face turns the other way.
+  Floor: OpenGL 3.1 and a few extensions, else 3.3; no storage buffer in
+  the vertex stage (the Pi's driver has none), no compute, 4 samples.
+  On trial until a real card has been seen: "gfxaccel false". Without
+  OpenGL, or when it is off: the processor draws, as before.
 
 Window, mouse, keyboard, sound: SDL 2, one file (ports/host_sdl.c). It
   compares each frame with the one on the screen and draws only the rows
@@ -214,7 +224,14 @@ Settings: the window of SSS and Basilisk II (done, p3), third user of the
   it: grey screen without a renderer. So machine.c gives it, once the
   firmware has attached Ptolemy's display driver, a number that no driver of
   ATI's has, in the device tree and in its registers; Tiger draws with the
-  processor. PP_CARD=radeon (environment): the real card, for the renderer.
+  processor. With gl/ it stays a Radeon 9700.
+The size of the screen (p5, issue 8): Mac OS X remembers one for each
+  monitor and went back to it. machine.c gives the display's driver 17
+  words more: the monitor then has a number, made of the size and of how
+  often it was chosen in the settings ("monitor"). Another size there is a
+  new monitor for Mac OS X, which starts with it.
+The window (p5, issues 3 and 4) is measured with its title and borders, and
+  put in what the taskbar leaves free, before it is shown.
 
 Closing the window: the Mac's power key, so that the system itself offers
   Shut Down. No menu of ours to learn.
@@ -295,11 +312,14 @@ main.c           start: settings, log, the engine's options, dropped disks
 host_sdl.c       window, drawing, mouse, keyboard, sound
 mac.m            macOS alone: menu, shape of the window, the edges of the
                  full screen, Rosetta
-settings.cpp     the panes of the settings window; sss/: SSS's own file
+settings.cpp     the panes of the settings window; sss/: SSS's own files:
+                 that window, the USB disk, "._", the Windows key
+gl/              the 3D card in OpenGL: section 4; gl-test.cpp, gl/test.cpp
 machine.c        upstream's firmware.c + the card without 3D, the page of a
                  machine without a system, a network card that waits, a
                  Restart that reads the settings again
-translator.c     PsychoSync's jit_x86_64.c + what Windows needs around it
+translator.c     PsychoSync's jit_x86_64.c + what Windows needs around it,
+                 and the counters
 g4.c, special.h  what a real G4 answers: estimates, numbers that are not
                  ordinary, enabled exceptions; bits.h: exact arithmetic
 fma.h            the multiply-add of processors without FMA3; what FPSCR
@@ -328,7 +348,10 @@ The icon: the lighthouse the Ptolemies built at the port of Alexandria.
 6. VERSIONS AND RELEASES
 ------------------------
 p1, p2, p3... (Alex, 23 Dec). To make one:
-  1. ports/version.h; docs/release-notes/pN.md; this file; threads.txt.
+  1. ports/version.h; docs/release-notes/pN.md; this file; threads.txt;
+     docs/issue-replies/pN/NUMBER.md: an answer to each issue that this
+     version is about. The workflow posts them when the version is out
+     (ports/post-replies.sh, SSS's), once each; Alex reads them before.
   2. ports/smoke.sh and ports/tests.sh in the lab, also the Windows build;
      ports/lab/banc-commun/banc.sh (no line under 0.90, probe at 0);
      ports/lab/lab.sh crashes 8, and stress 240.
@@ -356,19 +379,30 @@ M2  Usable: Linux and Windows
     [done] sound, network (Safari), full screen, keyboards, restart, CDs,
     settings window, dropped files, screen sizes; p5: clipboard, several
     folders, USB disk, history, Ptolemy Tools on Windows.
-    [next] a second processor (section 9); pictures in the clipboard; the
-    USB disk on Windows; doors for other programs (names kept: SSSi, SSSw,
-    SSSh, Coordination's ORCHESTRE 005).
+    [p6, in the order of Coordination, 25 Dec] why a passage between
+    PowerPC and 68k takes 61 us in Classic (Gaia's DEMANDE 2); CopyBits
+    (faults on the card's memory: branch p6-work reads the picture in
+    place, no fault is left); on Linux the G4's thread on a core of its
+    own, kept if it measures better. Then the 3D card with RAVEOGL, then
+    two processors. No G5 before Ptolemy 1.1.
+    [later] pictures in the clipboard; the USB disk and real CDs (issue 7)
+    on Windows; doors for other programs (names kept: SSSi, SSSw, SSSh,
+    Coordination's ORCHESTRE 005).
     Done when: Photoshop 7.0.1 and its two filters work on the Mac Pro 2013
     (Alex), and Tiger starts on ccmac6100's Windows PC.
 M3  The graphics card (OpenGL)
-    Done when: Tiger says Quartz Extreme and Core Image are supported, and
-    upstream's own drawing tests agree with Apple's software renderer.
+    [p5, on trial] in the lab, without a real card (Mesa's llvmpipe): Tiger
+    says Quartz Extreme and Core Image are supported; desktop, Expose,
+    Dashboard, Chess, Grapher, five screen savers right; upstream's eight
+    drawing tests pass.
+    Done when: the same on Alex's three computers and ccmac6100's, moved
+    windows faster than by the processor.
 M4  Raspberry Pi 5 (merge softmmu)
 M5  Intel Macs, everything the others have
     [seen by Alex, 24 Dec, p3 on his M4 through Rosetta 2] Tiger, Classic,
     Unix folder, AppleShare. On a real Intel Mac: not yet.
-M6  installing from a DVD image, Mac OS 9.2.2
+M6  installing from a DVD image, Mac OS 9.2.2 (issue 5: upstream's Power
+    Mac with a Radeon 9000, Apple's disk driver from the CD)
 The trial for the M4 (section 4): written 25 Dec, its C compiled here for
     macOS; not built nor seen on a Mac yet.
 
@@ -463,6 +497,23 @@ The trial for the M4 (section 4): written 25 Dec, its C compiled here for
   with link_old_entries).
 
 
+The counters (setting "jitcounters": Machine, "Count what the translator
+does"; PT_PROFILE=1), for a measure. log.txt then has a line every ten
+seconds, each number since the line before:
+  blocks: translated code entered from C; link, ind, interp, fault, budget,
+  so, burst: why it came back (a jump not linked yet; an address not in the
+  small table; an instruction left to the interpreter; a fault, or an
+  interrupt to look at; its turn is over; XER[SO]; device memory);
+  compiled, killed, kept: blocks made, dropped and found good after an
+  icbi; flushes: all code dropped; miss: a page looked for in the Mac's
+  tables; all, wiped, segments, tlbie: pages forgotten, whole table by a new
+  number, by writing it, for new segments, one group of 256; l1: the small
+  table of addresses forgotten; naps, asleep_ms: the Mac at rest; code_ms,
+  compile_ms, sync_ms, interp_ms: where the time went.
+At the end of the session: the sums, and the twenty instructions most often
+left to the interpreter (op, xo as in the PowerPC books).
+
+
 9. KNOWN TRAPS
 --------------
 - Code pages change hands (p3). The translator keeps, beside its blocks,
@@ -516,6 +567,13 @@ The trial for the M4 (section 4): written 25 Dec, its C compiled here for
   window sent at once, half were lost. machine.c lets them wait in the
   queue; the card asks again each time the guest has made room. A smaller
   window is no cure: Tiger answers every eighth packet only.
+- lswi, stswi: a page that they alone touch was never remembered: 424 ns
+  each time (Gaia, 25 Dec). It is now, after the instruction and not after
+  a fault: the translation is off then, and the table would get a wrong
+  page (Coordination's test, ports/lab/lswi-test.c).
+- A disk made on Windows was filled with zeros by the C library: minutes
+  for some gigabytes. It is a "sparse" file now (sss/prefs_editor_imgui.cpp,
+  create_disk; the same fault in SSS, told).
 - Two processors (setting "cpus 2", not in the window): Tiger starts and
   works, 5 minutes of load pass, but now and then the kernel ends at address
   0 in real mode, and what runs from there writes all over the memory, the
@@ -596,7 +654,9 @@ code_xl_note_locked (the
 crashes; 30 lines moved, one added), tlb_miss_inc (the page memory), fma.h,
 the card's memory and the clock without the virtual machine. For
 dadanobel, the network card that waits, the Unix folder, the CRC of each
-packet by bits (12 us) that a table would save.
+packet by bits (12 us) that a table would save; what is before the eye must
+be cut also when the depth is not tested (renderer.mm puts z at 0.5 then:
+the sphere of the screen saver RSS Visualizer is wrong, gl/shader.cpp).
 
 
 11. TWO PEOPLE, TWO CLAUDES
@@ -624,7 +684,9 @@ here also gives the workflow and any secret kept in the repository.
 2026-12-25  p5, after ORCHESTRE 005 of Coordination: one engine with SSS and
             the real G4's results; clipboard; several folders with a disk's
             icon, two kinds; USB disk; history; the computer's disk full;
-            Ptolemy Tools on Windows; the trial for the M4.
+            Ptolemy Tools on Windows; the trial for the M4; the 3D card in
+            OpenGL, on trial; ccmac6100's issues 1, 3, 4, 6, 8, an answer
+            to all nine; lswi and stswi; the translator's counters.
 2026-12-24  p4, after Alex's test of p3 through Rosetta 2, Speedometer in
             Classic: FPSCR, page memory, clock, Rosetta's AVX, processors
             without AVX; the window keeps its shape, menus from the first
