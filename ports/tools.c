@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Ptolemy-Ports: Ptolemy Tools in the guest, asked through the engine's own channel (src/agent.c) as the Mac's window does:
- * the Unix folder (nfs.c) mounted at each login, files dropped on the window copied to the desktop, and the clipboard. One
+ * the shared folders (nfs.c) mounted at each login, files dropped on the window copied to the desktop, and the clipboard. One
  * thread, which sleeps between two looks. */
 #include "nfs.h"
 #include "tools.h"
@@ -18,7 +18,8 @@
 
 static char channel[104], *queue[32];
 static unsigned first, last; /* files that wait: first to last - 1 */
-static int wanted, mounted;  /* the volume */
+static int look = 1;         /* at the volumes: there may be others by now */
+static char mounted[PP_NFS_VOLUMES][256]; /* their names in the guest */
 static char *clip; /* text of this computer on its way to the guest */
 static int clip_ask; /* the guest's text is wanted */
 static SDL_mutex *lock;
@@ -67,15 +68,46 @@ static int ask(uint32_t what, const char *const *text, uint32_t n, uint32_t seco
     answer[strcspn(answer, "\r\n")] = 0;
     return result;
 }
-/* Mounts the volume, unless it is there; 3: the guest has no address on our network. The Finder shows it once it is asked
- * about it. */
-static int mount_folder(char answer[1024]) {
-    static const char *const command[] = {
-            "/bin/sh", "-c",
-            "V=/Volumes/" PP_NFS_NAME "; mount | grep -q '^192.0.2.1:' && exit 0; /sbin/ifconfig -a | grep -q 'inet 10.77.0.' || exit 3; "
-            "mkdir -p $V && /sbin/mount_nfs -T -3 -i -o browse 192.0.2.1:/" PP_NFS_NAME " $V && "
-            "osascript -e \"tell application \\\"Finder\\\" to update (POSIX file \\\"$V\\\" as alias)\""};
-    return ask(1, command, 3, 30, answer);
+/* Mounts a volume, unless it is there; 3: the guest has no address on our network. Its icon is the guest's own for an external
+ * disk, copied the first time to the place that nfs.c gives it, never into the folder. That a volume has an icon of its own,
+ * Carbon reads for any but Mac OS's own disks beside it, in /Volumes/._name. Both must be there when the volume appears. The
+ * Finder shows it once it is asked about it, by its name in UTF-16: osascript's own letters are MacRoman. */
+static int mount_folder(const char *name, char answer[1024]) {
+    char wide[1100], *w = wide;
+    for (const uint8_t *p = (const uint8_t *)name; *p && w < wide + 1080;) {
+        int n = *p < 0xC0 ? 0 : *p < 0xE0 ? 1 : *p < 0xF0 ? 2 : 3;
+        uint32_t c = n ? *p++ & (0x3F >> n) : *p++;
+        while (n-- && *p)
+            c = c << 6 | (*p++ & 0x3F);
+        w += c > 0xFFFF ? sprintf(w, "%04X%04X", 0xD7C0 + (c >> 10), 0xDC00 + (c & 0x3FF)) : sprintf(w, "%04X", c);
+    }
+    static const char script[] =
+            "E=\"192.0.2.1:/$1\"; N=\"$1\"; m() { mkdir -p \"/Volumes/$N\" && /sbin/mount_nfs -T -3 -i -o browse \"$E\" \"/Volumes/$N\"; }\n"
+            "mount | grep -qF \"$E on \" && exit 0; /sbin/ifconfig -a | grep -q 'inet 10.77.0.' || exit 3\n"
+            "mount | grep -qF \" on /Volumes/$N \" && N=\"$N (PP)\" && W=00200028005000500029; m || exit 1; V=\"/Volumes/$N\"; I=\"$V/.VolumeIcon.icns\"\n"
+            "[ -s \"$I\" -a -s \"/Volumes/._$N\" ] || { cp /System/Library/Extensions/IOStorageFamily.kext/Contents/Resources/External.icns \"$I\"\n"
+            "cp \"$V/._.\" \"/Volumes/._$N\"; umount \"$V\" && m; }\n"
+            "osascript -e \"tell application \\\"Finder\\\" to update (POSIX file (\307data utxt002F0056006F006C0075006D00650073002F$2$W\310 as Unicode text) as alias)\"";
+    return ask(1, (const char *const[]){"/bin/sh", "-c", script, "sh", name, wide}, 6, 30, answer);
+}
+/* The volumes that are not there yet, and those that are no more. 0: all is as it should be. */
+static int mount_all(int *told) {
+    int wrong = 0;
+    for (int i = 0; i < PP_NFS_VOLUMES; i++) {
+        char name[256], answer[1024];
+        pp_nfs_name(i, name);
+        if (!strcmp(name, mounted[i]))
+            continue;
+        if (*mounted[i])
+            ask(1, (const char *const[]){"/bin/sh", "-c", "umount -f \"/Volumes/$1\"", "sh", mounted[i]}, 5, 30, answer), *mounted[i] = 0;
+        int e = *name ? mount_folder(name, answer) : 0;
+        if (!e)
+            strcpy(mounted[i], name);
+        if (*name && (!e || *told != e))
+            fprintf(stderr, "folder %s: %s\n", name, !e ? "on the desktop" : e == 3 ? "waits for the guest's Ethernet, to be set to DHCP" : answer);
+        wrong = e ? e : wrong;
+    }
+    return *told = wrong;
 }
 static void send_file(const char *file, char answer[1024]) {
     const char *name = strrchr(file, '/') + 1, *dot = strrchr(name, '.');
@@ -170,9 +202,10 @@ static int follow(void *unused) {
         int now = strstr(answer, "agent=registered") != NULL;
         SDL_LockMutex(lock);
         if (now && !there)
-            mounted = 0, wait = 5; /* a login: volumes of the last one are gone */
+            memset(mounted, 0, sizeof mounted), look = 1, wait = 5; /* a login: volumes of the last one are gone */
         there = now;
-        int mount = there && wanted && !mounted;
+        int mount = there && look;
+        look = mount ? 0 : look;
         char *file = first == last ? NULL : queue[first % 32], *text = there ? clip : NULL;
         int paste = there && clip_ask;
         clip_ask = 0;
@@ -184,13 +217,10 @@ static int follow(void *unused) {
         if (paste)
             clip_from_guest();
         if (mount) {
-            int e = mount_folder(answer);
+            int e = mount_all(&told);
             SDL_LockMutex(lock);
-            mounted = !e;
+            look |= e != 0;
             SDL_UnlockMutex(lock);
-            if (!e || told != e)
-                fprintf(stderr, "Unix folder: %s\n", !e ? "on the desktop" : e == 3 ? "waits for the guest's Ethernet, to be set to DHCP" : answer);
-            told = e;
             wait = e && wait < 60 ? wait * 2 : e ? 60 : 5;
         }
         if (file && there) {
@@ -227,7 +257,7 @@ void pp_tools_mount(void) {
     if (!lock)
         return;
     SDL_LockMutex(lock);
-    wanted = 1, mounted = 0;
+    look = 1;
     SDL_CondSignal(news);
     SDL_UnlockMutex(lock);
 }

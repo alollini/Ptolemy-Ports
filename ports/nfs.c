@@ -1,12 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Ptolemy-Ports: the Unix folder. A folder of this computer that Mac OS X shows as a volume (setting "extfs", as in
+/* Ptolemy-Ports: folders of this computer that Mac OS X shows as volumes (settings "extfs", "extfs2"..., the first as in
  * ShapeShiftShaver and Basilisk II). Mac OS X can mount an NFS volume without anything added to it: here is a small NFS
  * version 3 server (RFC 1813) for this guest alone, with the little that its mount command asks first (the port mapper,
  * RFC 1833, and the mount protocol, RFC 1813 appendix I). The guest calls 192.0.2.1; net.c leads it here.
  *
  * Every request opens the file, works and closes it, so the folder may change at any time (Dropbox, another program).
- * What Mac OS keeps beside a file's contents (resource fork, type, colour) it writes itself in "._name" files.
- * A write is answered once this computer's system has it, as for any program here: the guest never waits for the disk. */
+ * A write is answered once this computer's system has it, as for any program here: the guest never waits for the disk.
+ *
+ * What Mac OS keeps beside a file's contents (resource fork, type, colour) it writes itself in "._name" files, and the look of
+ * a folder's window in .DS_Store. In a folder for work ("extfsall", complete) they are where Mac OS puts them. Otherwise they
+ * stay out of the folder, in one of this program's own with the same tree, until they hold what would be lost without them:
+ * ShapeShiftShaver's rule (companion.cpp), as both programs share such folders. The volume's icon always stays out, and the file
+ * that asks Spotlight not to read all of it. */
 #include "nfs.h"
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -26,7 +31,7 @@
 #include <unistd.h>
 
 enum { MOST = 65536, ROOM = MOST + 2048, LONG = 4096, CALLERS = 8, NOBODY = -1 };
-enum { STALE = 70, NOT_SUPPORTED = 10004 };
+enum { STALE = 70, NOT_SUPPORTED = 10004, VOLUMES = PP_NFS_VOLUMES, MINE = 0x50503035 };
 
 /* ---- a request is read and its answer written in words of 4 bytes, the high one first (XDR, RFC 1832) --------------- */
 
@@ -172,9 +177,12 @@ static struct node {
     uint32_t up, next; /* its folder; the next one of its chain */
     char *name;        /* as this computer writes it; NULL: gone */
 } *node;
-static uint32_t nodes, room, chain[4096]; /* 0 is the folder itself, and the end of a chain */
-static uint32_t era;                  /* counts the folders shown: the numbers of the last one mean nothing any more */
-static char root[LONG];
+static uint32_t nodes, room, chain[4096]; /* the first ones are the volumes; 0: also the end of a chain */
+static struct volume {
+    char root[LONG / 2], out[LONG / 2]; /* the folder; the one of this program for what stays out of it */
+    char name[256];                     /* "": no such volume */
+    int complete, fresh; /* fresh: being mounted */
+} volume[VOLUMES];
 static uint32_t owner = 501, group = 20; /* every file belongs to the user who mounts the volume */
 
 static uint32_t *place(uint32_t up, const char *name) {
@@ -218,14 +226,20 @@ static void renamed(uint32_t up, const char *name, uint32_t to_up, const char *t
     node[n] = (struct node){to_up, 0, strdup(to)};
     *place(to_up, to) = n;
 }
-/* The path of a file, or of a name in a folder, written from its end; "" (no file) for one that is gone. Two can be in use. */
-static const char *path(uint32_t n, const char *name) {
-    static char text[2][LONG];
-    static int turn;
-    char *b = text[turn ^= 1], *p = b + LONG - 1;
+static uint32_t volume_of(uint32_t n) {
+    while (n >= VOLUMES)
+        n = node[n].up;
+    return n;
+}
+/* The path of a file, or of a name in a folder, written from its end; "" (no file) for one that is gone. Four can be in use.
+ * out: where it is when it stays out of the folder. */
+static char *written(uint32_t n, const char *name, int out) {
+    static char text[4][LONG];
+    static unsigned turn;
+    char *b = text[turn++ % 4], *p = b + LONG - 1, *root = n < nodes ? out ? volume[volume_of(n)].out : volume[volume_of(n)].root : b;
     size_t k = strlen(root);
     *p = 0;
-    while (name || n) {
+    while (name || n >= VOLUMES) {
         const char *s = name ? name : n < nodes ? node[n].name : NULL;
         size_t l = s ? strlen(s) : 0;
         if (!s || (size_t)(p - b) < l + 1 + k)
@@ -237,6 +251,48 @@ static const char *path(uint32_t n, const char *name) {
         name = NULL;
     }
     return memcpy(p - k, root, k);
+}
+static int stays_out(uint32_t n, const char *name) {
+    static const char *const always[] = {"._.", ".VolumeIcon.icns", "._.VolumeIcon.icns", ".metadata_never_index"};
+    for (int i = 0; n < VOLUMES && i < 4; i++)
+        if (!strcmp(name, always[i]))
+            return 1;
+    return !volume[volume_of(n)].complete && (!strncmp(name, "._", 2) || !strcmp(name, ".DS_Store"));
+}
+static int outside; /* what the last call of path() gave */
+static char *path(uint32_t n, const char *name) { /* one that is in the folder already counts */
+    char *p = written(n, name, 0);
+    if (!name && n >= VOLUMES && n < nodes)
+        name = node[n].name, n = node[n].up;
+    outside = *p && name && n < nodes && stays_out(n, name) && access(p, F_OK);
+    return outside ? written(n, name, 1) : p;
+}
+static void make_way(char *p) { /* the folders that lead to it */
+    for (char *s = strchr(p + 1, '/'); s; s = strchr(s + 1, '/')) {
+        *s = 0;
+        mkdir(p, 0700);
+        *s = '/';
+    }
+}
+/* A "._name" outside that holds by now what would be lost goes beside its file. */
+static void settle(uint32_t n) {
+    char *from = path(n, NULL), b[8192];
+    const char *name = node[n].name;
+    if (!outside || strncmp(name, "._", 2) || !strcmp(name, "._.") || !pp_companion_matters(from, written(node[n].up, name + 2, 0)))
+        return;
+    char *to = written(n, NULL, 0);
+    if (!rename(from, to))
+        return;
+    int f = open(from, O_RDONLY | O_CLOEXEC), t = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666); /* on another disk */
+    ssize_t k = -1;
+    while (f >= 0 && t >= 0 && (k = read(f, b, sizeof b)) > 0 && write(t, b, (size_t)k) == k)
+        ;
+    if (f >= 0)
+        close(f);
+    if (t >= 0 && (close(t) || k))
+        unlink(to); /* it stays outside, whole */
+    else if (t >= 0)
+        unlink(from);
 }
 static uint32_t error(void) {
     switch (errno) {
@@ -262,14 +318,15 @@ static uint32_t error(void) {
 static uint32_t get_file(void) {
     uint32_t n;
     const uint8_t *p = get_bytes(&n, 64);
-    return n == 8 && (word(p) == era || !word(p + 4)) ? word(p + 4) : UINT32_MAX;
+    return n == 8 && word(p) == MINE ? word(p + 4) : UINT32_MAX;
 }
-static void put_file(uint32_t n) { put(8), put(era), put(n); }
-static int get_name(char *to) { /* 0: a name that no file can have */
+static void put_file(uint32_t n) { put(8), put(MINE), put(n); }
+static int get_name(char *to, uint32_t from) { /* 0: a name that no file can have */
     char name[1024];
     uint32_t n;
     const uint8_t *p = get_bytes(&n, sizeof name - 1);
-    memcpy(name, p, n);
+    n = n < from ? 0 : n - from;
+    memcpy(name, p + from, n);
     name[n] = 0;
     name_for_here(to, name);
     return n && strlen(name) == n && !strchr(name, '/');
@@ -285,7 +342,7 @@ static int put_attributes(uint32_t n) {
     if (stat(path(n, NULL), &s))
         return 0;
     put(S_ISDIR(s.st_mode) ? 2 : 1), put(s.st_mode & 0777), put(1), put(owner), put(group);
-    put64((uint64_t)s.st_size), put64((uint64_t)s.st_size), put64(0), put64(1), put64(n + 2ull);
+    put64((uint64_t)s.st_size), put64((uint64_t)s.st_size), put64(0), put64(volume_of(n) + 1), put64(n + 2ull);
 #ifdef _WIN32
     put_time((struct timespec){s.st_atime, 0}), put_time((struct timespec){s.st_mtime, 0});
     put_time((struct timespec){s.st_mtime, 0});
@@ -345,13 +402,22 @@ static int by_key(const void *a, const void *b) {
     uint64_t x = ((const struct entry *)a)->key, y = ((const struct entry *)b)->key;
     return x < y ? -1 : x > y;
 }
+static uint32_t up_from(uint32_t n) { return n < VOLUMES ? n : node[n].up; }
 static uint32_t read_folder(uint32_t n, uint64_t after, const uint8_t *end) {
-    DIR *d = opendir(path(n, NULL));
+    DIR *d = opendir(written(n, NULL, 0));
     if (!d)
         return error();
     struct entry *e = NULL;
     size_t k = 0, places = 0, i = 0;
-    for (struct dirent *x; (x = readdir(d));) {
+    int out_there = 0; /* what stays out of the folder is listed too: Mac OS's own libraries look for "._name" in this list */
+    for (struct dirent *x; d;) {
+        if (!(x = readdir(d))) {
+            closedir(d);
+            d = out_there++ ? NULL : opendir(written(n, NULL, 1));
+            continue;
+        }
+        if (out_there && (!stays_out(n, x->d_name) || !access(written(n, x->d_name, 0), F_OK)))
+            continue;
         uint64_t key = 14695981039346656037u;
         for (const char *p = x->d_name; *p; p++)
             key = (key ^ (uint8_t)*p) * 1099511628211u;
@@ -366,14 +432,15 @@ static uint32_t read_folder(uint32_t n, uint64_t after, const uint8_t *end) {
         }
         e[k++] = (struct entry){key, strdup(x->d_name)};
     }
-    closedir(d);
+    if (d)
+        closedir(d);
     qsort(e, k, sizeof *e, by_key);
     put_after(n), put64(0);
     for (char name[4 * 1024]; i < k && strlen(e[i].name) < 1024; i++) {
         name_for_mac(name, e[i].name);
         if (out + strlen(name) + 40 > end)
             break;
-        uint32_t it = e[i].key == 1 ? n : e[i].key == 2 ? node[n].up : number(n, e[i].name);
+        uint32_t it = e[i].key == 1 ? n : e[i].key == 2 ? up_from(n) : number(n, e[i].name);
         put(1), put64(it + 2ull), put_text(name), put64(e[i].key);
     }
     put(0), put(i == k);
@@ -383,6 +450,33 @@ static uint32_t read_folder(uint32_t n, uint64_t after, const uint8_t *end) {
     return 0;
 }
 
+/* A volume of the network has no Trash in Mac OS X, and the Finder never gives it an icon of its own: HIServices refuses even to
+ * look for one (IOAllowedForVolume). So ours say that they are local, by one bit in the kernel's record of the volume (struct
+ * mount: mnt_flag, 108 bytes before the name of its place). It is set while the kernel waits for our first answer, before anyone
+ * hears of the volume. The record is known by what it says; if none is found, the volume is one of the network, as before. */
+static void call_it_local(const struct volume *v) {
+    uint64_t size;
+    uint8_t *ram = pp_guest_ram(&size), what[1100] = "nfs", *p = ram;
+    int found = 0;
+    for (int way = 0; ram && way < 2 && !found; way++) { /* the name with its accents apart, or as it is here */
+        memcpy(what + 16, "/Volumes/", 9);
+        if (way)
+            strcpy((char *)what + 25, v->name);
+        else
+            name_for_mac((char *)what + 25, v->name);
+        size_t n = 25 + strlen((char *)what + 25) + 1;
+        for (p = ram; (p = memmem(p, (size_t)(ram + size - p), what, n)); p++) {
+            uint8_t *flag = p + 16 - 108; /* then the kernel's own flags, and its state: 0, neither in use for its end nor gone */
+            if (((p - ram) & 4095) < 92 || word(flag) >> 12 || word(flag + 8))
+                continue;
+            flag[2] |= 0x10; /* MNT_LOCAL */
+            found++;
+        }
+    }
+    if (ram && !found)
+        fprintf(stderr, "folder %s: a volume of the network, its record was not found\n", v->name);
+}
+
 /* ---- the procedures: 0 and the answer's body written, or an error ------------------------------------------------------ */
 
 static uint32_t work(uint32_t procedure) {
@@ -390,14 +484,16 @@ static uint32_t work(uint32_t procedure) {
     struct change c;
     struct statvfs v;
     struct stat s;
-    const char *p, *q;
+    char *p, *q;
     const uint8_t *bytes;
     uint32_t n, how, h = get_file();
     uint64_t at;
     ssize_t done;
     int f;
-    if (h >= nodes || (h && !node[h].name))
+    if (h >= nodes || !node[h].name)
         return STALE;
+    if (h < VOLUMES && volume[h].fresh)
+        volume[h].fresh = 0, call_it_local(&volume[h]);
     switch (procedure) {
     case 1: /* attributes */
         return put_attributes(h) ? 0 : STALE;
@@ -405,15 +501,16 @@ static uint32_t work(uint32_t procedure) {
         c = get_change();
         if (apply(path(h, NULL), &c))
             return error();
+        settle(h);
         put_changed(h);
         return 0;
     case 3: /* look up a name */
-        if (!get_name(name))
+        if (!get_name(name, 0))
             return 22;
         if (!strcmp(name, "."))
             n = h;
         else if (!strcmp(name, ".."))
-            n = node[h].up;
+            n = up_from(h);
         else if (stat(path(h, name), &s))
             return error();
         else
@@ -460,17 +557,20 @@ static uint32_t work(uint32_t procedure) {
             how = error();
         if (how)
             return how;
+        settle(h);
         put_changed(h), put(n), put(2), put64(1);
         return 0;
     case 8: /* new file: 0 or the one there is, 1 only a new one, 2 the same with a number for the caller to know it by */
     case 9: /* new folder */
-        if (!get_name(name))
+        if (!get_name(name, 0))
             return 22;
         how = procedure == 8 ? get() : 1;
         c = (struct change){-1, -1, {{0, UTIME_OMIT}, {0, UTIME_OMIT}}};
         if (how < 2)
             c = get_change();
         p = path(h, name);
+        if (outside)
+            make_way(p);
         if (procedure == 9)
             f = mkdir(p, 0777);
         else if ((f = open(p, O_WRONLY | O_CREAT | O_NONBLOCK | O_CLOEXEC | (how ? O_EXCL : 0), 0666)) >= 0)
@@ -482,23 +582,36 @@ static uint32_t work(uint32_t procedure) {
         return 0;
     case 12: /* remove a file */
     case 13: /* remove a folder */
-        if (!get_name(name))
+        if (!get_name(name, 0))
             return 22;
         if (procedure == 12 ? unlink(path(h, name)) : rmdir(path(h, name)))
             return error();
+        if (procedure == 13) { /* and what stayed out of it */
+            p = written(h, name, 1);
+            if ((size_t)snprintf(to, sizeof to, "%s/.DS_Store", p) < sizeof to)
+                unlink(to);
+            rmdir(p);
+        }
         forget(h, name);
         put_changed(h);
         return 0;
     case 14: /* rename */
-        n = !get_name(name);
+        n = !get_name(name, 0);
         how = get_file();
-        if (n || !get_name(to))
+        if (n || !get_name(to, 0))
             return 22;
-        if (how >= nodes || (how && !node[how].name))
+        if (how >= nodes || !node[how].name)
             return STALE;
-        p = path(h, name), q = path(how, to);
+        p = path(h, name);
+        n = (uint32_t)outside;
+        q = n ? path(how, to) : written(how, to, 0);
+        if (n && outside)
+            make_way(q);
         if (rename(p, q))
             return error();
+        p = written(h, name, 1); /* what stayed out of a folder goes with it */
+        if (!n && !access(p, F_OK))
+            q = written(how, to, 1), make_way(q), rename(p, q);
         if (h != how || strcmp(name, to))
             renamed(h, name, how, to);
         put_changed(h), put_changed(how);
@@ -508,7 +621,7 @@ static uint32_t work(uint32_t procedure) {
         n = get();
         return read_folder(h, at, out + (n < 1024 ? 1024 : n < most ? n : most) - 100);
     case 18: /* room on the disk */
-        if (statvfs(root, &v))
+        if (statvfs(volume[volume_of(h)].root, &v))
             return error();
         put_after(h);
         put64((uint64_t)v.f_blocks * v.f_frsize), put64((uint64_t)v.f_bfree * v.f_frsize);
@@ -558,11 +671,27 @@ static int answer(void) {
         put(0); /* an empty list */
     else if ((program == 100005 || program == 100003) && procedure && version != 3 && !(program == 100005 && procedure > 2))
         out = status, put(2), put(3), put(3); /* another version */
-    else if (program == 100005 && procedure == 1) /* mount */
-        put(0), put_file(0), put(1), put(1);
-    else if (program == 100005 && procedure == 5) /* what can be mounted */
-        put(1), put_text("/" PP_NFS_NAME), put(0), put(0);
-    else if (program == 100003 && procedure && procedure < 22) {
+    else if (program == 100005 && procedure == 1) { /* mount: a volume by its name, or the first there is */
+        char name[LONG], there[LONG];
+        uint32_t v = 0;
+        get_name(name, 1);
+        while (v < VOLUMES && (name_for_here(there, volume[v].name), !*volume[v].name || strcmp(name, there)))
+            v++;
+        for (n = 0; v == VOLUMES && n < VOLUMES; n++)
+            v = *volume[n].name ? n : v;
+        if (v < VOLUMES)
+            put(0), put_file(v), put(1), put(1), volume[v].fresh = 1;
+        else
+            put(2);
+    } else if (program == 100005 && procedure == 5) { /* what can be mounted */
+        for (int i = 0; i < VOLUMES; i++)
+            if (*volume[i].name) {
+                char name[260];
+                snprintf(name, sizeof name, "/%s", volume[i].name);
+                put(1), put_text(name), put(0);
+            }
+        put(0);
+    } else if (program == 100003 && procedure && procedure < 22) {
         uint8_t *result = out;
         put(0);
         uint32_t e = work(procedure);
@@ -681,28 +810,61 @@ static int here(int type, uint16_t *port) {
     *port = a.sin_port;
     return fd;
 }
-int pp_nfs_open(const char *folder) {
+int pp_nfs_open(int i, const char *folder, int complete, const char *out) {
     struct stat s;
-    char *full = realpath(folder, NULL);
-    int e = !full || strlen(full) >= LONG / 2 || stat(full, &s) ? errno ? errno : ENAMETOOLONG : !S_ISDIR(s.st_mode) ? ENOTDIR : 0;
+    char *full = folder ? realpath(folder, NULL) : NULL;
+    int e = !folder ? 0 : !full || strlen(full) >= LONG / 2 || strlen(out) >= LONG / 4 || stat(full, &s) ? errno ? errno : ENAMETOOLONG : !S_ISDIR(s.st_mode) ? ENOTDIR : 0;
+    struct volume *v = &volume[i];
     pthread_mutex_lock(&busy);
-    if (!e) {
+    if (!nodes) {
         learn_marks();
-        while (nodes)
-            free(node[--nodes].name);
-        era++;
-        number(0, "/"); /* the folder itself */
+        while (nodes < VOLUMES)
+            number(VOLUMES, "/"), chain[0] = 0, memset(chain, 0, sizeof chain);
+    }
+    if (!e) {
+        for (uint32_t n = VOLUMES; n < nodes; n++) /* the files of the folder it was mean nothing any more */
+            if (volume_of(n) == (uint32_t)i)
+                free(node[n].name), node[n].name = NULL;
         memset(chain, 0, sizeof chain);
-        strcpy(root, strcmp(full, "/") ? full : "");
+        for (uint32_t n = VOLUMES; n < nodes; n++)
+            if (node[n].name)
+                node[n].next = 0, *place(node[n].up, node[n].name) = n;
+        *v->name = 0;
+    }
+    if (!e && full) {
+        uint32_t h = 0;
+        const char *last = strrchr(full, '/') + 1;
+        for (const char *p = full; *p; p++)
+            h = h * 33 ^ (uint8_t)*p;
+        strcpy(v->root, strcmp(full, "/") ? full : "");
+        char name[240];
+        snprintf(name, sizeof name, "%s", *last ? last : "Unix");
+        for (char *p = name; *p; p++)
+            *p = strchr("\"\\\r\n", *p) ? '_' : *p;
+        snprintf(v->out, sizeof v->out, "%s%s-%08x", out, name, h);
+        v->complete = complete;
+        int same = 1;
+        for (int k = 0; k < VOLUMES; k++) /* two folders of the same name */
+            same += k != i && !strncmp(volume[k].name, name, strlen(name)) && strchr(" ", volume[k].name[strlen(name)]);
+        snprintf(v->name, sizeof v->name, same > 1 ? "%s %d" : "%s", name, same);
+        char *icon = written((uint32_t)i, "._.", 1);
+        make_way(icon);
+        pp_companion_icon(icon);
+        close(open(written((uint32_t)i, ".metadata_never_index", 1), O_WRONLY | O_CREAT | O_CLOEXEC, 0644));
     }
     pthread_t t;
-    if (!e && listening == NOBODY &&
+    if (!e && full && listening == NOBODY &&
         ((listening = here(SOCK_STREAM, &stream_port)) < 0 || (datagrams = here(SOCK_DGRAM, &datagram_port)) < 0 ||
          pthread_create(&t, NULL, serve, NULL)))
         e = errno ? errno : EIO, listening = NOBODY;
     pthread_mutex_unlock(&busy);
     free(full);
     return e;
+}
+void pp_nfs_name(int i, char name[256]) {
+    pthread_mutex_lock(&busy);
+    strcpy(name, volume[i].name);
+    pthread_mutex_unlock(&busy);
 }
 int pp_nfs_here(int fd, struct sockaddr_in *to) {
     static unsigned next;

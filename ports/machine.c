@@ -15,6 +15,7 @@
  *
  * "Restart" in Mac OS X reads the settings again: the program starts anew by itself, as main.c does, not with its old options. */
 #include "net_user.h"
+#include "nfs.h"
 #include "nvram.h"
 #include "platform.h"
 #include <stdio.h>
@@ -83,4 +84,8 @@ static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value) {
         memmove(text + sizeof ours - 1, text + sizeof theirs - 1, strlen(text + sizeof theirs - 1) + 1);
     }
     return pt_nvram_set_of(n, name, with);
+}
+uint8_t *pp_guest_ram(uint64_t *size) { /* nfs.c */
+    *size = guest_ram_bytes;
+    return cpu0 ? cpu0->preg[0].host : NULL;
 }

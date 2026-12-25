@@ -34,7 +34,9 @@ static const char FIRST[] =
         "# cpu: 750 (G3), 7400, 7447a or 7455 (G4). screen: win/width/height.\n"
         "# modkeys: Ctrl, Alt and Windows (Command) keys give c Control, o Option, m Command: com, cmo...\n"
         "# nogui true: no settings window at the start; Ctrl and the comma show it during a session.\n"
-        "# extfs: a folder of this computer that Mac OS X shows on its desktop, as the volume " PP_NFS_NAME ".\n"
+        "# extfs, extfs2, extfs3... extfs8: folders of this computer that Mac OS X shows on its desktop, under their own names.\n"
+        "# extfsall, extfs2all... true: a folder for work, with all that Mac OS keeps beside its files (types, labels, resource\n"
+        "# forks); otherwise only what would be lost goes in it, the rest in \"beside\" next to this file: for Dropbox.\n"
         "disk\n"
         "cdrom\n"
         "bootcd false\n"
@@ -177,13 +179,30 @@ static int is_folder(const char *path) { /* an ordinary one: a .sparsebundle is 
     snprintf(bands, sizeof bands, "%s/bands", path);
     return !stat(path, &st) && S_ISDIR(st.st_mode) && stat(bands, &st);
 }
-/* The Unix folder: seen by the guest at once, and at the next starts. */
-static void share(const char *path) {
-    int e = pp_nfs_open(path);
-    if (e)
-        fprintf(stderr, "Unix folder: %s: %s\n", path, strerror(e));
-    else
+/* The shared folders, seen by the guest at once and at the next starts. As many as nfs.c has volumes; the names: extfs, extfs2... */
+static const char *shared(int i, const char *end) {
+    static char name[4][16];
+    static unsigned next;
+    char *b = name[next++ % 4];
+    snprintf(b, sizeof name[0], i ? "extfs%d%s" : "extfs%.0d%s", i ? i + 1 : 0, end);
+    return b;
+}
+static void share(void) {
+    static char now[PP_NFS_VOLUMES][PATH_MAX + 8];
+    char beside[PATH_MAX + 8], want[PATH_MAX + 8];
+    snprintf(beside, sizeof beside, "%sbeside/", folder);
+    for (int i = 0; i < PP_NFS_VOLUMES; i++) {
+        const char *path = pp_setting(shared(i, ""), "");
+        int all = yes(shared(i, "all"));
+        snprintf(want, sizeof want, *path ? "%d %s" : "", all, path);
+        if (!strcmp(want, now[i]))
+            continue;
+        strcpy(now[i], want);
+        int e = pp_nfs_open(i, *path ? path : NULL, all, beside);
+        if (e)
+            fprintf(stderr, "folder %s: %s\n", path, strerror(e)), pp_nfs_open(i, NULL, 0, beside);
         pp_tools_mount();
+    }
 }
 /* PT_MEDIA_DISK, PT_MEDIA_OPTICAL (which is 0), or PT_MEDIA_ATTACH after telling the user why not (quiet: without). */
 static int kind_of(const char *path, int quiet) {
@@ -204,35 +223,39 @@ static void put_cd(const char *path, int (*insert)(const char *, int)) {
         say(text);
     }
 }
-/* The settings window during a session: the folder, the CD and the keys change at once, the rest at the next start. */
+/* The settings window during a session: the folders, the CD and the keys change at once, the rest at the next start. */
 void pp_session_settings(int (*insert)(const char *, int)) {
-    char *shared = strdup(pp_setting("extfs", "")), *cd = strdup(pp_setting("cdrom", ""));
-    if (shared && cd && pp_settings_window(NULL, 1)) {
-        const char *s = pp_setting("extfs", ""), *c = pp_setting("cdrom", "");
-        if (*s && strcmp(s, shared))
-            share(s);
+    char *cd = strdup(pp_setting("cdrom", ""));
+    if (cd && pp_settings_window(NULL, 1)) {
+        const char *c = pp_setting("cdrom", "");
+        share();
         if (*c && strcmp(c, cd))
             put_cd(c, insert);
         setenv("PP_MODKEYS", pp_setting("modkeys", ""), 1); /* host_sdl.c */
     }
-    free(shared), free(cd);
+    free(cd);
 }
 /* Dropped on the window. A disk or a CD image: a machine without any starts again with it; a running one gets the CD in
- * its drive at once, and a disk at the next start. A folder becomes the Unix folder. Another file: a copy goes to the
- * guest's desktop. */
+ * its drive at once, and a disk at the next start. A folder becomes a volume. Another file: a copy goes to the guest's
+ * desktop. */
 int pp_dropped(const char *path, int (*insert)(const char *, int)) {
     int empty = !*pp_setting("disk", "") && !*pp_setting("cdrom", ""), kind = kind_of(path, !empty);
     if (kind == PT_MEDIA_ATTACH && !empty && is_folder(path)) {
-        char text[PATH_MAX + 200];
-        int answer = 0;
-        snprintf(text, sizeof text, "Mac OS X shows this folder on its desktop, as the volume " PP_NFS_NAME ", now and at each start, "
-                                    "instead of any other:\n%s", path);
-        const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
-                                                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Share"}};
-        const SDL_MessageBoxData box = {0, NULL, "Ptolemy-Ports", text, 2, buttons, NULL};
-        if (!SDL_ShowMessageBox(&box, &answer) && answer) {
-            pp_set("extfs", path);
-            share(path);
+        char text[PATH_MAX + 500];
+        int answer = 0, i = 0;
+        while (i < PP_NFS_VOLUMES && *pp_setting(shared(i, ""), "") && strcmp(pp_setting(shared(i, ""), ""), path))
+            i++;
+        if (i == PP_NFS_VOLUMES)
+            return say("Eight folders are shared already: the settings, Ctrl and the comma, have the list."), 0;
+        snprintf(text, sizeof text, "Mac OS X shows this folder on its desktop, now and at each start:\n%s\n\n"
+                 "For work: all that Mac OS keeps beside its files (types, labels, resource forks) is written in it.\n"
+                 "Clean: only what would be lost without it, for a folder that Dropbox or others look after.", path);
+        const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}, {0, 2, "For work"},
+                                                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Clean"}};
+        const SDL_MessageBoxData box = {0, NULL, "Ptolemy-Ports", text, 3, buttons, NULL};
+        if (!SDL_ShowMessageBox(&box, &answer) && answer > 0) {
+            pp_set(shared(i, ""), path), pp_set(shared(i, "all"), answer == 2 ? "true" : "false");
+            share();
         }
         return 0;
     }
@@ -313,8 +336,7 @@ int main(int argc, char **argv) {
     if (strlen(tools) < 100) /* a socket's name is short: 104 bytes at most on macOS */
         ADD("--agent-socket"), ADD(tools), pp_tools_start(tools);
 #endif
-    if (*pp_setting("extfs", ""))
-        share(pp_setting("extfs", ""));
+    share();
     ADD("--of"), ADD("auto-boot?=true");
     if (!strcmp(pp_setting("jit", "true"), "false") || !can_translate())
         ADD("--interpreter"); /* one instruction after the other: slow, to compare when something goes wrong */

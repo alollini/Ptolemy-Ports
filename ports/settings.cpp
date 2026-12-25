@@ -10,9 +10,12 @@
 #include <sys/stat.h>
 
 // ---- what that file asks of its program: the settings, in memory until Save or Start ---------------------------------
-static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"screen", "win/1024/768"},
-	{"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"}, {"ramsize", "1610612736"}, {"cpu", "7447a"},
-	{"jit", "true"}, {"nogui", "false"}};
+static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"extfsall", "false"},
+	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
+	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
+	{"extfs8", ""}, {"extfs8all", "false"}, {"screen", "win/1024/768"}, {"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"},
+	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"jit", "true"}, {"nogui", "false"}};
+enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
 static const char *PrefsFindString(const char *name, int i = 0) { return i || now[name].empty() ? NULL : now[name].c_str(); }
 static void PrefsReplaceString(const char *name, const char *v, int = 0) { now[name] = v; }
@@ -47,8 +50,8 @@ static std::string Problems(bool, bool *fatal, bool)
 	std::string p;
 	struct stat st;
 	*fatal = false;
-	for (const char *name : {"disk", "cdrom", "extfs"}) {
-		std::string v = now[name];
+	for (int i = -2; i < 8; i++) {
+		std::string v = now[i < 0 ? i + 2 ? "cdrom" : "disk" : all[FOLDERS + 2 * i][0]];
 		if (!v.empty() && stat(v.c_str(), &st))
 			p += "Not found: " + v + "\n";
 	}
@@ -95,12 +98,29 @@ void pane_of_disks(void)
 	if (ImGui::Button("New Disk..."))
 		picker_open("disk", "New disk", now["disk"], PICK_NEW_DISK);
 	tip("An empty disk, for an installation: Disk Utility, in the installer's Utilities menu, erases it first");
-	ImGui::SeparatorText("Unix folder");
-	label("Folder:");
-	path_field("##extfs", "extfs", 0, "A folder of this computer");
-	text("Mac OS X shows this folder on its desktop, as the volume \"Unix\": files go both ways, and it can be a Dropbox folder. "
+	ImGui::SeparatorText("Shared folders");
+	static const Choice kinds[] = {{"false", "Clean: for Dropbox"}, {"true", "For work: complete"}};
+	bool empty = false;
+	for (int i = 0; i < 8 && !empty; i++) {			// those there are, and an empty line for another one
+		const char *pref = all[FOLDERS + 2 * i][0];
+		char *b = field_buf(pref);
+		empty = !*b;
+		ImGui::PushID(i);
+		ImGui::SetNextItemWidth(-em(17.5f));
+		if (ImGui::InputText("##folder", b, 1024))
+			store_text(pref, b);
+		tip("A folder of this computer. Emptied: no longer shared; what is in it stays as it is");
+		ImGui::SameLine();
+		combo_text("##kind", all[FOLDERS + 2 * i + 1][0], kinds, 2, em(10.5f), "Clean: Mac OS's own files go in it only when "
+			"something would be lost without them. Complete: types, labels, resource forks and windows, all of them");
+		ImGui::SameLine();
+		if (ImGui::Button("Choose...", ImVec2(-FLT_MIN, 0)))
+			picker_open(pref, "Choose a folder", b, PICK_FOLDER);
+		ImGui::PopID();
+	}
+	text("Mac OS X shows each one on its desktop, under its own name: files go both ways. "
 #ifdef _WIN32
-	     "In its Finder: Go, Connect to Server, nfs://192.0.2.1/Unix; its Ethernet must be set to DHCP.");
+	     "In its Finder: Go, Connect to Server, nfs://192.0.2.1/ and the folder's name; its Ethernet must be set to DHCP.");
 #else
 	     "It needs Ptolemy Tools in Mac OS X, and its Ethernet set to DHCP.");
 #endif

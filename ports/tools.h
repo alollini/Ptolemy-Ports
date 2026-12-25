@@ -2,7 +2,7 @@
 /* Ptolemy-Ports: Ptolemy Tools in the guest, asked from the window (tools.c). */
 #pragma once
 void pp_tools_start(const char *channel); /* the engine's --agent-socket */
-void pp_tools_mount(void);                /* the Unix folder on the desktop, now and at each login */
+void pp_tools_mount(void);                /* the shared folders have changed: on the desktop, now and at each login */
 int pp_tools_send(const char *file);      /* a copy of this file goes to the desktop; 0: it cannot in this version */
 union SDL_Event;
 struct SDL_Window;

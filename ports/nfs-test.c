@@ -4,6 +4,7 @@
 #include "nfs.c"
 #include <sys/time.h>
 
+uint8_t *pp_guest_ram(uint64_t *size) { return *size = 0, NULL; }
 static int ends[2]; /* a stream and a datagram socket, as the guest's network makes them */
 static uint8_t question[ROOM + 4], said[ROOM + 4];
 static const uint8_t *a_end;
@@ -108,13 +109,44 @@ static uint32_t in_folder(File folder, char *list) { /* the names, one after the
     return count;
 }
 
+static int is_there(const char *a, const char *b, const char *c) { /* in a real folder */
+    char p[900];
+    struct stat s;
+    snprintf(p, sizeof p, "%s/%s%s", a, b, c);
+    return !stat(p, &s);
+}
+/* A "._" file as Mac OS X writes it: type, creator, flags; a resource fork of one resource, or its empty one. */
+static uint32_t companion(File folder, const char *its, const char *type, int flags, const char *resource) {
+    static uint8_t b[8192];
+    uint32_t e, n = resource ? 0xEE2 + 256 + 16 + 50 : 4096;
+    snprintf((char *)b, 100, "%s", "icon.tmp");
+    pp_companion_icon("icon.tmp");
+    FILE *f = fopen("icon.tmp", "rb");
+    CHECK(f && fread(b, 1, 4096, f) == 4096 && !fclose(f) && !remove("icon.tmp"));
+    memcpy(b + 50, type, 8), b[58] = (uint8_t)(flags >> 8), b[59] = (uint8_t)flags;
+    if (resource) {
+        uint8_t *k = b + 0xEE2;
+        memset(k, 0, 400);
+        b[48] = (uint8_t)((n - 0xEE2) >> 8), b[49] = (uint8_t)(n - 0xEE2);
+        k[2] = 1, k[6] = 1, k[7] = 16, k[11] = 16, k[15] = 50; /* at 256: 16 bytes; the map, 50, after them */
+        k += 256 + 16;
+        k[25] = 28, k[27] = 50, memcpy(k + 30, resource, 4), k[37] = 10;
+    }
+    if ((e = make(folder, its, 0)))
+        return e;
+    return put_in(there, 0, b, n);
+}
+
 int main(void) {
-    char here_is[] = "nfs-test.XXXXXX", list[4096], path_here[600];
+    char here_is[] = "nfs-test.XXXXXX", work_is[] = "nfs-work.XXXXXX", out_is[] = "nfs-out.XXXXXX", out[600], list[4096], path_here[600];
     static uint8_t block[MOST], back[MOST];
     struct stat s;
     uint32_t n;
-    File f, d, old;
-    if (!mkdtemp(here_is) || pp_nfs_open("no such folder") == 0 || pp_nfs_open(here_is))
+    File f, d, old, work_top;
+    char *full = mkdtemp(out_is) ? realpath(out_is, NULL) : NULL;
+    snprintf(out, sizeof out, "%s/", full ? full : "");
+    if (!full || !mkdtemp(here_is) || !mkdtemp(work_is) || !pp_nfs_open(0, "no such folder", 0, out) || pp_nfs_open(0, here_is, 0, out) ||
+        pp_nfs_open(1, work_is, 1, out))
         return puts("FAIL: no folder to work in"), 1;
     struct sockaddr_in elsewhere = {.sin_family = AF_INET, .sin_port = 80, .sin_addr.s_addr = htonl(0x01020304)};
     CHECK(!pp_nfs_here(-1, &elsewhere) && elsewhere.sin_port == 80);
@@ -126,8 +158,14 @@ int main(void) {
     CHECK(ask(1) == 2049);
     call(100021, 4, 0);
     CHECK(ask(1) == 9999); /* no file locks */
-    call(100005, 3, 1), name("/Unix");
+    snprintf(list, sizeof list, "/%s", work_is);
+    call(100005, 3, 1), name(list);
+    CHECK(!ask(0)), r_file(&work_top);
+    call(100005, 3, 1), name("/Unix"); /* no such name: the first */
     CHECK(!ask(0)), r_file(&top);
+    CHECK(memcmp(&top, &work_top, 8));
+    call(100005, 3, 5);
+    CHECK(ask(0) == 1 && r_text(&n) && n == strlen(here_is) + 1 && r() == 0 && r() == 1 && r_text(&n) && r() == 0 && r() == 0);
     call(100003, 3, 19), file(top);
     CHECK(!ask(1) && (a_end += 88, r()) == 1024); /* a datagram stays small */
 
@@ -171,14 +209,43 @@ int main(void) {
     CHECK(ask(0) == STALE);
     call(100003, 3, 18), file(top);
     CHECK(!ask(0) && (a_end += 88, r() | r()));
-    CHECK(in_folder(top, list) == 4 && strstr(list, "e\xCC\x81te\xCC\x81.txt|") && strstr(list, "moved|"));
+    CHECK(in_folder(top, list) == 6 && strstr(list, "e\xCC\x81te\xCC\x81.txt|") && strstr(list, "moved|"));
+    /* what Mac OS keeps beside its files */
+    snprintf(out, sizeof out, "%s", volume[0].out);
+    CHECK(is_there(out, "", "._.") && !find(top, "._.") && in_folder(top, list) == 6 && strstr(list, "|._.|")); /* seen by the Mac */
+    CHECK(!make(top, ".VolumeIcon.icns", 0) && !is_there(here_is, "", ".VolumeIcon.icns") && is_there(out, "", ".VolumeIcon.icns"));
+    CHECK(!make(top, "a.txt", 0) && !companion(top, "._a.txt", "TEXTttxt", 0x100, NULL) && !is_there(here_is, "", "._a.txt") && is_there(out, "", "._a.txt"));
+    CHECK(!make(top, "a.jpg", 0) && !companion(top, "._a.jpg", "JPEG8BIM", 0x100, "ICN#") && !is_there(here_is, "", "._a.jpg") && !find(top, "._a.jpg"));
+    CHECK(!make(top, "b", 0) && !companion(top, "._b", "TEXTttxt", 0x100, NULL) && is_there(here_is, "", "._b") && !is_there(out, "", "._b")); /* its only type */
+    CHECK(!make(top, "c.txt", 0) && !companion(top, "._c.txt", "TEXTttxt", 0x104, NULL) && is_there(here_is, "", "._c.txt")); /* a colour */
+    CHECK(!make(top, "d.jpg", 0) && !companion(top, "._d.jpg", "JPEG8BIM", 0x100, "CODE") && is_there(here_is, "", "._d.jpg"));
+    call(100003, 3, 14), file(top), name("._b"), file(top), name("._e"); /* it stays where it is needed */
+    CHECK(!ask(0) && is_there(here_is, "", "._e") && !is_there(here_is, "", "._b"));
+    call(100003, 3, 14), file(top), name("._a.txt"), file(top), name("._f.txt");
+    CHECK(!ask(0) && !is_there(here_is, "", "._f.txt") && is_there(out, "", "._f.txt"));
+    CHECK(!make(top, "one", 1) && (d = there, !make(d, "two", 1)) && (d = there, !make(d, ".DS_Store", 0)) && !is_there(here_is, "one/two/", ".DS_Store"));
+    CHECK(!put_in(there, 0, "abc", 3) && is_there(out, "one/two/", ".DS_Store"));
+    call(100003, 3, 14), file(top), name("one"), file(top), name("three");
+    CHECK(!ask(0) && is_there(out, "three/two/", ".DS_Store") && !find(d, ".DS_Store"));
+    CHECK(!find(top, "three") && (d = there, 1));
+    call(100003, 3, 13), file(d), name("two");
+    CHECK(!ask(0) && !is_there(out, "three/", "two") && find(d, "two") == 2);
+    CHECK(!make(work_top, "a.txt", 0) && !companion(work_top, "._a.txt", "TEXTttxt", 0x100, NULL) && is_there(work_is, "", "._a.txt")); /* complete */
+    CHECK(!make(work_top, ".DS_Store", 0) && is_there(work_is, "", ".DS_Store") && !make(work_top, "._.VolumeIcon.icns", 0) && !is_there(work_is, "", "._.VolumeIcon.icns"));
+    f = there, old = d;
+    CHECK(!find(work_top, "a.txt") && (d = there, !pp_nfs_open(1, NULL, 0, out)));
+    call(100003, 3, 1), file(d);
+    CHECK(ask(0) == STALE && !find(top, "three") && !memcmp(&there, &old, 8)); /* one folder changes, the other stays */
+    snprintf(out, sizeof out, "%s/", full), free(full);
+    CHECK(!pp_nfs_open(1, here_is, 0, out) && !strcmp(volume[1].name + strlen(here_is), " 2"));
 #ifdef _WIN32
-    CHECK(!make(top, "a:b?", 0) && in_folder(top, list) == 5 && strstr(list, "a:b?|")); /* names that Windows refuses */
+    CHECK(!make(top, "a:b?", 0) && in_folder(top, list) > 5 && !find(top, "a:b?")); /* names that Windows refuses */
     call(100003, 3, 12), file(top), name("a:b?");
     CHECK(!ask(0));
 #endif
     call(100003, 3, 12), file(top), name("moved");
     CHECK(!ask(0));
-    remove(path_here), rmdir(here_is);
+    snprintf(list, sizeof list, "rm -rf '%s' '%s' '%s'", here_is, out_is, work_is);
+    n = (uint32_t)system(list);
     return bad || puts("PASS") < 0;
 }
