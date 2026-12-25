@@ -167,6 +167,22 @@ static void say(const char *text) {
     fprintf(stderr, "%s\n", text);
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Ptolemy-Ports", text, NULL);
 }
+static int disk_is_full(int tries) { /* usbdisk.h: the thread that writes the guest's disk */
+    if (tries < 0) {
+        pp_pause(0);
+        pp_tell(NULL, 0);
+        return 1;
+    }
+    if (!tries) {
+        pp_pause(1);
+        pp_tell("This computer's disk is full: the Mac waits...", 0);
+        pp_tell("There is no room left on this computer's disk for what the Mac writes on its own. The Mac waits, nothing is lost: "
+                "it goes on by itself as soon as there is room.", 1);
+        fprintf(stderr, "disk: no room left, the machine waits\n");
+    }
+    SDL_Delay(1000);
+    return !pp_stopping();
+}
 /* The path of a disk in the settings; without it, and said so, when it is not there (another drive unplugged). */
 static char *present(const char *name) {
     char text[PATH_MAX + 64], *path = strdup(pp_setting(name, ""));
@@ -364,6 +380,7 @@ int main(int argc, char **argv) {
         ADD("--audio");
     fprintf(stderr, "Ptolemy-Ports " PP_VERSION "; settings: %s\n", settings);
     log_host();
+    pp_on_full = disk_is_full;
     pp_history_start(disk, (unsigned)atoi(pp_setting("history", "10")));
     setenv("PP_NOGUI", "1", 1); /* when it starts itself again: here below, and for a Restart (machine.c) */
     setenv("PP_SETTINGS", "1", 1);

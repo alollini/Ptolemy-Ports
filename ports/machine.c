@@ -168,3 +168,10 @@ void pp_disk_hold(int on) { /* history.h */
     if (held)
         pp_block_hold(held, on);
 }
+void pp_pause(int on) { /* usbdisk.h */
+    atomic_store(&pause_request, on);
+    if (cpu0)
+        atomic_store(&cpu0->irq, 1);
+    pt_event_signal(&wake);
+}
+int pp_stopping(void) { return atomic_load(&stand_stop); }

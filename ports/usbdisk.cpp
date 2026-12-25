@@ -85,10 +85,10 @@ void pp_usb_start(const char *which)
 	if (!*(which += only_read))
 		return;
 	disk = usb_disk_new(which);
+	pp_on_write = [] { usb_disk_wrote(disk); };
 	atexit(pp_usb_end);
 	SDL_DetachThread(SDL_CreateThread(follow, "usb disk", NULL));
 }
-void pp_usb_wrote(void) { usb_disk_wrote(disk); }
 void pp_usb_end(void)
 {
 	if (disk && held >= 0)
@@ -96,6 +96,5 @@ void pp_usb_end(void)
 }
 #else
 void pp_usb_start(const char *) {}
-void pp_usb_wrote(void) {}
 void pp_usb_end(void) {}
 #endif

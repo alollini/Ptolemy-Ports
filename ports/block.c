@@ -1,23 +1,63 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Ptolemy-Ports: upstream's disks (src/block.c), whole and untouched, with one kind more: a real disk of this computer, that
- * usbdisk.cpp has opened and hands over as "/dev/fd/N". It can be written, is as long as its device says, and usbdisk.cpp hears
- * of each write, to have it on the disk itself two seconds later at most. And a moment without any work, for the history. */
+/* Ptolemy-Ports: upstream's disks (src/block.c), whole and untouched, with three things more.
+ *
+ * A real disk of this computer, that usbdisk.cpp has opened and hands over as "/dev/fd/N". It can be written, is as long as its
+ * device says, and usbdisk.cpp hears of each write, to have it on the disk itself two seconds later at most.
+ *
+ * No room left on this computer's disk. An error here would be a broken disk for the guest, and files lost. So the write waits,
+ * the machine too, and the user is told (main.c); it goes on when there is room.
+ *
+ * A moment without any work, for the history. */
 #include "usbdisk.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #ifdef __linux__
 #include <linux/fs.h>
+#include <sys/ioctl.h>
 #endif
 #ifdef __APPLE__
 #include <sys/disk.h>
+#include <sys/ioctl.h>
 #endif
+void (*pp_on_write)(void);    /* a real disk was written */
+int (*pp_on_full)(int tries); /* no room: waits a little; 0: the program ends. -1: there is room again */
+
+static int waits_for_room(int e, int *tries) {
+    return (e == ENOSPC
+#ifdef EDQUOT
+            || e == EDQUOT
+#endif
+            ) && pp_on_full && pp_on_full((*tries)++);
+}
+static _Atomic int in_use = -1; /* the real disk's number for the machine */
+static ssize_t pp_pwrite(int fd, const void *p, size_t n, off_t at) {
+    int tries = 0;
+    ssize_t done;
+    while ((done = pwrite(fd, p, n, at)) < 0 && waits_for_room(errno, &tries))
+        ;
+    if (tries)
+        pp_on_full(-1);
+    if (fd == in_use && pp_on_write)
+        pp_on_write();
+    return done;
+}
+static int pp_openat(int dir, const char *name, int how, int mode) {
+    int tries = 0, f;
+    while ((f = openat(dir, name, how, mode)) < 0 && waits_for_room(errno, &tries))
+        ;
+    if (tries)
+        pp_on_full(-1);
+    return f;
+}
+#define PP_OPENAT(dir, name, how, mode, ...) pp_openat(dir, name, how, mode)
+#define openat(...) PP_OPENAT(__VA_ARGS__, 0, 0)
+#define pwrite pp_pwrite
 #ifndef _WIN32
 static _Thread_local int real; /* the file being opened is one */
-static _Atomic int in_use = -1; /* its number for the machine */
 static int real_open(const char *path, int how, int mode) {
     real = !strncmp(path, "/dev/fd/", 8);
     if (!real)
@@ -43,16 +83,9 @@ static int real_fstat(int fd, struct stat *s) {
 #endif
     return e;
 }
-static ssize_t real_pwrite(int fd, const void *p, size_t n, off_t at) {
-    ssize_t done = pwrite(fd, p, n, at);
-    if (fd == in_use)
-        pp_usb_wrote();
-    return done;
-}
 #define PP_OPEN(path, how, mode, ...) real_open(path, how, mode)
 #define open(...) PP_OPEN(__VA_ARGS__, 0, 0)
 #define fstat real_fstat
-#define pwrite real_pwrite
 #endif
 #include "../src/block.c"
 void pp_block_hold(PtBlock *b, int on) { /* history.c: the machine's requests wait, none is half done */
