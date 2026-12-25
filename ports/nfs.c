@@ -82,6 +82,11 @@ static void put_text(const char *s) {
 
 /* ---- names: Mac OS X writes an accent as a letter of its own after its letter, Linux and Windows both in one --------- */
 
+#ifdef _WIN32 /* what goes with the volume itself; a name cannot end with a dot there, see refused[] */
+#define OF_ROOT "._\xEF\x80\xA9"
+#else
+#define OF_ROOT "._."
+#endif
 #ifdef __APPLE__ /* the same system on both sides */
 static void learn_marks(void) {}
 static void name_for_mac(char *to, const char *name) { strcpy(to, name); }
@@ -141,9 +146,6 @@ static char *write_apart(char *t, uint32_t c) {
 }
 #ifdef _WIN32 /* characters that a name cannot have there, the last two at its end: macOS itself writes others on such disks (SFM) */
 static const char refused[] = "\"*:<>?\\| .";
-#define OF_ROOT "._\xEF\x80\xA9" /* "._." */
-#else
-#define OF_ROOT "._." /* what goes with the volume itself */
 #endif
 /* A name of this computer as Mac OS X writes it; to: four times its room. */
 static void name_for_mac(char *to, const char *name) {

@@ -17,7 +17,9 @@
  *
  * "Restart" in Mac OS X reads the settings again: the program starts anew by itself, as main.c does, not with its old options. */
 #include "devices.h"
+#ifndef PP_M4
 #include "gl/context.h"
+#endif
 #include "net_user.h"
 #include "nfs.h"
 #include "nvram.h"

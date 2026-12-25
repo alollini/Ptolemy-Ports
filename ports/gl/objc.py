@@ -99,5 +99,6 @@ for a, b, n in RULES:
     if n is not None and k != n:
         sys.exit(f'objc.py: {k} times, not {n}: {a}')
 s = re.sub(r'\bnil\b', 'nullptr', convert(s))
+s = re.sub(r'\b__fp16\b', 'pp_half', s)
 s = re.sub(r'\b(' + '|'.join(CLASSES) + r') \*(?=[\w,>*)])', r'\1_p ', s)
 sys.stdout.write('/* made by ports/gl/objc.py from ' + sys.argv[1] + ' */\n' + s)

@@ -130,7 +130,7 @@ static inline void dispatch_semaphore_wait(const dispatch_semaphore_t &s, int64_
 		s->n--;
 }
 
-// ---- a number of 16 bits (Apple's clang has the type on every Mac)
+// ---- a number of 16 bits (Apple's clang has the type on every Mac: __fp16, which objc.py writes pp_half)
 struct pp_half {
 	uint16_t b;
 	pp_half() {}
@@ -156,7 +156,6 @@ struct pp_half {
 		return b & 0x8000 ? -f : f;
 	}
 };
-#define __fp16 pp_half
 
 // ---- Metal
 struct MTLDevice;
