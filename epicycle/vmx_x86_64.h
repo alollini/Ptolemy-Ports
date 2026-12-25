@@ -382,7 +382,7 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
     if (xo == 103 || xo == 359) { /* lvx / lvxl */
         emit_ea_idx(ctx, a, breg);
         x64_and_ri32(b, X64_RDI, ~15);
-        X64Stub *st = hvf_mode ? NULL : add_stub(ctx, STUB_VEC_SLOW_LD);
+        X64Stub *st = hvf_mode ? NULL : add_mem_stub(ctx, STUB_VEC_SLOW_LD);
         if (!hvf_mode && !st)
             return -1;
         if (hvf_mode) {
@@ -394,17 +394,7 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
             ctx->vr_slot_dirty[slot] = 1;
         } else {
             st->dst_reg = d;
-            x64_mov_rr32(b, X64_RDX, X64_RDI);
-            x64_shr_ri32(b, X64_RDX, 12);
-            x64_mov_rr64(b, X64_RSI, X64_RDX);
-            x64_and_ri32(b, X64_RDX, X64_TLB_ENTRIES - 1);
-            x64_shl_ri32(b, X64_RDX, 4);
-            x64_or_rm64(b, X64_RSI, X64_R12, SHARED_OFF(rd_gen));
-            x64_rex(b, 1, X64_RSI, X64_RDX, X64_R12);
-            x64_emit8(b, 0x39);
-            x64_modrm_sib(b, X64_RSI, X64_R12, X64_RDX, 0, TLB_OFF(rd));
-            st->jcc1 = x64_jcc_rel32(b, X64_CC_NE);
-            x64_mov_sib_rm64(b, X64_R11, X64_R12, X64_RDX, 0, TLB_OFF(rd) + 8);
+            st->jcc1 = emit_host_page(b, 0, 1);
             x64_movdqu_xm_sib(b, X64_XMM0, X64_R11, X64_RDI, 0, 0);
             st->resume = b->p;
             int xd = vr_write(ctx, d);
@@ -423,22 +413,12 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
             x64_movdqu_mx(b, X64_RDI, 0, xs);
             record_mem_site(ctx, before, b->p, 0, 16, 0, 1, 0, d, 0);
         } else {
-            X64Stub *st = add_stub(ctx, STUB_VEC_SLOW_ST);
+            X64Stub *st = add_mem_stub(ctx, STUB_VEC_SLOW_ST);
             if (!st)
                 return -1;
             st->dst_reg = d;
             x64_movdqa_xx(b, X64_XMM0, xs);
-            x64_mov_rr32(b, X64_RDX, X64_RDI);
-            x64_shr_ri32(b, X64_RDX, 12);
-            x64_mov_rr64(b, X64_RSI, X64_RDX);
-            x64_and_ri32(b, X64_RDX, X64_TLB_ENTRIES - 1);
-            x64_shl_ri32(b, X64_RDX, 4);
-            x64_or_rm64(b, X64_RSI, X64_R12, SHARED_OFF(wr_gen));
-            x64_rex(b, 1, X64_RSI, X64_RDX, X64_R12);
-            x64_emit8(b, 0x39);
-            x64_modrm_sib(b, X64_RSI, X64_R12, X64_RDX, 0, TLB_OFF(wr));
-            st->jcc1 = x64_jcc_rel32(b, X64_CC_NE);
-            x64_mov_sib_rm64(b, X64_R11, X64_R12, X64_RDX, 0, TLB_OFF(wr) + 8);
+            st->jcc1 = emit_host_page(b, 1, 1);
             x64_movdqu_mx_sib(b, X64_R11, X64_RDI, 0, 0, X64_XMM0);
             st->resume = b->p;
         }
@@ -455,7 +435,7 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
         x64_and_ri32(b, X64_RDI, ~(bytes - 1));
     X64Stub *st = NULL;
     if (!hvf_mode) {
-        st = add_stub(ctx, is_store ? STUB_SLOW_ST : STUB_SLOW_LD);
+        st = add_mem_stub(ctx, is_store ? STUB_SLOW_ST : STUB_SLOW_LD);
         if (!st)
             return -1;
         st->bytes = bytes;
@@ -491,17 +471,7 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
                 x64_mov_mr32(b, X64_RDI, 0, X64_RCX);
             record_mem_site(ctx, before, b->p, 0, bytes, 0, 1, 0, 0, 0);
         } else {
-            x64_mov_rr32(b, X64_RDX, X64_RDI);
-            x64_shr_ri32(b, X64_RDX, 12);
-            x64_mov_rr64(b, X64_RSI, X64_RDX);
-            x64_and_ri32(b, X64_RDX, X64_TLB_ENTRIES - 1);
-            x64_shl_ri32(b, X64_RDX, 4);
-            x64_or_rm64(b, X64_RSI, X64_R12, SHARED_OFF(wr_gen));
-            x64_rex(b, 1, X64_RSI, X64_RDX, X64_R12);
-            x64_emit8(b, 0x39);
-            x64_modrm_sib(b, X64_RSI, X64_R12, X64_RDX, 0, TLB_OFF(wr));
-            st->jcc1 = x64_jcc_rel32(b, X64_CC_NE);
-            x64_mov_sib_rm64(b, X64_R11, X64_R12, X64_RDX, 0, TLB_OFF(wr) + 8);
+            st->jcc1 = emit_host_page(b, 1, 1);
             if (bytes == 1)
                 x64_mov_sib_mr8(b, X64_R11, X64_RDI, 0, 0, X64_RCX);
             else if (bytes == 2)
@@ -521,17 +491,7 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
                 x64_mov_rm32(b, X64_RAX, X64_RDI, 0);
             record_mem_site(ctx, before, b->p, 1, bytes, 0, 1, 0, 0, 0);
         } else {
-            x64_mov_rr32(b, X64_RDX, X64_RDI);
-            x64_shr_ri32(b, X64_RDX, 12);
-            x64_mov_rr64(b, X64_RSI, X64_RDX);
-            x64_and_ri32(b, X64_RDX, X64_TLB_ENTRIES - 1);
-            x64_shl_ri32(b, X64_RDX, 4);
-            x64_or_rm64(b, X64_RSI, X64_R12, SHARED_OFF(rd_gen));
-            x64_rex(b, 1, X64_RSI, X64_RDX, X64_R12);
-            x64_emit8(b, 0x39);
-            x64_modrm_sib(b, X64_RSI, X64_R12, X64_RDX, 0, TLB_OFF(rd));
-            st->jcc1 = x64_jcc_rel32(b, X64_CC_NE);
-            x64_mov_sib_rm64(b, X64_R11, X64_R12, X64_RDX, 0, TLB_OFF(rd) + 8);
+            st->jcc1 = emit_host_page(b, 0, 1);
             if (bytes == 1)
                 x64_movzx_r32_sib8(b, X64_RAX, X64_R11, X64_RDI, 0, 0);
             else if (bytes == 2)
