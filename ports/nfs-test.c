@@ -1,6 +1,36 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Ptolemy-Ports: the Unix folder's server (nfs.c), asked as Mac OS X asks it: mount, files, folders, names with accents.
  * Run by tests.sh, on Linux and for Windows. */
+#ifdef IN_FILES /* a folder for work on a Mac, here with Linux' attributes in the place of the Mac's */
+#include "nfs.h"
+#include <stdio.h>
+#include <string.h>
+#include <sys/xattr.h>
+static int in_file(const char *its) { return getxattr(its, "user.info", NULL, 0) > 0 || getxattr(its, "user.fork", NULL, 0) > 0; }
+static void from_file(const char *its, const char *view) {
+    static uint8_t b[8192];
+    remove(view), pp_companion_icon(view);
+    FILE *f = fopen(view, "r+b");
+    memset(b, 0, sizeof b);
+    if (getxattr(its, "user.info", b, 32) >= 0)
+        fseek(f, 50, SEEK_SET), fwrite(b, 1, 32, f);
+    long n = getxattr(its, "user.fork", b, 3000);
+    uint8_t size[4] = {0, 0, (uint8_t)(n >> 8), (uint8_t)n};
+    if (n > 0)
+        fseek(f, 46, SEEK_SET), fwrite(size, 1, 4, f), fseek(f, 0xEE2, SEEK_SET), fwrite(b, 1, (size_t)n, f);
+    fclose(f);
+}
+static int into_file(const char *view, const char *its) {
+    static uint8_t b[8192];
+    FILE *f = fopen(view, "rb");
+    size_t n = fread(b, 1, sizeof b, f), k = (size_t)b[48] << 8 | b[49];
+    fclose(f);
+    if (setxattr(its, "user.info", b + 50, 32, 0))
+        return -1;
+    return n >= 0xEE2 + k && k != 286 ? setxattr(its, "user.fork", b + 0xEE2, k, 0) : 0;
+}
+static void out_of_file(const char *its) { removexattr(its, "user.info"), removexattr(its, "user.fork"); }
+#endif
 #include "nfs.c"
 #include <sys/time.h>
 
@@ -230,7 +260,24 @@ int main(void) {
     CHECK(!find(top, "three") && (d = there, 1));
     call(100003, 3, 13), file(d), name("two");
     CHECK(!ask(0) && !is_there(out, "three/", "two") && find(d, "two") == 2);
-    CHECK(!make(work_top, "a.txt", 0) && !companion(work_top, "._a.txt", "TEXTttxt", 0x100, NULL) && is_there(work_is, "", "._a.txt")); /* complete */
+    CHECK(!make(work_top, "a.txt", 0) && !companion(work_top, "._a.txt", "TEXTttxt", 0x100, NULL) && is_there(work_is, "", "._a.txt") != IN_FILES); /* complete */
+#if IN_FILES
+    char its[700], info[33] = "";
+    snprintf(its, sizeof its, "%s/a.txt", work_is);
+    CHECK(getxattr(its, "user.info", info, 32) == 32 && !memcmp(info, "TEXTttxt", 8) && getxattr(its, "user.fork", info, 0) < 0);
+    CHECK(!find(work_top, "._a.txt") && in_folder(work_top, list) >= 4 && strstr(list, "|._a.txt|"));
+    CHECK(!make(work_top, "app", 0) && !companion(work_top, "._app", "APPLttxt", 0x100, "CODE"));
+    call(100003, 3, 14), file(work_top), name("app"), file(work_top), name("App"); /* as Mac OS X does it: the file, then its companion */
+    CHECK(!ask(0) && !find(work_top, "._app"));
+    call(100003, 3, 14), file(work_top), name("._app"), file(work_top), name("._App");
+    snprintf(its, sizeof its, "%s/App", work_is);
+    CHECK(!ask(0) && getxattr(its, "user.fork", info, 0) == 322 && !find(work_top, "._App") && find(work_top, "._app") == 2);
+    CHECK(!setxattr(its, "user.info", "APPLnew!                        ", 32, 0) && !find(work_top, "._App")); /* changed on this side */
+    call(100003, 3, 6), file(there), w(0), w(50), w(8);
+    CHECK(!ask(0) && (a_end += 88, r()) == 8 && (a_end += 8, !memcmp(a_end, "APPLnew!", 8)));
+    call(100003, 3, 12), file(work_top), name("._App");
+    CHECK(!ask(0) && !in_file(its) && find(work_top, "._App") == 2);
+#endif
     CHECK(!make(work_top, ".DS_Store", 0) && is_there(work_is, "", ".DS_Store") && !make(work_top, "._.VolumeIcon.icns", 0) && !is_there(work_is, "", "._.VolumeIcon.icns"));
     f = there, old = d;
     CHECK(!find(work_top, "a.txt") && (d = there, !pp_nfs_open(1, NULL, 0, out)));

@@ -50,6 +50,18 @@ int pp_companion_matters(const char *file, const char *its)
 	fclose(f);
 	return matters;
 }
+int pp_companion_whole(const char *file)
+{
+	uint8 h[26 + 15 * 12] = {0};
+	struct stat me;
+	int x, y;
+	ad_info i;
+	FILE *f = fopen(file, "rb");
+	const int n = f && !stat(file, &me) && fread(h, 1, sizeof h, f) >= 26 ? ad_header_count(h) : 0;
+	if (f)
+		fclose(f);
+	return n && ad_parse_entries(h, n, (uint32)me.st_size, i, x, y);
+}
 void pp_companion_icon(const char *file)
 {
 	uint8 b[AD_FILE_MIN], fi[32] = {0};

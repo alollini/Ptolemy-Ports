@@ -16,6 +16,7 @@ uint8_t *pp_guest_ram(uint64_t *size); /* machine.c; NULL: no guest */
 extern "C" {
 #endif
 int pp_companion_matters(const char *file, const char *its); /* this "._" file holds what would be lost without it */
+int pp_companion_whole(const char *file);                    /* all that its beginning announces is in it */
 void pp_companion_icon(const char *file);                    /* writes the volume's "._.": it has an icon of its own */
 #ifdef __cplusplus
 }

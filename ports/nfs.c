@@ -11,7 +11,9 @@
  * a folder's window in .DS_Store. In a folder for work ("extfsall", complete) they are where Mac OS puts them. Otherwise they
  * stay out of the folder, in one of this program's own with the same tree, until they hold what would be lost without them:
  * ShapeShiftShaver's rule (companion.cpp), as both programs share such folders. The volume's icon always stays out, and the file
- * that asks Spotlight not to read all of it. */
+ * that asks Spotlight not to read all of it.
+ *
+ * On a Mac, a folder for work keeps them as that Mac does: in the file itself. Its "._name" is then a view of them, outside. */
 #include "nfs.h"
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -29,6 +31,13 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <copyfile.h>
+#include <sys/xattr.h>
+#define st_atim st_atimespec
+#define st_mtim st_mtimespec
+#define st_ctim st_ctimespec
+#endif
 
 enum { MOST = 65536, ROOM = MOST + 2048, LONG = 4096, CALLERS = 8, NOBODY = -1 };
 enum { STALE = 70, NOT_SUPPORTED = 10004, VOLUMES = PP_NFS_VOLUMES, MINE = 0x50503035 };
@@ -231,12 +240,12 @@ static uint32_t volume_of(uint32_t n) {
         n = node[n].up;
     return n;
 }
-/* The path of a file, or of a name in a folder, written from its end; "" (no file) for one that is gone. Four can be in use.
+/* The path of a file, or of a name in a folder, written from its end; "" (no file) for one that is gone. Eight can be in use.
  * out: where it is when it stays out of the folder. */
 static char *written(uint32_t n, const char *name, int out) {
-    static char text[4][LONG];
+    static char text[8][LONG];
     static unsigned turn;
-    char *b = text[turn++ % 4], *p = b + LONG - 1, *root = n < nodes ? out ? volume[volume_of(n)].out : volume[volume_of(n)].root : b;
+    char *b = text[turn++ % 8], *p = b + LONG - 1, *root = n < nodes ? out ? volume[volume_of(n)].out : volume[volume_of(n)].root : b;
     size_t k = strlen(root);
     *p = 0;
     while (name || n >= VOLUMES) {
@@ -259,14 +268,6 @@ static int stays_out(uint32_t n, const char *name) {
             return 1;
     return !volume[volume_of(n)].complete && (!strncmp(name, "._", 2) || !strcmp(name, ".DS_Store"));
 }
-static int outside; /* what the last call of path() gave */
-static char *path(uint32_t n, const char *name) { /* one that is in the folder already counts */
-    char *p = written(n, name, 0);
-    if (!name && n >= VOLUMES && n < nodes)
-        name = node[n].name, n = node[n].up;
-    outside = *p && name && n < nodes && stays_out(n, name) && access(p, F_OK);
-    return outside ? written(n, name, 1) : p;
-}
 static void make_way(char *p) { /* the folders that lead to it */
     for (char *s = strchr(p + 1, '/'); s; s = strchr(s + 1, '/')) {
         *s = 0;
@@ -274,11 +275,63 @@ static void make_way(char *p) { /* the folders that lead to it */
         *s = '/';
     }
 }
-/* A "._name" outside that holds by now what would be lost goes beside its file. */
+#ifdef __APPLE__ /* what this Mac keeps in the file itself */
+static int in_file(const char *its) { /* anything? */
+    return getxattr(its, XATTR_FINDERINFO_NAME, NULL, 0, 0, 0) > 0 || getxattr(its, XATTR_RESOURCEFORK_NAME, NULL, 0, 0, 0) > 0;
+}
+static void from_file(const char *its, const char *view) { copyfile(its, view, NULL, COPYFILE_PACK | COPYFILE_XATTR); }
+static int into_file(const char *view, const char *its) { return copyfile(view, its, NULL, COPYFILE_UNPACK | COPYFILE_XATTR); }
+static void out_of_file(const char *its) { removexattr(its, XATTR_FINDERINFO_NAME, 0), removexattr(its, XATTR_RESOURCEFORK_NAME, 0); }
+#define IN_FILES 1
+#elif !defined IN_FILES
+#define in_file(its) 0
+#define from_file(its, view) (void)0
+#define into_file(view, its) 0
+#define out_of_file(its) (void)0
+#define IN_FILES 0
+#endif
+static int is_view(uint32_t n, const char *name) { /* of what a file of a folder for work has in itself */
+    return IN_FILES && volume[volume_of(n)].complete && !strncmp(name, "._", 2) && !(n < VOLUMES && stays_out(n, name));
+}
+static int newer(const struct timespec *a, const struct timespec *b) { return a->tv_sec != b->tv_sec ? a->tv_sec > b->tv_sec : a->tv_nsec > b->tv_nsec; }
+static void look_at(uint32_t n, const char *name, char *view) { /* the view as the file is now */
+    struct stat s, v;
+    const char *its = written(n, name + 2, 0);
+    if (stat(its, &s))
+        return;
+    int there = !stat(view, &v);
+    if (!in_file(its)) {
+        if (there && newer(&s.st_ctim, &v.st_mtim))
+            unlink(view);
+    } else if (!there || newer(&s.st_ctim, &v.st_mtim))
+        make_way(view), from_file(its, view);
+}
+static int outside; /* what the last call of path() gave */
+static char *path(uint32_t n, const char *name) { /* one that is in the folder already counts */
+    char *p = written(n, name, 0);
+    if (!name && n >= VOLUMES && n < nodes)
+        name = node[n].name, n = node[n].up;
+    outside = *p && name && n < nodes && (stays_out(n, name) || is_view(n, name)) && access(p, F_OK);
+    if (!outside)
+        return p;
+    p = written(n, name, 1);
+    if (is_view(n, name))
+        look_at(n, name, p);
+    return p;
+}
+/* A "._name" outside that holds by now what would be lost goes beside its file; one that is a view, into it. */
 static void settle(uint32_t n) {
     char *from = path(n, NULL), b[8192];
-    const char *name = node[n].name;
-    if (!outside || strncmp(name, "._", 2) || !strcmp(name, "._.") || !pp_companion_matters(from, written(node[n].up, name + 2, 0)))
+    const char *name = node[n].name, *its = written(node[n].up, name + 2, 0);
+    if (outside && is_view(node[n].up, name)) {
+        struct stat s;
+        if (stat(its, &s) || !pp_companion_whole(from) || into_file(from, its))
+            return;
+        utimensat(AT_FDCWD, its, (struct timespec[2]){s.st_atim, s.st_mtim}, 0);
+        utimensat(AT_FDCWD, from, NULL, 0); /* the view is the newer one */
+        return;
+    }
+    if (!outside || strncmp(name, "._", 2) || !strcmp(name, "._.") || !pp_companion_matters(from, its))
         return;
     char *to = written(n, NULL, 0);
     if (!rename(from, to))
@@ -332,11 +385,6 @@ static int get_name(char *to, uint32_t from) { /* 0: a name that no file can hav
     return n && strlen(name) == n && !strchr(name, '/');
 }
 static void put_time(struct timespec t) { put((uint32_t)t.tv_sec), put((uint32_t)t.tv_nsec); }
-#ifdef __APPLE__
-#define st_atim st_atimespec
-#define st_mtim st_mtimespec
-#define st_ctim st_ctimespec
-#endif
 static int put_attributes(uint32_t n) {
     struct stat s;
     if (stat(path(n, NULL), &s))
@@ -424,13 +472,25 @@ static uint32_t read_folder(uint32_t n, uint64_t after, const uint8_t *end) {
         key = !strcmp(x->d_name, ".") ? 1 : !strcmp(x->d_name, "..") ? 2 : (key >> 2) + 3;
         if (key <= after)
             continue;
-        if (k == places) {
+        if (k + 1 >= places) {
             struct entry *more = realloc(e, (places * 2 + 256) * sizeof *e);
             if (!more)
                 break;
             e = more, places = places * 2 + 256;
         }
         e[k++] = (struct entry){key, strdup(x->d_name)};
+        if (IN_FILES && !out_there && key > 2 && strlen(x->d_name) < 254) { /* its view */
+            char view[260];
+            snprintf(view, sizeof view, "._%s", x->d_name);
+            if (is_view(n, view) && access(written(n, view, 0), F_OK) && in_file(written(n, x->d_name, 0))) {
+                key = 14695981039346656037u;
+                for (const char *p = view; *p; p++)
+                    key = (key ^ (uint8_t)*p) * 1099511628211u;
+                key = (key >> 2) + 3;
+                if (key > after)
+                    e[k++] = (struct entry){key, strdup(view)};
+            }
+        }
     }
     if (d)
         closedir(d);
@@ -584,7 +644,10 @@ static uint32_t work(uint32_t procedure) {
     case 13: /* remove a folder */
         if (!get_name(name, 0))
             return 22;
-        if (procedure == 12 ? unlink(path(h, name)) : rmdir(path(h, name)))
+        p = path(h, name);
+        if (procedure == 12 && outside && is_view(h, name) && !access(written(h, name + 2, 0), F_OK))
+            out_of_file(written(h, name + 2, 0));
+        if (procedure == 12 ? unlink(p) : rmdir(p))
             return error();
         if (procedure == 13) { /* and what stayed out of it */
             p = written(h, name, 1);
@@ -602,6 +665,11 @@ static uint32_t work(uint32_t procedure) {
             return 22;
         if (how >= nodes || !node[how].name)
             return STALE;
+        if (IN_FILES && strncmp(name, "._", 2)) { /* its view is made while it is still there: Mac OS X renames it next, or, */
+            char view[LONG + 2]; /* without one, removes the new name's: what the file has in itself would be lost */
+            snprintf(view, sizeof view, "._%s", name);
+            path(h, view);
+        }
         p = path(h, name);
         n = (uint32_t)outside;
         q = n ? path(how, to) : written(how, to, 0);
