@@ -2,6 +2,7 @@
 /* Ptolemy-Ports: the program's start. Reads the settings, a text file of "name value" lines with ShapeShiftShaver's
  * names, and starts upstream's engine (firmware.c, whose main() the build renames) with the options they stand for.
  * Started with options of its own ("--rom ..."), it hands them to the engine as they are: tests, and a restart. */
+#include "cores.h"
 #include "block.h"
 #include "history.h"
 #include "nfs.h"
@@ -401,6 +402,7 @@ int main(int argc, char **argv) {
     setenv("PP_MONITOR", pp_setting("monitor", "0"), anew); /* machine.c */
     setenv("PT_CPUS", pp_setting("cpus", "1"), anew); /* 2: for the lab, Mac OS X still crashes now and then */
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
+    setenv("PP_CORES", pp_setting("cores", "auto"), anew); /* cores.c */
     setenv("PT_PROFILE", yes("jitcounters") ? "1" : "0", anew); /* what the translator does, in log.txt (translator.c) */
 
     char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(pp_setting("cpu", "7447a"));
@@ -454,6 +456,7 @@ int main(int argc, char **argv) {
 #endif
     static char self[PATH_MAX];
     uint32_t size = sizeof self;
+    pp_cores_free();
     if (again && !_NSGetExecutablePath(self, &size))
         execv(self, (char *[]){self, NULL});
     return code;

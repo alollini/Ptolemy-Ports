@@ -18,6 +18,7 @@
  * "Restart" in Mac OS X reads the settings again: the program starts anew by itself, as main.c does, not with its old options.
  *
  * A picture that nobody copies, and an alarm that wakes no other thread: see plain_map() and rings(). */
+#include "cores.h"
 #include "devices.h"
 #ifndef PP_M4
 #include "machine.h"
@@ -49,6 +50,7 @@ static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value);
 static PtNetIo pp_user_net_io(PtUserNet *h);
 static int start_anew(const char *path, char *const *options) {
     char *alone[] = {(char *)path, NULL};
+    pp_cores_free();
     return execv(path, getenv("PP_SETTINGS") ? alone : options);
 }
 #define pt_fw_read pp_fw_read
@@ -304,6 +306,7 @@ static void pp_service(PtDevices *d, uint64_t now) {
     static int ready;
     static uint64_t line;
     services++;
+    pp_cores();
 #ifndef PP_M4
     if (d->audio && !atomic_load_explicit(&d->pcm.stopped, memory_order_relaxed))
         pp_sound_wanted();
