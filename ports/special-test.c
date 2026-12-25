@@ -54,6 +54,9 @@ int main(void) {
         ppc_fp_execute(&a, in);
         if (op == 18 && x[0] << 1 == UINT64_C(0x7FF0000000000000) << 1 && !(x[1] << 1) && a.fpscr & 0x10)
             continue; /* infinity by zero is no division by zero: the interpreter leaves the target as it was */
+        if (op > 27 && x[1] << 1 > UINT64_C(0x7FF0000000000000) << 1 &&
+            ((x[0] << 1 == UINT64_C(0x7FF0000000000000) << 1 && !(x[2] << 1)) || (x[2] << 1 == UINT64_C(0x7FF0000000000000) << 1 && !(x[0] << 1))))
+            continue; /* infinity times zero, plus a NaN: the interpreter tells the first only when the NaN is a signalling one (g4.c) */
         int here = pp_fp(&b, in);
         memcpy(r, &a.fpr[3], 8), memcpy(r + 1, &b.fpr[3], 8);
 #ifdef _WIN32

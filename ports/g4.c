@@ -59,7 +59,8 @@ int pp_g4_fp(uint32_t in, const uint64_t x[3], uint32_t *fpscr, uint64_t *result
         raised = SQRT;
     uint64_t nan = IS_NAN(a) ? a : uses_b && IS_NAN(b) ? b : product && IS_NAN(c) ? c : 0;
     if (nan)
-        raised = IS_SNAN(a) || (uses_b && IS_SNAN(b)) || (product && IS_SNAN(c)) ? SNAN | (raised & IMZ) : 0;
+        raised = (IS_SNAN(a) || (uses_b && IS_SNAN(b)) || (product && IS_SNAN(c)) ? SNAN : 0) | (raised & IMZ); /* infinity times
+        zero is told beside a quiet NaN too (ShapeShiftShaver and QEMU; not asked of a real G4) */
     if (fctiw) { /* to a whole number of 32 bits */
         int e = -99;
         uint64_t m = MAGNITUDE(b) ? digits(b, &e) : 0, whole = 0, up = 0;
