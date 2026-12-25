@@ -16,8 +16,8 @@ for T in "$@" fma-test special-test flat-test lswi-test trap-test nfs-test $([ -
 	event-poll input of-spd fpscr-fr r1-network r1-tcp r1-yuv optics-cp-thread optics-ring optics-fence \
 	optics-draw-decode optics-draw-defer optics-r200 optics-r100 optics-internal-scale; do
 	S=tests/$T.c; [ -f $S ] || S=ports/$T.c; [ -f $S ] || S=ports/lab/$T.c; [ $T != nfs-mac-test ] || S="-DIN_FILES=1 ports/nfs-test.c"
-	I="ports/g4.c epicycle/interp.c epicycle/mmu.c epicycle/altivec.c $W"
-	L=$O/lib.a; case $T in fma-test) L="ports/fma-bits.c $W" ;; special-test | g4-system) L="-UPP_G4 $I" ;; x86_64-jit-diff | flat-test | lswi-test | trap-test) L="ports/translator.c ports/fma-bits.c ports/nohv.c $I" ;; cpu-7455 | idle-sc-lookbehind | cpu-750-vmx) L=$I ;; memory) L="epicycle/mmu.c $W" ;; esac
+	I="ports/g4.c epicycle/interp.c epicycle/mmu.c epicycle/altivec.c $W" V=${W:+ports/fma-bits.c} # that Windows' own fma() asks
+	L=$O/lib.a; case $T in fma-test) L="ports/fma-bits.c $W" ;; special-test | g4-system) L="-UPP_G4 $I $V" ;; x86_64-jit-diff | flat-test | lswi-test | trap-test) L="ports/translator.c ports/fma-bits.c ports/nohv.c $I" ;; cpu-7455 | idle-sc-lookbehind | cpu-750-vmx) L="$I $V" ;; memory) L="epicycle/mmu.c $W $V" ;; esac
 	if ${CC:-cc} $F $S $L -o "$O/$T.exe" -pthread -lm $LIBS > "$O/$T.txt" 2>&1 && { run || run; }; then PASS=$((PASS + 1))
 	else FAIL=$((FAIL + 1)); echo "FAIL $T: $(grep -m1 -E 'error:|undefined|Assert|FAIL' "$O/$T.txt" | cut -c1-150)"; fi
 done

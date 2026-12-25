@@ -32,8 +32,10 @@ uint64_t pp_fma_bits(uint64_t a, uint64_t c, uint64_t b, uint32_t *mxcsr) __attr
 typedef union { double d; uint64_t u; } Bits;
 double fma(double a, double c, double b) {
     Bits x = {a}, y = {c}, z = {b}, r;
-    if (!(a - a == 0 && c - c == 0 && b - b == 0)) /* an infinity, or not a number */
+    if (!(a - a == 0 && c - c == 0)) /* an infinity, or not a number */
         return a * c + b;
+    if (b - b != 0) /* here a * c may be too large for a double, and is no infinity for that */
+        return b + b;
     uint32_t mxcsr = __builtin_ia32_stmxcsr();
     r.u = pp_fma_bits(x.u, y.u, z.u, &mxcsr);
     __builtin_ia32_ldmxcsr(mxcsr);
