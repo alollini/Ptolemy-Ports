@@ -591,6 +591,8 @@ int pt_stand_window_main(PtStandWindow *w) {
         SDL_Event e;
         int got = SDL_WaitEventTimeout(&e, 16);
         for (; got; got = SDL_PollEvent(&e)) {
+            if (pp_clipboard(&e, win))
+                continue;
             if (e.type == ended)
                 run = 0;
             else if (e.type == ended + 1) { /* pp_tell */

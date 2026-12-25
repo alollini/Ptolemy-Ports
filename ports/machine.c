@@ -22,6 +22,7 @@
 #include <string.h>
 #include <unistd.h>
 
+extern int pp_no_accelerator; /* special.h */
 static uint8_t pp_fw_read(PtFwCfg *f);
 static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value);
 static PtNetIo pp_user_net_io(PtUserNet *h);
@@ -63,6 +64,7 @@ static uint8_t pp_fw_read(PtFwCfg *f) {
     if (f->selector == PT_FW_BLOB && f->offset == f->blob_len + 4 && picture_only()) {
         pt_write_le(config[14], 4, 0x00021002); /* ATI, and a device 2 that never was */
         pt_write_le(config[14] + 0x2c, 4, 0x00021002);
+        pp_no_accelerator = 1;
     }
     return v;
 }

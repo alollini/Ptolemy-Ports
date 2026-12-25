@@ -47,7 +47,11 @@ __attribute__((ms_abi, used, noinline)) static double fma_lost(double a, double 
  * and sum are each half a unit off at most. With some lost, the sum is exact and only the product is off, by half of its own
  * unit at most; the sum and the halves are multiples of that unit as long as 10 bits at most are lost (b less than 2^9 times
  * the result). With more, the way above. */
+/* The old unit stops for 300 ns at an infinity, a "not a number", or a result too small or too large. An ordinary product and
+ * sum tell first; those go the exact way. */
 #define FMA_DOUBLE                                                                                                          \
+    "movapd %xmm0, %xmm3\n\tmulsd %xmm2, %xmm3\n\taddsd %xmm1, %xmm3\n\tmovq %xmm3, %rax\n\taddq %rax, %rax\n\t"               \
+    "leaq -1(%rax), %rdx\n\tshrq $53, %rax\n\tsubl $1, %eax\n\tcmpl $2046, %eax\n\tjae 3f\n\t4: "                           \
     "subq $40, %rsp\n\tmovsd %xmm0, (%rsp)\n\tmovsd %xmm2, 8(%rsp)\n\tmovsd %xmm1, 16(%rsp)\n\t"                              \
     "fldl (%rsp)\n\tfmull 8(%rsp)\n\tfaddl 16(%rsp)\n\tfstl 24(%rsp)\n\tfstpt (%rsp)\n\t"                                     \
     "movl (%rsp), %edx\n\taddl $-1023, %edx\n\tandl $2047, %edx\n\tcmpl $2, %edx\n\t"                                         \
@@ -56,7 +60,7 @@ __attribute__((ms_abi, used, noinline)) static double fma_lost(double a, double 
     "movapd %xmm3, %xmm0\n\tret\n\t"                                                                                       \
     "2: pushq %rcx\n\tpushq %r8\n\tpushq %r9\n\tpushq %r10\n\tpushq %r11\n\tsubq $32, %rsp\n\tcall pp_fma_lost\n\t"          \
     "addq $32, %rsp\n\tpopq %r11\n\tpopq %r10\n\tpopq %r9\n\tpopq %r8\n\tpopq %rcx\n\tret\n\t"                              \
-    "1: " FMA_EXACT
+    "3: cmpq $-1, %rdx\n\tje 4b\n\t1: " FMA_EXACT
 ASM_FN(fmadd_double) { __asm__(FMA_DOUBLE); }
 ASM_FN(fmsub_double) { __asm__(MINUS_B FMA_DOUBLE); }
 

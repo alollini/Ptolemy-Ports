@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Ptolemy-Ports: Ptolemy Tools in the guest, asked through the engine's own channel (src/agent.c) as the Mac's window does:
- * the Unix folder (nfs.c) mounted at each login, and files dropped on the window copied to the desktop. One thread, which
- * sleeps between two looks. */
+ * the Unix folder (nfs.c) mounted at each login, files dropped on the window copied to the desktop, and the clipboard. One
+ * thread, which sleeps between two looks. */
 #include "nfs.h"
 #include "tools.h"
 #include <SDL.h>
@@ -19,6 +19,8 @@
 static char channel[104], *queue[32];
 static unsigned first, last; /* files that wait: first to last - 1 */
 static int wanted, mounted;  /* the volume */
+static char *clip; /* text of this computer on its way to the guest */
+static int clip_ask; /* the guest's text is wanted */
 static SDL_mutex *lock;
 static SDL_cond *news;
 
@@ -28,34 +30,40 @@ static int all(int s, void *p, size_t n, int out) {
             return 0;
     return 1;
 }
-/* One request: 0 how are you, 1 run this command, 2 take this file (its path, its name). What the guest said is in answer;
- * the result is the command's (0: well), -1 without one. */
-static int ask(uint32_t request, const char *const *text, uint32_t n, uint32_t seconds, char answer[1024]) {
-    static uint8_t b[16384];
-    uint32_t h[4], at = 0;
+/* One request, its body at b. What the guest said is in answer (size bytes, a zero at the end); the result is the command's
+ * (0: well), -1 without one. */
+static int request(uint32_t what, void *b, uint32_t n, uint32_t seconds, char *answer, uint32_t size) {
+    uint32_t h[4];
     struct sockaddr_un a = {.sun_family = AF_UNIX};
-    struct timeval t = {.tv_sec = request == 2 ? 0 : seconds + 15}; /* a file: as long as the guest takes pieces */
+    struct timeval t = {.tv_sec = what == 2 ? 0 : seconds + 15}; /* a file: as long as the guest takes pieces */
     int s = socket(AF_UNIX, SOCK_STREAM, 0), result = -1;
     *answer = 0;
-    if (request == 1)
-        h[0] = htonl(n), memcpy(b, h, 4), at = 4;
+    memcpy(h, "PTA1", 4), h[1] = htonl(what), h[2] = htonl(n), h[3] = htonl(seconds);
+    strcpy(a.sun_path, channel);
+    if (s >= 0 && !setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t) && !connect(s, (struct sockaddr *)&a, sizeof a) &&
+        all(s, h, 16, 1) && all(s, b, n, 1) && all(s, h, 16, 0) && !memcmp(h, "PTA1", 4)) {
+        uint32_t k = ntohl(h[3]) < size ? ntohl(h[3]) : size - 1;
+        if (all(s, answer, k, 0))
+            answer[k] = 0, result = h[1] ? -1 : (int)ntohl(h[2]);
+    }
+    if (s >= 0)
+        close(s);
+    return result;
+}
+/* 0 how are you, 1 run this command, 2 take this file (its path, its name); the first line of the answer. */
+static int ask(uint32_t what, const char *const *text, uint32_t n, uint32_t seconds, char answer[1024]) {
+    static uint8_t b[16384];
+    uint32_t h, at = 0;
+    if (what == 1)
+        h = htonl(n), memcpy(b, &h, 4), at = 4;
     for (uint32_t i = 0; i < n; i++) {
         size_t k = strlen(text[i]);
         if (at + k + 4 > sizeof b)
             k = 0;
-        h[0] = htonl((uint32_t)k), memcpy(b + at, h, 4), memcpy(b + at + 4, text[i], k);
+        h = htonl((uint32_t)k), memcpy(b + at, &h, 4), memcpy(b + at + 4, text[i], k);
         at += (uint32_t)k + 4;
     }
-    memcpy(h, "PTA1", 4), h[1] = htonl(request), h[2] = htonl(at), h[3] = htonl(seconds);
-    strcpy(a.sun_path, channel);
-    if (s >= 0 && !setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t) && !connect(s, (struct sockaddr *)&a, sizeof a) &&
-        all(s, h, 16, 1) && all(s, b, at, 1) && all(s, h, 16, 0) && !memcmp(h, "PTA1", 4)) {
-        uint32_t k = ntohl(h[3]);
-        if (all(s, answer, k < 1023 ? k : 1023, 0))
-            answer[k < 1023 ? k : 1023] = 0, result = h[1] ? -1 : (int)ntohl(h[2]);
-    }
-    if (s >= 0)
-        close(s);
+    int result = request(what, b, at, seconds, answer, 1024);
     answer[strcspn(answer, "\r\n")] = 0;
     return result;
 }
@@ -86,6 +94,75 @@ static void send_file(const char *file, char answer[1024]) {
     }
     pp_tell(NULL, 0);
 }
+/* The clipboard, text only. When the window comes to the front, and at each copy made elsewhere while it is there, this
+ * computer's text goes to the guest; when the window leaves the front, the guest's comes here, if keys or buttons were used
+ * meanwhile. What the other side has already is not sent again: there it may have styles, or a picture beside it. */
+enum { CLIP_MAX = 1 << 20 }; /* the channel's limit */
+static void clip_to_guest(char *text) {
+    char answer[256];
+    int e = request(3, text, (uint32_t)strlen(text), 30, answer, sizeof answer);
+    if (e)
+        fprintf(stderr, "clipboard: not sent: %s\n", *answer ? answer : "no answer");
+    free(text);
+}
+static Uint32 clip_event;
+static void clip_from_guest(void) {
+    static uint8_t body[256];
+    static const char *const command[] = {"/bin/sh", "-c", /* in UTF-8 */
+            "LANG=en_US.UTF-8 __CF_USER_TEXT_ENCODING=`printf 0x%X $UID`:0x8000100:0x8000100 exec pbpaste"};
+    uint32_t n = 4, h = htonl(3);
+    memcpy(body, &h, 4);
+    for (int i = 0; i < 3; i++) {
+        uint32_t k = (uint32_t)strlen(command[i]);
+        h = htonl(k), memcpy(body + n, &h, 4), memcpy(body + n + 4, command[i], k), n += k + 4;
+    }
+    char *text = malloc(CLIP_MAX + 1);
+    if (text && !request(1, body, n, 30, text, CLIP_MAX + 1) && *text) {
+        for (char *p = text; *p; p++) /* a program of Mac OS 9 */
+            *p = *p == '\r' ? '\n' : *p;
+        SDL_Event e = {.type = clip_event};
+        e.user.data1 = text;
+        if (SDL_PushEvent(&e) == 1)
+            return;
+    }
+    free(text);
+}
+/* The window's thread, every event. 1: it was ours. */
+int pp_clipboard(const SDL_Event *e, SDL_Window *win) {
+    static char *both; /* the text both sides have */
+    static int fresh, used; /* something was copied here since the last look; keys or buttons since the window came to the front */
+    if (!lock)
+        return 0;
+    if (e->type == clip_event) { /* the guest's. Something copied here since then goes first */
+        char *text = e->user.data1;
+        if (!fresh && !(both && !strcmp(text, both)) && !SDL_SetClipboardText(text))
+            SDL_free(both), both = SDL_strdup(text);
+        free(text);
+        return 1;
+    }
+    int focus = e->type == SDL_WINDOWEVENT ? e->window.event : 0;
+    used |= e->type == SDL_KEYDOWN || e->type == SDL_MOUSEBUTTONUP;
+    fresh |= e->type == SDL_CLIPBOARDUPDATE;
+    if (focus == SDL_WINDOWEVENT_FOCUS_LOST && used) {
+        SDL_LockMutex(lock);
+        used = 0, clip_ask = 1;
+        SDL_CondSignal(news);
+        SDL_UnlockMutex(lock);
+    } else if (focus == SDL_WINDOWEVENT_FOCUS_GAINED ||
+               (e->type == SDL_CLIPBOARDUPDATE && SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS)) {
+        char *text = SDL_GetClipboardText();
+        fresh = 0;
+        if (text && *text && strlen(text) <= CLIP_MAX && !(both && !strcmp(text, both))) {
+            SDL_LockMutex(lock);
+            free(clip), clip = strdup(text), clip_ask = 0;
+            SDL_CondSignal(news);
+            SDL_UnlockMutex(lock);
+            SDL_free(both), both = text;
+        } else
+            SDL_free(text);
+    }
+    return 0;
+}
 static int follow(void *unused) {
     char answer[1024];
     for (int there = 0, wait = 5, told = 0;;) {
@@ -96,8 +173,16 @@ static int follow(void *unused) {
             mounted = 0, wait = 5; /* a login: volumes of the last one are gone */
         there = now;
         int mount = there && wanted && !mounted;
-        char *file = first == last ? NULL : queue[first % 32];
+        char *file = first == last ? NULL : queue[first % 32], *text = there ? clip : NULL;
+        int paste = there && clip_ask;
+        clip_ask = 0;
+        if (text)
+            clip = NULL; /* without the guest it waits */
         SDL_UnlockMutex(lock);
+        if (text)
+            clip_to_guest(text);
+        if (paste)
+            clip_from_guest();
         if (mount) {
             int e = mount_folder(answer);
             SDL_LockMutex(lock);
@@ -124,7 +209,7 @@ static int follow(void *unused) {
             SDL_UnlockMutex(lock);
         }
         SDL_LockMutex(lock);
-        if (first == last)
+        if (first == last && !clip_ask && !(there && clip))
             SDL_CondWaitTimeout(news, lock, (Uint32)wait * 1000);
         SDL_UnlockMutex(lock);
     }
@@ -134,6 +219,7 @@ void pp_tools_start(const char *path) {
     if (strlen(path) >= sizeof channel)
         return;
     strcpy(channel, path);
+    clip_event = SDL_RegisterEvents(1);
     lock = SDL_CreateMutex(), news = SDL_CreateCond();
     SDL_DetachThread(SDL_CreateThread(follow, "tools", NULL));
 }
@@ -159,4 +245,5 @@ int pp_tools_send(const char *file) {
 void pp_tools_start(const char *path) { (void)path; }
 void pp_tools_mount(void) {}
 int pp_tools_send(const char *file) { return (void)file, 0; }
+int pp_clipboard(const SDL_Event *e, SDL_Window *win) { return (void)e, (void)win, 0; }
 #endif
