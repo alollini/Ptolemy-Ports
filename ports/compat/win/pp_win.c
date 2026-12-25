@@ -26,6 +26,28 @@
 #define O_DIRECTORY 0x10000000
 #define SOCK(fd) ((SOCKET)((fd) - PP_SOCKET))
 
+/* MinGW's fmaf() rounds twice (vmaddfp and vnmsubfp left to the interpreter: 134 cases of SSS's probe wrong in the last place),
+ * its fma() is wrong when the product is next to nothing: a program's own functions are taken before its library's. */
+uint64_t pp_fma_bits(uint64_t a, uint64_t c, uint64_t b, uint32_t *mxcsr) __attribute__((sysv_abi)); /* fma-bits.c */
+typedef union { double d; uint64_t u; } Bits;
+double fma(double a, double c, double b) {
+    Bits x = {a}, y = {c}, z = {b}, r;
+    if (!(a - a == 0 && c - c == 0 && b - b == 0)) /* an infinity, or not a number */
+        return a * c + b;
+    uint32_t mxcsr = __builtin_ia32_stmxcsr();
+    r.u = pp_fma_bits(x.u, y.u, z.u, &mxcsr);
+    __builtin_ia32_ldmxcsr(mxcsr);
+    return r.d;
+}
+float fmaf(float a, float c, float b) { /* to nearest: the product is exact, the sum made odd if it lost something */
+    double p = (double)a * c, t, lost;
+    Bits s = {p + b};
+    t = s.d - p, lost = (p - (s.d - t)) + (b - t);
+    if ((lost > 0 || lost < 0) && !(s.u & 1)) /* not for an infinity: there it is not a number */
+        s.u += (lost > 0) == (s.d > 0) ? 1 : UINT64_MAX;
+    return (float)s.d;
+}
+
 static int fail(int e) { return errno = e, -1; }
 static int win_fail(void) {
     switch (GetLastError()) {

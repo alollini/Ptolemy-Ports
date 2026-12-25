@@ -50,6 +50,9 @@ extern uintptr_t pt_jit_flat_base;
 /* 0: CPU.icount is not kept (statistics and tests only). Counting makes each block wait for the one before, 5 cycles on the
  * processors of the Mac Pro 2013 and the mini 2012. */
 extern int pt_jit_count;
+/* 1: each block writes its address in CPU.pc when it starts, for a profile taken by another thread and for a fault's report. */
+extern int pt_jit_pc;
+int pt_jit_has_code(uint32_t address);
 /* The Mac's calls to its host, words of operation 6 (SSS): special.h. */
 extern int (*pt_jit_call)(CPU *c, uint32_t instruction);
 enum {

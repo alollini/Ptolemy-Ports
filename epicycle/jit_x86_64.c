@@ -256,6 +256,7 @@ static int hvf_mode;
 int pt_jit_flat; /* Ptolemy-Ports: the common engine (exec_backend.h) */
 uintptr_t pt_jit_flat_base;
 int pt_jit_count = 1;
+int pt_jit_pc; /* CPU.pc: the block that runs, always (exec_backend.h) */
 static int hvf_invpcid;
 static int64_t jit_hv_delta;
 
@@ -2141,6 +2142,11 @@ static int cmp_mem_site(const void *k, const void *elem) {
 const X64MemSite *pt_x64_jit_find_mem_site(uint64_t rip) {
     size_t n = atomic_load_explicit(&g_n_mem_sites, memory_order_acquire);
     return (const X64MemSite *)bsearch(&rip, g_mem_sites, n, sizeof g_mem_sites[0], cmp_mem_site);
+}
+
+/* The page of this address (the Mac's, physical) has had translated code: a program that changes a lot of memory asks first. */
+int pt_jit_has_code(uint32_t address) {
+    return codemap[address >> 12];
 }
 
 uint32_t pt_x64_jit_code_gen(void) {
@@ -5214,8 +5220,13 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                 x64_mov_rr32(b, X64_RAX, ra);
                 x64_neg_r32(b, X64_RAX);
             } else if (xo9 == 235) { /* mullw */
-                x64_movsxd_r64_r32(b, X64_RAX, ra);
-                x64_movsxd_r64_r32(b, X64_RDX, rb);
+                if (oe) {
+                    x64_movsxd_r64_r32(b, X64_RAX, ra);
+                    x64_movsxd_r64_r32(b, X64_RDX, rb);
+                } else { /* the low half is the same without the sign, and these two moves cost nothing */
+                    x64_mov_rr32(b, X64_RAX, ra);
+                    x64_mov_rr32(b, X64_RDX, rb);
+                }
                 x64_imul_rr64(b, X64_RAX, X64_RDX);
                 if (oe) {
                     x64_movsxd_r64_r32(b, X64_RDX, X64_RAX);
@@ -7299,6 +7310,8 @@ static int compile_pass(X64Ctx *ctx, const uint8_t *page_host, uint8_t **out_ent
     size_t jbudget = x64_jcc_rel32(&ctx->b, X64_CC_LE);
     x64_cmp_mi32(&ctx->b, X64_RBP, CPU_OFF(irq), 0);
     size_t jirq = x64_jcc_rel32(&ctx->b, X64_CC_NE);
+    if (pt_jit_pc)
+        x64_mov_mi32(&ctx->b, X64_RBP, CPU_OFF(pc), pc);
     if (ctx->loop_ok)
         loop_prologue(ctx);
 
