@@ -67,6 +67,7 @@ void pp_arc4random_buf(void *p, size_t n);
 #define PROT_EXEC 4
 #define MAP_PRIVATE 2
 #define MAP_ANON 0x20
+#define MAP_ANONYMOUS MAP_ANON
 #define MAP_NORESERVE 0x4000
 #define MAP_FAILED ((void *)-1)
 void *pp_mmap(void *at, size_t n, int prot, int flags, int fd, int64_t off);
