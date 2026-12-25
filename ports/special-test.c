@@ -56,6 +56,10 @@ int main(void) {
             continue; /* infinity by zero is no division by zero: the interpreter leaves the target as it was */
         int here = pp_fp(&b, in);
         memcpy(r, &a.fpr[3], 8), memcpy(r + 1, &b.fpr[3], 8);
+#ifdef _WIN32
+        if (op > 27 && (x[0] >> 52 & 2047) + (x[2] >> 52 & 2047) < 1100) /* a product next to nothing: its library's fma() is wrong */
+            continue;
+#endif
         if (r[0] == r[1] && (r[0] << 1 == (single || op == 12 ? 0x3810000000000000 : 0x0010000000000000) << 1) && (a.fpscr ^ b.fpscr) & 0x08000000) {
             edge++; /* the least ordinary number, reached by the rounding: too small before it for a PowerPC, not for Intel */
             continue;

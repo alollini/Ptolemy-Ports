@@ -139,15 +139,18 @@ static char *write_apart(char *t, uint32_t c) {
     }
     return write_letter(t, c);
 }
-#ifdef _WIN32 /* characters that a name cannot have there: the ones macOS itself writes on such disks instead (SFM) */
-static const char refused[] = "\"*:<>?\\|";
+#ifdef _WIN32 /* characters that a name cannot have there, the last two at its end: macOS itself writes others on such disks (SFM) */
+static const char refused[] = "\"*:<>?\\| .";
+#define OF_ROOT "._\xEF\x80\xA9" /* "._." */
+#else
+#define OF_ROOT "._." /* what goes with the volume itself */
 #endif
 /* A name of this computer as Mac OS X writes it; to: four times its room. */
 static void name_for_mac(char *to, const char *name) {
     while (*name) {
         uint32_t c = letter(&name);
 #ifdef _WIN32
-        if (c >= 0xF020 && c < 0xF028)
+        if (c >= 0xF020 && c < 0xF02A)
             c = (uint8_t)refused[c - 0xF020];
 #endif
         to = write_apart(to, c);
@@ -156,6 +159,9 @@ static void name_for_mac(char *to, const char *name) {
 }
 static void name_for_here(char *to, const char *name) {
     char *last = NULL; /* where the last letter began: a mark may join it */
+#ifdef _WIN32
+    int folder = !strcmp(name, ".") || !strcmp(name, "..");
+#endif
     uint32_t before = 0;
     while (*name) {
         uint32_t c = letter(&name), whole = 0;
@@ -168,7 +174,7 @@ static void name_for_here(char *to, const char *name) {
             whole = before + c - 0x11A7;
 #ifdef _WIN32
         const char *no = c < 0x80 ? strchr(refused, (int)c) : NULL;
-        if (no)
+        if (no && (no < refused + 8 || (!*name && !folder)))
             c = 0xF020 + (uint32_t)(no - refused);
 #endif
         if (!whole)
@@ -262,7 +268,7 @@ static char *written(uint32_t n, const char *name, int out) {
     return memcpy(p - k, root, k);
 }
 static int stays_out(uint32_t n, const char *name) {
-    static const char *const always[] = {"._.", ".VolumeIcon.icns", "._.VolumeIcon.icns", ".metadata_never_index"};
+    static const char *const always[] = {OF_ROOT, ".VolumeIcon.icns", "._.VolumeIcon.icns", ".metadata_never_index"};
     for (int i = 0; n < VOLUMES && i < 4; i++)
         if (!strcmp(name, always[i]))
             return 1;
@@ -335,7 +341,7 @@ static void settle(uint32_t n) {
 #endif
         return;
     }
-    if (!outside || strncmp(name, "._", 2) || !strcmp(name, "._.") || !pp_companion_matters(from, its))
+    if (!outside || strncmp(name, "._", 2) || !strcmp(name, OF_ROOT) || !pp_companion_matters(from, its))
         return;
     char *to = written(n, NULL, 0);
     if (!rename(from, to))
@@ -921,7 +927,7 @@ int pp_nfs_open(int i, const char *folder, int complete, const char *out) {
         for (int k = 0; k < VOLUMES; k++) /* two folders of the same name */
             same += k != i && !strncmp(volume[k].name, name, strlen(name)) && strchr(" ", volume[k].name[strlen(name)]);
         snprintf(v->name, sizeof v->name, same > 1 ? "%s %d" : "%s", name, same);
-        char *icon = written((uint32_t)i, "._.", 1);
+        char *icon = written((uint32_t)i, OF_ROOT, 1);
         make_way(icon);
         pp_companion_icon(icon);
         close(open(written((uint32_t)i, ".metadata_never_index", 1), O_WRONLY | O_CREAT | O_CLOEXEC, 0644));

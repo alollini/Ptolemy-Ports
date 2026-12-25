@@ -242,7 +242,7 @@ int main(void) {
     CHECK(in_folder(top, list) == 6 && strstr(list, "e\xCC\x81te\xCC\x81.txt|") && strstr(list, "moved|"));
     /* what Mac OS keeps beside its files */
     snprintf(out, sizeof out, "%s", volume[0].out);
-    CHECK(is_there(out, "", "._.") && !find(top, "._.") && in_folder(top, list) == 6 && strstr(list, "|._.|")); /* seen by the Mac */
+    CHECK(is_there(out, "", OF_ROOT) && !find(top, "._.") && in_folder(top, list) == 6 && strstr(list, "|._.|")); /* seen by the Mac */
     CHECK(!make(top, ".VolumeIcon.icns", 0) && !is_there(here_is, "", ".VolumeIcon.icns") && is_there(out, "", ".VolumeIcon.icns"));
     CHECK(!make(top, "a.txt", 0) && !companion(top, "._a.txt", "TEXTttxt", 0x100, NULL) && !is_there(here_is, "", "._a.txt") && is_there(out, "", "._a.txt"));
     CHECK(!make(top, "a.jpg", 0) && !companion(top, "._a.jpg", "JPEG8BIM", 0x100, "ICN#") && !is_there(here_is, "", "._a.jpg") && !find(top, "._a.jpg"));
