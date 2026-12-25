@@ -277,6 +277,11 @@ int main(void) {
     CHECK(!ask(0) && (a_end += 88, r()) == 8 && (a_end += 8, !memcmp(a_end, "APPLnew!", 8)));
     call(100003, 3, 12), file(work_top), name("._App");
     CHECK(!ask(0) && !in_file(its) && find(work_top, "._App") == 2);
+    snprintf(its, sizeof its, "%s/here", work_is); /* a file of this computer, renamed there before its companion was ever asked for */
+    fclose(fopen(its, "w"));
+    CHECK(!setxattr(its, "user.fork", "a fork of its own, 46 bytes at least, as any fork", 49, 0));
+    call(100003, 3, 14), file(work_top), name("here"), file(work_top), name("Here");
+    CHECK(!ask(0) && !find(work_top, "._here")); /* otherwise Mac OS X removes "._Here" */
 #endif
     CHECK(!make(work_top, ".DS_Store", 0) && is_there(work_is, "", ".DS_Store") && !make(work_top, "._.VolumeIcon.icns", 0) && !is_there(work_is, "", "._.VolumeIcon.icns"));
     f = there, old = d;

@@ -13,11 +13,15 @@
  * A network card that loses nothing. It keeps ten packets or so until the guest takes them, and of what came faster half
  * was lost and sent again. The others now wait in the network's queue: the card asks for them as soon as it has room.
  *
+ * A USB disk that can be written: a real disk of this computer (usbdisk.cpp). Upstream only reads those it is given.
+ *
  * "Restart" in Mac OS X reads the settings again: the program starts anew by itself, as main.c does, not with its old options. */
+#include "devices.h"
 #include "net_user.h"
 #include "nfs.h"
 #include "nvram.h"
 #include "platform.h"
+#include "usbdisk.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +40,16 @@ static int start_anew(const char *path, char *const *options) {
 #define pt_user_net_io pp_user_net_io
 #undef execv
 #define execv start_anew
+static int pp_write;         /* the USB disk being put in is one to be written */
+static PtBlock *pp_written;
+static PtBlock *pp_block_open(const char *path, int writable, PtEvent *done) {
+    int real = !writable && pp_write && !strncmp(path, "/dev/fd/", 8);
+    PtBlock *b = pt_block_open(path, real ? 1 : writable, done);
+    pp_written = real ? b : pp_written;
+    return b;
+}
+#define pt_block_open pp_block_open
+#define pt_devices_storage(d, block, read_only, old) pt_devices_storage(d, block, (read_only) && !((block) && (block) == pp_written), old)
 #define main pt_engine_main
 #include "../src/firmware.c"
 #undef main
@@ -88,4 +102,15 @@ static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value) {
 uint8_t *pp_guest_ram(uint64_t *size) { /* nfs.c */
     *size = guest_ram_bytes;
     return cpu0 ? cpu0->preg[0].host : NULL;
+}
+int pp_media(const char *path, int slot, int write) { /* usbdisk.h. Mac OS X offers to erase a disk that it cannot read */
+    if (path && slot && pt_block_media(path) != PT_MEDIA_DISK)
+        return EINVAL;
+    pp_write = write;
+    int e = media_change(path, slot);
+    pp_write = 0;
+    return e;
+}
+int pp_media_state(int slot) {
+    return !media_now[slot] ? PP_MEDIA_NONE : slot && !peripherals.storage.scsi.present ? PP_MEDIA_EJECTED : PP_MEDIA_THERE;
 }

@@ -6,6 +6,7 @@
 #include "nfs.h"
 #include "settings.h"
 #include "tools.h"
+#include "usbdisk.h"
 #include "version.h"
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
@@ -37,8 +38,10 @@ static const char FIRST[] =
         "# extfs, extfs2, extfs3... extfs8: folders of this computer that Mac OS X shows on its desktop, under their own names.\n"
         "# extfsall, extfs2all... true: a folder for work, with all that Mac OS keeps beside its files (types, labels, resource\n"
         "# forks); otherwise only what would be lost goes in it, the rest in \"beside\" next to this file: for Dropbox.\n"
+        "# usbdisk: the name (or the UUID) of a USB disk that the Mac uses itself, HFS+, plugged in now or later; \"*\" first: only read.\n"
         "disk\n"
         "cdrom\n"
+        "usbdisk\n"
         "bootcd false\n"
         "ramsize 1610612736\n"
         "cpu 7447a\n"
@@ -337,6 +340,7 @@ int main(int argc, char **argv) {
         ADD("--agent-socket"), ADD(tools), pp_tools_start(tools);
 #endif
     share();
+    pp_usb_start(pp_setting("usbdisk", ""));
     ADD("--of"), ADD("auto-boot?=true");
     if (!strcmp(pp_setting("jit", "true"), "false") || !can_translate())
         ADD("--interpreter"); /* one instruction after the other: slow, to compare when something goes wrong */

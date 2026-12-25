@@ -13,7 +13,7 @@
 static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"extfsall", "false"},
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
-	{"extfs8", ""}, {"extfs8all", "false"}, {"screen", "win/1024/768"}, {"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"},
+	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"screen", "win/1024/768"}, {"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"},
 	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"jit", "true"}, {"nogui", "false"}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
@@ -98,6 +98,12 @@ void pane_of_disks(void)
 	if (ImGui::Button("New Disk..."))
 		picker_open("disk", "New disk", now["disk"], PICK_NEW_DISK);
 	tip("An empty disk, for an installation: Disk Utility, in the installer's Utilities menu, erases it first");
+#ifndef _WIN32
+	static const std::vector<std::string> usb = usb_volume_names();
+	label("USB disk:");
+	suggest_field("##usbdisk", "usbdisk", usb, "A real disk, Mac OS Extended, that the Mac itself reads and writes, plugged in now or "
+		"during a session: its name (or its UUID). \"*\" before the name: only read");
+#endif
 	ImGui::SeparatorText("Shared folders");
 	static const Choice kinds[] = {{"false", "Clean: for Dropbox"}, {"true", "For work: complete"}};
 	bool empty = false;

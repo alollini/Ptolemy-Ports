@@ -279,7 +279,7 @@ static void make_way(char *p) { /* the folders that lead to it */
 static int in_file(const char *its) { /* anything? */
     return getxattr(its, XATTR_FINDERINFO_NAME, NULL, 0, 0, 0) > 0 || getxattr(its, XATTR_RESOURCEFORK_NAME, NULL, 0, 0, 0) > 0;
 }
-static void from_file(const char *its, const char *view) { copyfile(its, view, NULL, COPYFILE_PACK | COPYFILE_XATTR); }
+static void from_file(const char *its, const char *view) { unlink(view), copyfile(its, view, NULL, COPYFILE_PACK | COPYFILE_XATTR); }
 static int into_file(const char *view, const char *its) { return copyfile(view, its, NULL, COPYFILE_UNPACK | COPYFILE_XATTR); }
 static void out_of_file(const char *its) { removexattr(its, XATTR_FINDERINFO_NAME, 0), removexattr(its, XATTR_RESOURCEFORK_NAME, 0); }
 #define IN_FILES 1
