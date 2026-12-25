@@ -22,7 +22,8 @@ round (the sections touched + one changelog line).
 
 ## Thrift (Alex)
 - GitHub: a push builds nothing. One workflow, started by Alex only, when
-  there is a version to try. Downloads kept 3 days. No Git LFS.
+  there is a version to try. Downloads kept 3 days. No Git LFS. "m4" in it
+  is a trial for Alex alone, never in a release without his yes.
 - Tokens: read the lines needed, not whole files; tests print one line when
   they pass. Mechanical conversions: Sonnet. Design and bugs: Opus.
 - Energy: the engine sleeps when the guest does; the window draws only what
@@ -31,14 +32,24 @@ round (the sections touched + one changelog line).
 ## Versions
 p1, p2, p3... The number is in ports/version.h; notes in
 docs/release-notes/pN.md; how, in docs/manual.txt, section 6. Before a push
-that carries a version: ports/smoke.sh, ports/tests.sh and
-ports/lab/tiger.sh in the lab, then Tiger's own crash reports after a few
-starts (manual, section 2): none is the only good number.
+that carries a version, in the lab: ports/smoke.sh, ports/tests.sh,
+ports/lab/banc-commun/banc.sh (each line 0.90 at least of the better of SSS
+and PP, the probe at 0), then ports/lab/lab.sh crashes 8: none is the only
+good number.
 
 ## Threads
 docs/threads.txt is this project's mailbox, same format as SSS's. Each
-thread writes only in its own repository. Start of a round: read SSS's
-docs/threads.txt; end of a round: write here what changes for others.
+thread writes only in its own repository. Start of a round: read the
+others' (all of alollini); end of a round: write here what changes for them.
+- ShapeShiftShaver: docs/threads.txt
+- espacelollini-gaia-voyage-dev: FILS.txt
+- classic-mac-tools: ux-fixer/FILS.txt (branch ux-fixer-d11) and
+  plume/FILS.txt (branch plume-web-hote)
+One piece, one home: PP the PowerPC to x86-64 engine and the Windows program
+made on Debian; SSS the probe, the G4's tables, the settings window, the real
+USB disks, the "._" files, the clipboard, the OpenGL loader. The other copies
+without touching, and asks by mailbox. Coordination sends "ORCHESTRE" files
+through Alex. Names kept for a common door: SSSi, SSSw, SSSh.
 
 ## Alex
 - Answers in French, .txt files rather than .md, reasons and confidence

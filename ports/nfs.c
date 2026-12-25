@@ -198,6 +198,8 @@ static struct volume {
     char name[256];                     /* "": no such volume */
     int complete, fresh; /* fresh: being mounted */
 } volume[VOLUMES];
+#define ABOUT "Ptolemy-Ports.txt"
+char pp_nfs_about[201];
 static uint32_t owner = 501, group = 20; /* every file belongs to the user who mounts the volume */
 
 static uint32_t *place(uint32_t up, const char *name) {
@@ -268,8 +270,8 @@ static char *written(uint32_t n, const char *name, int out) {
     return memcpy(p - k, root, k);
 }
 static int stays_out(uint32_t n, const char *name) {
-    static const char *const always[] = {OF_ROOT, ".VolumeIcon.icns", "._.VolumeIcon.icns", ".metadata_never_index"};
-    for (int i = 0; n < VOLUMES && i < 4; i++)
+    static const char *const always[] = {OF_ROOT, ".VolumeIcon.icns", "._.VolumeIcon.icns", ".metadata_never_index", ABOUT, ("._" ABOUT)};
+    for (unsigned i = 0; n < VOLUMES && i < sizeof always / sizeof *always; i++)
         if (!strcmp(name, always[i]))
             return 1;
     return !volume[volume_of(n)].complete && (!strncmp(name, "._", 2) || !strcmp(name, ".DS_Store"));
@@ -929,8 +931,11 @@ int pp_nfs_open(int i, const char *folder, int complete, const char *out) {
         snprintf(v->name, sizeof v->name, same > 1 ? "%s %d" : "%s", name, same);
         char *icon = written((uint32_t)i, OF_ROOT, 1);
         make_way(icon);
-        pp_companion_icon(icon);
+        pp_companion_make(icon, 0);
         close(open(written((uint32_t)i, ".metadata_never_index", 1), O_WRONLY | O_CREAT | O_CLOEXEC, 0644));
+        FILE *about = *pp_nfs_about ? fopen(written((uint32_t)i, ABOUT, 1), "w") : NULL;
+        if (about)
+            fputs(pp_nfs_about, about), fclose(about), pp_companion_make(written((uint32_t)i, "._" ABOUT, 1), 1);
     }
     pthread_t t;
     if (!e && full && listening == NOBODY &&

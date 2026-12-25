@@ -9,7 +9,7 @@
 static int in_file(const char *its) { return getxattr(its, "user.info", NULL, 0) > 0 || getxattr(its, "user.fork", NULL, 0) > 0; }
 static void from_file(const char *its, const char *view) {
     static uint8_t b[8192];
-    remove(view), pp_companion_icon(view);
+    remove(view), pp_companion_make(view, 0);
     FILE *f = fopen(view, "r+b");
     memset(b, 0, sizeof b);
     if (getxattr(its, "user.info", b, 32) >= 0)
@@ -150,7 +150,7 @@ static uint32_t companion(File folder, const char *its, const char *type, int fl
     static uint8_t b[8192];
     uint32_t e, n = resource ? 0xEE2 + 256 + 16 + 50 : 4096;
     snprintf((char *)b, 100, "%s", "icon.tmp");
-    pp_companion_icon("icon.tmp");
+    pp_companion_make("icon.tmp", 0);
     FILE *f = fopen("icon.tmp", "rb");
     CHECK(f && fread(b, 1, 4096, f) == 4096 && !fclose(f) && !remove("icon.tmp"));
     memcpy(b + 50, type, 8), b[58] = (uint8_t)(flags >> 8), b[59] = (uint8_t)flags;
@@ -289,7 +289,11 @@ int main(void) {
     call(100003, 3, 1), file(d);
     CHECK(ask(0) == STALE && !find(top, "three") && !memcmp(&there, &old, 8)); /* one folder changes, the other stays */
     snprintf(out, sizeof out, "%s/", full), free(full);
+    strcpy(pp_nfs_about, "Ptolemy-Ports, a test"); /* what a program of the Mac reads to know where it is */
     CHECK(!pp_nfs_open(1, here_is, 0, out) && !strcmp(volume[1].name + strlen(here_is), " 2"));
+    CHECK(!find(work_top, "._" ABOUT) && !find(work_top, ABOUT) && !is_there(here_is, "", ABOUT));
+    call(100003, 3, 6), file(there), w(0), w(0), w(100);
+    CHECK(!ask(0) && (a_end += 88, r()) == 21 && r() == 1 && r() == 21 && !memcmp(a_end, "Ptolemy-Ports, a test", 21));
 #ifdef _WIN32
     CHECK(!make(top, "a:b?", 0) && in_folder(top, list) > 5 && !find(top, "a:b?")); /* names that Windows refuses */
     call(100003, 3, 12), file(top), name("a:b?");

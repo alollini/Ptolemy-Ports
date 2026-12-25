@@ -62,11 +62,13 @@ int pp_companion_whole(const char *file)
 		fclose(f);
 	return n && ad_parse_entries(h, n, (uint32)me.st_size, i, x, y);
 }
-void pp_companion_icon(const char *file)
+void pp_companion_make(const char *file, int hidden)
 {
 	uint8 b[AD_FILE_MIN], fi[32] = {0};
 	struct stat s;
-	ad_put16(fi + fdFlags, kHasCustomIcon);
+	if (hidden)
+		ad_put32(fi, FOURCC('T','E','X','T')), ad_put32(fi + fdCreator, FOURCC('t','t','x','t'));
+	ad_put16(fi + fdFlags, hidden ? kIsInvisible : kHasCustomIcon);
 	ad_header_init(b, fi);
 	FILE *f = stat(file, &s) ? fopen(file, "wb") : NULL;
 	if (f)

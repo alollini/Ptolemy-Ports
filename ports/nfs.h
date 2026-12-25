@@ -9,6 +9,7 @@ enum { PP_NFS_VOLUMES = 8 };
  * of this program, "/" at its end, for what stays out. 0 or an errno. */
 int pp_nfs_open(int i, const char *folder, int complete, const char *out);
 void pp_nfs_name(int i, char name[256]);         /* the folder's own name; "": no such volume */
+extern char pp_nfs_about[201]; /* a line for the Mac's programs, in Ptolemy-Ports.txt at the root of each volume; the Finder hides it */
 int pp_nfs_here(int fd, struct sockaddr_in *to); /* net.c: leads a connection for that address to the server; -1: none */
 uint8_t *pp_guest_ram(uint64_t *size); /* machine.c; NULL: no guest */
 /* companion.cpp */
@@ -17,7 +18,8 @@ extern "C" {
 #endif
 int pp_companion_matters(const char *file, const char *its); /* this "._" file holds what would be lost without it */
 int pp_companion_whole(const char *file);                    /* all that its beginning announces is in it */
-void pp_companion_icon(const char *file);                    /* writes the volume's "._.": it has an icon of its own */
+void pp_companion_make(const char *file, int hidden);        /* the volume's "._.": an icon of its own; hidden: a text not to be seen */
+void pp_computer(char line[201], const char *settings); /* computer.cpp: this program, this computer, these settings */
 #ifdef __cplusplus
 }
 #endif

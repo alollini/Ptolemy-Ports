@@ -5,6 +5,7 @@
 #include "block.h"
 #include "history.h"
 #include "nfs.h"
+#include "nvram.h"
 #include "settings.h"
 #include "tools.h"
 #include "usbdisk.h"
@@ -205,6 +206,23 @@ static int disk_is_full(int tries) { /* usbdisk.h: the thread that writes the gu
     SDL_Delay(1000);
     return !pp_stopping();
 }
+/* The memory that a Mac keeps without power (startup disk, sound level). The engine refuses to start with a damaged one, as a
+ * guest that crashes can leave it: then a new one, as with the keys Cmd, Option, P and R; the other is kept beside it. */
+static void look_at_nvram(const char *file) {
+    static PtNvram n;
+    char aside[PATH_MAX + 32];
+    unsigned changes;
+    FILE *f = fopen(file, "rb");
+    if (!f)
+        return;
+    size_t size = fread(n.data, 1, sizeof n.data, f);
+    fclose(f);
+    if (size == sizeof n.data && !pt_nvram_prepare(&n, 1, &changes))
+        return;
+    snprintf(aside, sizeof aside, "%s.damaged", file);
+    fprintf(stderr, "nvram: damaged, as after a crash; a new one\n");
+    rename(file, aside);
+}
 /* The path of a disk in the settings; without it, and said so, when it is not there (another drive unplugged). */
 static char *present(const char *name) {
     char text[PATH_MAX + 64], *path = strdup(pp_setting(name, ""));
@@ -217,6 +235,11 @@ static char *present(const char *name) {
     return path;
 }
 static int again; /* a first disk was dropped on the window: start with it */
+static unsigned ram_mb(void) {
+    unsigned long long bytes = strtoull(pp_setting("ramsize", "1610612736"), NULL, 10);
+    unsigned mb = (unsigned)(bytes <= 8192 ? bytes : bytes >> 20); /* bytes, as ShapeShiftShaver; a small number: MB */
+    return mb < 512 ? 512 : mb > 2048 ? 2048 : mb & ~63u;
+}
 static int is_folder(const char *path) { /* an ordinary one: a .sparsebundle is a folder too, with its bands in it */
     char bands[PATH_MAX + 8];
     struct stat st;
@@ -235,6 +258,8 @@ static void share(void) {
     static char now[PP_NFS_VOLUMES][PATH_MAX + 8];
     char beside[PATH_MAX + 8], want[PATH_MAX + 8];
     snprintf(beside, sizeof beside, "%sbeside/", folder);
+    snprintf(want, sizeof want, "%s ; %s ; %u MB", strcmp(pp_setting("jit", "true"), "false") ? "JIT" : "interpreter", pp_setting("cpu", "7447a"), ram_mb());
+    pp_computer(pp_nfs_about, want);
     for (int i = 0; i < PP_NFS_VOLUMES; i++) {
         const char *path = pp_setting(shared(i, ""), "");
         int all = yes(shared(i, "all"));
@@ -366,10 +391,7 @@ int main(int argc, char **argv) {
     snprintf(rom, sizeof rom, "%sopenbios-ppc", base);
     snprintf(nvram, sizeof nvram, "%snvram.bin", folder);
     snprintf(tools, sizeof tools, "%stools.%d", folder, (int)getpid());
-    unsigned long long bytes = strtoull(pp_setting("ramsize", "1610612736"), NULL, 10);
-    unsigned mb = (unsigned)(bytes <= 8192 ? bytes : bytes >> 20); /* bytes, as ShapeShiftShaver; a small number: MB */
-    mb = mb < 512 ? 512 : mb > 2048 ? 2048 : mb & ~63u;
-    snprintf(ram, sizeof ram, "%u", mb);
+    snprintf(ram, sizeof ram, "%u", ram_mb());
     unsigned w = 1024, h = 768;
     sscanf(pp_setting("screen", "win/1024/768"), "%*[^/]/%u/%u", &w, &h);
     snprintf(mode, sizeof mode, "%ux%u", w, h);
@@ -385,6 +407,7 @@ int main(int argc, char **argv) {
 #define ADD(x) a[n++] = (char *)(x)
     ADD("--rom"), ADD(rom), ADD("--radeon-fast"), ADD("--window"), ADD("--seconds"), ADD("0");
     ADD("--cpu"), ADD(cpu), ADD("--ram-mb"), ADD(ram), ADD("--nvram"), ADD(nvram);
+    look_at_nvram(nvram);
 #ifdef _WIN32 /* Ptolemy Tools' channel: a name from the root is asked, and means nothing there (compat/win/pp_win.c) */
     strcpy(tools, "//tools");
 #else
@@ -415,7 +438,7 @@ int main(int argc, char **argv) {
 #ifdef PP_M4
     ADD("--vram-mb"), ADD("128");
 #endif
-    fprintf(stderr, "Ptolemy-Ports " PP_VERSION "; settings: %s\n", settings);
+    fprintf(stderr, "%s\nsettings: %s\n", pp_nfs_about, settings);
     log_host();
     pp_on_full = disk_is_full;
     pp_history_start(disk, (unsigned)atoi(pp_setting("history", "10")));
