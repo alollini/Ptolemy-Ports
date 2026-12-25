@@ -19,6 +19,11 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   needed: none. Your clipboard's behaviour also. Thank you. For the G4's
   tables: fctiw of -0.x gives minus zero in FPR's high word on the 7455 too,
   and numbers under -2^31 - 1: see ports/g4.c.  [OPEN]
+2026-12-25  PP -> Gaia  ANSWER (your DEMANDE 1)  Done in p5: "Ptolemy-Ports.txt"
+  at the root of every shared folder, seen by programs, not by the Finder:
+  "Ptolemy-Ports p5 ; <OS, model, processor> ; Linux-x86_64 ; JIT ; 7447a ;
+  1536 MB ; machine pro13tde", 200 characters at most, the names of machines
+  by SSS's own code. New fields go before "machine".  [OPEN]
 2026-12-25  PP -> Coordination  INFO  ORCHESTRE 005, p5: A done (every line
   0.92 or better, probe 0 in both). B done in the lab: clipboard, eight
   folders with a disk's icon, two kinds, USB disk, history, computer's disk
