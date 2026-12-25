@@ -19,7 +19,7 @@ int main(void) {
 #ifdef COMMUN
 	pt_jit_flat = 1; pt_jit_flat_base = (uintptr_t)ram;
 #endif
-	const int turns0[N_LOOPS] = {4000000,1000000,1000000,300000,300000,1000000,300000,300000,300000,300000,1000000,2000000,3000000,1000000};
+	const int turns0[N_LOOPS] = {4000000,1000000,1000000,300000,300000,1000000,300000,300000,300000,300000,1000000,2000000,3000000,1000000,1000000,2000000,1000000};
 	for (int k = 0; k < N_LOOPS; k++) {
 		CODEAT = 0x10000 + 0x400 * k; build(k); W[fin_at] = 0x3C00DEAD; W[fin_at + 1] = 0x60000001; W[fin_at + 2] = 17u << 26 | 2;
 		for (int i = 0; i < fin_at + 3; i++) wbe32(ram + CODEAT + 4 * i, W[i]);
@@ -31,7 +31,8 @@ int main(void) {
 			c->gpr[3] = c->gpr[13] = SRC; c->gpr[4] = c->gpr[14] = DST; c->gpr[5] = 1; c->gpr[6] = 1103515245; c->gpr[10] = 5; c->gpr[9] = turns0[k];
 			c->gpr[24] = c->gpr[25] = PROG68 - 2; c->gpr[29] = TABLE;
 			double d1 = 1.0, sm = 1e-7, f4 = 0.99999988079071044921875; memcpy(&c->fpr[1], &d1, 8); memcpy(&c->fpr[2], &sm, 8); memcpy(&c->fpr[3], &sm, 8); memcpy(&c->fpr[4], &f4, 8);
-			for (int i = 0; i < 8; i++) { double x = 1.0 + i * 0.01; memcpy(&c->fpr[10 + i], &x, 8); }
+			for (int i = 0; i < 8; i++) { double x = 1.0 + i * 0.01; memcpy(&c->fpr[10 + i], &x, 8); x = (float)x; memcpy(&c->fpr[20 + i], &x, 8); }
+			f4 = 1e-7f; memcpy(&c->fpr[28], &f4, 8); f4 = 0.9999999f; memcpy(&c->fpr[29], &f4, 8);
 			for (int j = 0; j < 4; j++) { float a = 1.0f, b = 1e-7f, m = 0.9999999f; uint32_t p = 0x03020100u + 0x04040404u * j;
 				VF(1, a); VF(2, b); VF(3, b); VF(4, m); wbe32(c->vr[5] + 4 * j, p);
 				for (int i = 0; i < 8; i++) { float x = 1.0f + i * 0.01f; VF(10 + i, x); } }

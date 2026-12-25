@@ -15,10 +15,11 @@ static uint32_t B_(int from, int to, int lk) { return 18u << 26 | ((4 * (to - fr
 #define MTLR(r) (31u << 26 | (r) << 21 | 0x00080000 | 467 << 1)
 #define BLR 0x4E800020u
 #define BDNZ(to) e(BC_(16, 0, nW, to))
-enum { N_LOOPS = 14 };
+enum { N_LOOPS = 17 };
 static const char *const NAMES[N_LOOPS] = {"entiers (mullw addi srwi xor)", "fadd enchaines", "fmul enchaines", "fmadd enchaines",
 	"fmadd independants", "axpy double (lfdu fmadd stfd)", "fmadds enchaines", "vaddfp enchaines", "vmaddfp enchaines",
-	"vmaddfp independants", "vperm enchaines", "copie memoire (lwzu stwu)", "appel et retour (bl addi blr)", "aiguillage facon emulateur 68k"};
+	"vmaddfp independants", "vperm enchaines", "copie memoire (lwzu stwu)", "appel et retour (bl addi blr)", "aiguillage facon emulateur 68k",
+	"fmadds independants, simples", "copie memoire (lfd stfd)", "stfd puis lfd, enchaines"};
 /* ce que compte une boucle : instructions PowerPC (ou "instructions 68k" pour la derniere) par tour */
 static int per_turn[N_LOOPS];
 static int fin_at;	/* indice du mot ou l'arret doit etre place par le moteur */
@@ -55,6 +56,11 @@ static void build(int k) {
 			tab_words[i][0] = i == 7 ? 0x60000000 : i % 4 == 1 ? 0x7D0A4278 : ops[i % 4];
 			tab_words[i][1] = 18u << 26 | ((CODEAT + 4 * (i == 7 ? loop : tail) - (at + 4)) & 0x03fffffc); }
 		per_turn[k] = 8; break; }
+	/* f20-f27, f28, f29 : des nombres simples */
+	case 14: e(MTCTR(9)); top = nW; for (int i = 0; i < 8; i++) e(A_(59, 20 + i, 20 + i, 28, 29, 29)); BDNZ(top); per_turn[k] = 8; break;
+	case 15: e(MTCTR(9)); top = nW; for (int i = 0; i < 4; i++) { e(D_(50, 5, 3, 8 * i)); e(D_(54, 5, 4, 8 * i)); }
+		e(D_(14, 7, 7, 32)); e(M_(21, 7, 7, 0, 18, 31)); e(X_(3, 13, 7, 266)); e(X_(4, 14, 7, 266)); BDNZ(top); per_turn[k] = 13; break;
+	case 16: e(MTCTR(9)); top = nW; for (int i = 0; i < 4; i++) { e(D_(54, 1, 4, 0)); e(D_(50, 1, 4, 0)); } BDNZ(top); per_turn[k] = 9; break;
 	}
 	fin_at = nW;
 }

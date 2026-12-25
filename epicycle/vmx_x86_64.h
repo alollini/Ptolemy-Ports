@@ -135,6 +135,7 @@ static inline int fpr_read(X64Ctx *ctx, int f) {
 
 static inline int fpr_write_nodirty(X64Ctx *ctx, int f, int *out_slot) {
     xmm_switch_mode(ctx, 1);
+    ctx->fpr_single &= ~(1u << f), ctx->fpr_computed &= ~(1u << f);
     int s = vr_find(ctx, f);
     if (s < 0)
         s = vr_alloc_slot(ctx);
@@ -150,6 +151,7 @@ static inline int fpr_write_nodirty(X64Ctx *ctx, int f, int *out_slot) {
 
 static inline int fpr_write(X64Ctx *ctx, int f) {
     xmm_switch_mode(ctx, 1);
+    ctx->fpr_single &= ~(1u << f), ctx->fpr_computed &= ~(1u << f);
     int s = vr_find(ctx, f);
     if (s < 0)
         s = vr_alloc_slot(ctx);

@@ -219,6 +219,9 @@ typedef struct {
     int nstubs;
     X64MemSite mem_sites[256];
     int n_mem_sites;
+    /* Ptolemy-Ports: the FPU registers that hold a single, whatever happened in the block: read by lfs, or computed as one; and
+     * among them those computed, never a signalling NaN. */
+    uint32_t fpr_single, fpr_computed;
     /* Self-loop register residency: pass 1 records the cache state at the first branch back to start_pc
      * (loop_seen); pass 2 preloads that state before loop_top and every back-edge reconciles to it, adds its
      * icount, re-checks budget/IRQ and jumps to loop_top without flushing. */
@@ -2496,6 +2499,20 @@ static void emit_ea_idx(X64Ctx *ctx, int a, int breg) {
 /* Ptolemy-Ports: the one way to memory, for every load and store. edi: the Mac's address; after it, [r11 + rdi] is the byte
  * itself (rdx and rsi are used, rax and rcx are not). The page memory is asked: the jump returned is taken when it does not know
  * the page, or when `bytes` bytes reach the next one. In the common engine's flat memory there is nothing to ask: 0, no jump. */
+static void x64_movq_xm_sib(X64Buf *b, int xmm, int base, int index) {
+    x64_emit8(b, 0xF3);
+    x64_rex(b, 0, xmm, index, base);
+    x64_emit8(b, 0x0F);
+    x64_emit8(b, 0x7E);
+    x64_modrm_sib(b, xmm, base, index, 0, 0);
+}
+static void x64_movq_mx_sib(X64Buf *b, int base, int index, int xmm) {
+    x64_emit8(b, 0x66);
+    x64_rex(b, 0, xmm, index, base);
+    x64_emit8(b, 0x0F);
+    x64_emit8(b, 0xD6);
+    x64_modrm_sib(b, xmm, base, index, 0, 0);
+}
 static size_t emit_host_page(X64Buf *b, int write, int bytes) {
     if (pt_jit_flat) {
         x64_mov_ri64(b, X64_R11, pt_jit_flat_base);
@@ -3045,8 +3062,8 @@ static int emit_guest_load(X64Ctx *ctx, int bytes, int sign_ext, int byte_rev, i
         int dreg = rc_write(ctx, dst_reg);
         x64_mov_rr32(b, dreg, X64_RAX);
     } else if (bytes == 8) {
-        x64_movbe_load64_sib(b, X64_RAX, X64_R11, X64_RDI, 0, 0);
-        x64_movq_xr(b, fp_xd, X64_RAX);
+        x64_movq_xm_sib(b, fp_xd, X64_R11, X64_RDI); /* Ptolemy-Ports: without a general register, in half the time */
+        x64_pshufb_xm(b, fp_xd, X64_R12, VMX_CONST_OFF(rev64));
         st->resume = b->p;
         ctx->vr_slot_dirty[fp_slot] = 1;
     } else {
@@ -3073,6 +3090,7 @@ static int emit_guest_load(X64Ctx *ctx, int bytes, int sign_ext, int byte_rev, i
         x64_patch_rel32(b, jdone, b->p);
         st->resume = b->p;
         ctx->vr_slot_dirty[fp_slot] = 1;
+        ctx->fpr_single |= 1u << dst_reg;
     }
 
     if (upd_reg >= 0) {
@@ -3144,7 +3162,10 @@ static int emit_guest_store(X64Ctx *ctx, int bytes, int byte_rev, int is_fp, int
         else
             x64_movbe_store32_sib(b, X64_R11, X64_RDI, 0, 0, X64_RCX, X64_RAX);
     } else {
-        x64_movbe_store64_sib(b, X64_R11, X64_RDI, 0, 0, X64_RCX, X64_RAX);
+        if (is_fp) /* already turned (emit_store_fpr) */
+            x64_movq_mx_sib(b, X64_R11, X64_RDI, X64_XMM0);
+        else
+            x64_movbe_store64_sib(b, X64_R11, X64_RDI, 0, 0, X64_RCX, X64_RAX);
     }
     st->resume = b->p;
 
@@ -3153,6 +3174,50 @@ static int emit_guest_store(X64Ctx *ctx, int bytes, int byte_rev, int is_fp, int
         x64_mov_rr32(b, ureg, X64_RDI);
     }
     return 0;
+}
+
+static void emit_to_single(X64Buf *b, int to, int from) { /* cvtsd2ss alone would wait for what was last computed in its register */
+    x64_movaps_xx(b, to, from);
+    x64_cvtsd2ss_xx(b, to, to);
+}
+/* stfs, stfd and those with an index: the Mac's address in edi. */
+static int emit_store_fpr(X64Ctx *ctx, int d, int bytes, int upd_reg) {
+    X64Buf *b = &ctx->b;
+    int xs = fpr_read(ctx, d);
+    if (bytes == 8 && hvf_mode)
+        x64_movq_rx(b, X64_RCX, xs);
+    else if (bytes == 8) { /* Ptolemy-Ports: the bytes turned in an SSE register, as in the load */
+        x64_movaps_xx(b, X64_XMM0, xs);
+        x64_pshufb_xm(b, X64_XMM0, X64_R12, VMX_CONST_OFF(rev64));
+    } else if (ctx->fpr_computed >> d & 1) { /* Ptolemy-Ports: a single, and no signalling NaN that this would quiet */
+        emit_to_single(b, X64_XMM0, xs);
+        x64_movd_rx(b, X64_RCX, X64_XMM0);
+    } else {
+        /* Bitwise dbl2sgl fast path for normal exponent > 896 or exact +-0.0 */
+        X64Stub *st = add_stub(ctx, STUB_FP_SGL_STORE_DENORM);
+        if (!st)
+            return -1;
+        st->fp_reg = d;
+        x64_movq_rx(b, X64_RAX, xs);
+        x64_mov_rr64(b, X64_RDX, X64_RAX);
+        x64_shl_ri64(b, X64_RDX, 1);
+        size_t jzero = x64_jcc_rel32(b, X64_CC_Z);
+        x64_mov_rr64(b, X64_RDX, X64_RAX);
+        x64_shr_ri64(b, X64_RDX, 52);
+        x64_and_ri32(b, X64_RDX, 0x7FF);
+        x64_cmp_ri32(b, X64_RDX, 896);
+        st->jcc1 = x64_jcc_rel32(b, X64_CC_LE);
+        x64_patch_rel32(b, jzero, b->p);
+        /* Fast slice: (b >> 62) << 30 | ((b >> 29) & 0x3FFFFFFF) */
+        x64_mov_rr64(b, X64_RCX, X64_RAX);
+        x64_shr_ri64(b, X64_RCX, 62);
+        x64_shl_ri32(b, X64_RCX, 30);
+        x64_shr_ri64(b, X64_RAX, 29);
+        x64_and_ri32(b, X64_RAX, 0x3FFFFFFF);
+        x64_or_rr32(b, X64_RCX, X64_RAX);
+        st->resume = b->p;
+    }
+    return emit_guest_store(ctx, bytes, 0, 1, upd_reg);
 }
 
 /* --- Emit queued cold stubs after main block --- */
@@ -3454,6 +3519,10 @@ static void emit_stubs(X64Ctx *ctx) {
                         x64_bswap32(b, X64_RCX);
                     else if (st->bytes == 2)
                         x64_rol_ri16(b, X64_RCX, 8);
+                }
+                if (st->is_fp && st->bytes == 8 && !hvf_mode) { /* turned for the quick way */
+                    x64_movq_rx(b, X64_RCX, X64_XMM0);
+                    x64_bswap64(b, X64_RCX);
                 }
                 x64_mov_rr64(b, X64_R8, X64_RCX); /* arg5: val */
             }
@@ -3809,14 +3878,19 @@ static void emit_fp_mxcsr_latch_xx(X64Buf *b) {
     x64_patch_rel32(b, j_xx1, b->p);
 }
 
+static void emit_singles(X64Buf *b, int xa, int xb, int xc) {
+    emit_to_single(b, X64_XMM0, xa);
+    if (xb >= 0)
+        emit_to_single(b, X64_XMM1, xb);
+    if (xc >= 0)
+        emit_to_single(b, X64_XMM2, xc);
+}
+/* sgl: 1, or 2 when emit_singles has been called. */
 static void emit_fp_arith_op(X64Buf *b, int sgl, int xo5, int xa, int xb, int xc) {
     int use_b = (xb >= 0), use_c = (xc >= 0);
     if (sgl) {
-        x64_cvtsd2ss_xx(b, X64_XMM0, xa);
-        if (use_b)
-            x64_cvtsd2ss_xx(b, X64_XMM1, xb);
-        if (use_c)
-            x64_cvtsd2ss_xx(b, X64_XMM2, xc);
+        if (sgl == 1)
+            emit_singles(b, xa, xb, xc);
         if (xo5 == 21)
             x64_addss_xx(b, X64_XMM0, X64_XMM1);
         else if (xo5 == 20)
@@ -3947,6 +4021,7 @@ static int emit_fp_arith_fast(X64Ctx *ctx, uint32_t in, const uint8_t *page_host
     int xb = use_b ? fpr_read(ctx, breg) : -1;
     int xc = use_c ? fpr_read(ctx, C) : -1;
     int d_slot = -1;
+    const uint32_t known = ctx->fpr_single;
     int xd = fpr_write_nodirty(ctx, d, &d_slot);
 
     X64Stub *st = add_stub(ctx, STUB_FP_ARITH_COLD);
@@ -3967,24 +4042,26 @@ static int emit_fp_arith_fast(X64Ctx *ctx, uint32_t in, const uint8_t *page_host
         ctx->fp_enables_ok = 1;
     }
 
-    int src_xmms[3] = {xa, xb, xc};
-    uint8_t n_sgl_dbl = 0;
-    for (int k = 0; sgl && k < 3; k++) {
-        if (src_xmms[k] < 0)
-            continue;
-        x64_movq_rx(b, X64_RDX, src_xmms[k]);
-        x64_mov_rr64(b, X64_RCX, X64_RDX);
-        x64_shl_ri64(b, X64_RCX, 1);
-        size_t jz = x64_jcc_rel32(b, X64_CC_Z);
-        x64_test_ri32(b, X64_RDX, 0x1FFFFFFF);
-        st->fp_j_sgl_dbl[n_sgl_dbl++] = x64_jcc_rel32(b, X64_CC_NZ);
-        x64_shr_ri64(b, X64_RCX, 53);
-        x64_sub_ri32(b, X64_RCX, 897);
-        x64_cmp_ri32(b, X64_RCX, 1150 - 897);
-        st->fp_j_sgl_dbl[n_sgl_dbl++] = x64_jcc_rel32(b, X64_CC_A);
-        x64_patch_rel32(b, jz, b->p);
+    /* Ptolemy-Ports: the operands not known to be singles: is each one what its single is? One jump for all. An infinity or a
+     * NaN passes here, and the result's range tells it. */
+    const int src_xmms[3] = {xa, xb, xc}, src_regs[3] = {a, breg, C};
+    int asked = 0;
+    if (sgl)
+        emit_singles(b, xa, xb, xc);
+    for (int k = 0; sgl && k < 3; k++)
+        if (src_xmms[k] >= 0 && !(known >> src_regs[k] & 1)) {
+            x64_movaps_xx(b, X64_XMM3 + asked, X64_XMM0 + k);
+            x64_cvtss2sd_xx(b, X64_XMM3 + asked, X64_XMM3 + asked);
+            x64_xorpd_xx(b, X64_XMM3 + asked, src_xmms[k]);
+            if (asked++)
+                x64_orpd_xx(b, X64_XMM3, X64_XMM3 + asked - 1);
+        }
+    if (asked) {
+        x64_movq_rx(b, X64_RDX, X64_XMM3);
+        x64_test_rr64(b, X64_RDX, X64_RDX);
+        st->fp_j_sgl_dbl[0] = x64_jcc_rel32(b, X64_CC_NZ);
     }
-    st->fp_n_sgl_dbl = n_sgl_dbl;
+    st->fp_n_sgl_dbl = asked ? 1 : 0;
 
     /* Fast path for XX==1 && RN==0 (EAX==0x02000000); cold path out-of-line handles XX==0 || RN!=0. */
     x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(fpscr));
@@ -3992,7 +4069,7 @@ static int emit_fp_arith_fast(X64Ctx *ctx, uint32_t in, const uint8_t *page_host
     x64_cmp_ri32(b, X64_RAX, 0x02000000);
     st->fp_j_cold_fpscr = x64_jcc_rel32(b, X64_CC_NE);
 
-    emit_fp_arith_op(b, sgl, xo5, xa, xb, xc);
+    emit_fp_arith_op(b, sgl ? 2 : 0, xo5, xa, xb, xc);
     if (sgl)
         x64_cvtss2sd_xx(b, X64_XMM0, X64_XMM0);
     if (is_neg)
@@ -4046,6 +4123,8 @@ static int emit_fp_arith_fast(X64Ctx *ctx, uint32_t in, const uint8_t *page_host
         emit_fp_rc1(b);
     st->resume = b->p;
     ctx->vr_slot_dirty[d_slot] = 1;
+    if (sgl)
+        ctx->fpr_single |= 1u << d, ctx->fpr_computed |= 1u << d;
     return 1;
 }
 
@@ -4995,39 +5074,8 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             return -1;
         int upd = op & 1;
         emit_ea_disp(ctx, a, simm);
-        if (op >= 54) {
-            int xs = fpr_read(ctx, d);
-            x64_movq_rx(b, X64_RCX, xs);
-            if (emit_guest_store(ctx, 8, 0, 1, upd ? a : -1))
-                return -1;
-        } else {
-            /* Bitwise dbl2sgl fast path for normal exponent > 896 or exact +-0.0 */
-            int xs = fpr_read(ctx, d);
-            X64Stub *st = add_stub(ctx, STUB_FP_SGL_STORE_DENORM);
-            if (!st)
-                return -1;
-            st->fp_reg = d;
-            x64_movq_rx(b, X64_RAX, xs);
-            x64_mov_rr64(b, X64_RDX, X64_RAX);
-            x64_shl_ri64(b, X64_RDX, 1);
-            size_t jzero = x64_jcc_rel32(b, X64_CC_Z);
-            x64_mov_rr64(b, X64_RDX, X64_RAX);
-            x64_shr_ri64(b, X64_RDX, 52);
-            x64_and_ri32(b, X64_RDX, 0x7FF);
-            x64_cmp_ri32(b, X64_RDX, 896);
-            st->jcc1 = x64_jcc_rel32(b, X64_CC_LE);
-            x64_patch_rel32(b, jzero, b->p);
-            /* Fast slice: (b >> 62) << 30 | ((b >> 29) & 0x3FFFFFFF) */
-            x64_mov_rr64(b, X64_RCX, X64_RAX);
-            x64_shr_ri64(b, X64_RCX, 62);
-            x64_shl_ri32(b, X64_RCX, 30);
-            x64_shr_ri64(b, X64_RAX, 29);
-            x64_and_ri32(b, X64_RAX, 0x3FFFFFFF);
-            x64_or_rr32(b, X64_RCX, X64_RAX);
-            st->resume = b->p;
-            if (emit_guest_store(ctx, 4, 0, 1, upd ? a : -1))
-                return -1;
-        }
+        if (emit_store_fpr(ctx, d, op >= 54 ? 8 : 4, upd ? a : -1))
+            return -1;
         ctx->insns++;
         return 0;
     }
@@ -6002,13 +6050,10 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                 return -1;
             int upd = (xo == 759);
             int bytes = (xo == 983) ? 4 : 8;
-            int xs = fpr_read(ctx, d);
-            if (xo == 983) /* stfiwx: raw low 32 bits as big-endian word */
-                x64_movd_rx(b, X64_RCX, xs);
-            else
-                x64_movq_rx(b, X64_RCX, xs);
             emit_ea_idx(ctx, a, breg);
-            if (emit_guest_store(ctx, bytes, 0, 1, upd ? a : -1))
+            if (xo == 983) /* stfiwx: raw low 32 bits as big-endian word */
+                x64_movd_rx(b, X64_RCX, fpr_read(ctx, d));
+            if (xo == 983 ? emit_guest_store(ctx, bytes, 0, 1, -1) : emit_store_fpr(ctx, d, bytes, upd ? a : -1))
                 return -1;
             ctx->insns++;
             return 0;
@@ -6017,30 +6062,8 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             if (emit_require_fp(ctx) < 0)
                 return -1;
             int upd = (xo & 32) != 0;
-            int xs = fpr_read(ctx, d);
             emit_ea_idx(ctx, a, breg);
-            X64Stub *st = add_stub(ctx, STUB_FP_SGL_STORE_DENORM);
-            if (!st)
-                return -1;
-            st->fp_reg = d;
-            x64_movq_rx(b, X64_RAX, xs);
-            x64_mov_rr64(b, X64_RDX, X64_RAX);
-            x64_shl_ri64(b, X64_RDX, 1);
-            size_t jzero = x64_jcc_rel32(b, X64_CC_Z);
-            x64_mov_rr64(b, X64_RDX, X64_RAX);
-            x64_shr_ri64(b, X64_RDX, 52);
-            x64_and_ri32(b, X64_RDX, 0x7FF);
-            x64_cmp_ri32(b, X64_RDX, 896);
-            st->jcc1 = x64_jcc_rel32(b, X64_CC_LE);
-            x64_patch_rel32(b, jzero, b->p);
-            x64_mov_rr64(b, X64_RCX, X64_RAX);
-            x64_shr_ri64(b, X64_RCX, 62);
-            x64_shl_ri32(b, X64_RCX, 30);
-            x64_shr_ri64(b, X64_RAX, 29);
-            x64_and_ri32(b, X64_RAX, 0x3FFFFFFF);
-            x64_or_rr32(b, X64_RCX, X64_RAX);
-            st->resume = b->p;
-            if (emit_guest_store(ctx, 4, 0, 1, upd ? a : -1))
+            if (emit_store_fpr(ctx, d, 4, upd ? a : -1))
                 return -1;
             ctx->insns++;
             return 0;
@@ -6304,7 +6327,9 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
         /* Bit-preserving moves (Rc=0/1), staying in XMM to avoid GPR domain crossing */
         if (op == 63 && (xo == 72 || xo == 40 || xo == 264 || xo == 136)) {
             int xb = fpr_read(ctx, breg);
+            const uint32_t s = ctx->fpr_single >> breg & 1, k = ctx->fpr_computed >> breg & 1;
             int xd = fpr_write(ctx, d);
+            ctx->fpr_single |= s << d, ctx->fpr_computed |= k << d;
             if (xd != xb)
                 x64_movaps_xx(b, xd, xb);
             if (xo == 40) /* fneg */
