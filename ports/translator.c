@@ -4,6 +4,7 @@
  * hands over arguments the way Linux and macOS do (rdi, rsi, rdx...), Windows' C functions expect them elsewhere (rcx, rdx,
  * r8...): both ways between the two pass through here. */
 #include "x86_64_emit.h"
+#include <time.h>
 #include "fma.h"
 #ifdef _WIN32
 /* From translated code to C: r11 holds the C function. Five whole numbers at most, never a floating one. */
@@ -74,6 +75,30 @@ static void prof_thread(void);
 #define interp_step pp_step
 #define PP_LEAVE pp_leave
 #include "../epicycle/jit_x86_64.c"
+/* The setting "jitcounters" (PT_PROFILE): what the translator did since the last time, a line in log.txt. It came back to C for
+ * the reasons link to burst; miss: a page looked for; all to l1: what was forgotten (pp_forgot). The sums, and the instructions
+ * left to the interpreter, come at the end: pt_x64_jit_stats(). */
+void pp_counters(uint64_t naps, uint64_t asleep_ns) {
+    static const char *const name[] = {"blocks", "link", "ind", "interp", "fault", "budget", "so", "burst", "compiled", "killed", "kept", "flushes",
+                                       "miss", "all", "wiped", "segments", "tlbie", "l1", "naps", "asleep_ms", "code_ms", "compile_ms", "sync_ms", "interp_ms"};
+    static uint64_t before[sizeof name / sizeof *name];
+    const X64CpuState *st = &cpu_states[0];
+#define EXITS(why) atomic_load(&st_exits[X64_EXIT_##why])
+#define MS(ticks) (uint64_t)jit_ticks_to_ms(ticks)
+    const uint64_t now[] = {st->blocks, EXITS(LINK_MISS), EXITS(IND), EXITS(INTERP), EXITS(FAULT), EXITS(BUDGET), EXITS(SO), EXITS(MMIO_BURST),
+                            st_compiled, st_icbi_killed, st_icbi_kept, st_flushes, st->tlb_misses, pp_forgot[0], pp_forgot[1], pp_forgot[2],
+                            pp_forgot[3], pp_forgot[4], naps, asleep_ns / 1000000, MS(st->vcpu_loop_ticks), MS(st->compile_ticks),
+                            MS(st->sync_ticks), MS(st->interp_ticks)};
+    char line[1024], clock[16];
+    time_t t = time(NULL);
+    strftime(clock, sizeof clock, "%H:%M:%S", localtime(&t));
+    int n = snprintf(line, sizeof line, "counters %s:", clock);
+    for (unsigned i = 0; i < sizeof now / sizeof *now; i++) {
+        n += snprintf(line + n, sizeof line - (size_t)n, " %s=%llu", name[i], (unsigned long long)(now[i] - before[i]));
+        before[i] = now[i];
+    }
+    fprintf(stderr, "%s\n", line);
+}
 #ifdef PP_PROF
 #include "lab/prof.h"
 #endif

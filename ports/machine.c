@@ -55,6 +55,8 @@ static PtBlock *pp_block_open(const char *path, int writable, PtEvent *done) {
 }
 static void pp_service(PtDevices *d, uint64_t now);
 #define pt_devices_service pp_service
+static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns);
+#define pt_event_wait pp_nap
 #define pt_block_open pp_block_open
 #define pt_devices_storage(d, block, read_only, old) pt_devices_storage(d, block, (read_only) && !((block) && (block) == pp_written), old)
 #define main pt_engine_main
@@ -63,6 +65,26 @@ static void pp_service(PtDevices *d, uint64_t now);
 #undef pt_fw_read
 #undef pt_nvram_set_of
 #undef pt_user_net_io
+#undef pt_event_wait
+
+/* The setting "jitcounters": also how long the G4 slept, and a line every ten seconds (translator.c). */
+#ifdef __x86_64__
+void pp_counters(uint64_t naps, uint64_t asleep_ns);
+#else
+#define pp_counters(naps, asleep_ns) (void)0
+#endif
+static uint64_t naps, asleep_ns;
+static int counted(void) {
+    static int on = -1;
+    return on < 0 ? on = env_on("PT_PROFILE") : on;
+}
+static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns) {
+    uint64_t began = e == &wake && counted() ? host_ns() : 0;
+    int woken = pt_event_wait(e, seen, ns);
+    if (began)
+        naps++, asleep_ns += host_ns() - began;
+    return woken;
+}
 
 static PtNetIo from_network;
 static int receive_with_room(void *opaque, uint8_t *frame, unsigned n) { /* the RTL8139's registers: RCR 0x44, CAPR 0x38 */
@@ -158,6 +180,9 @@ static _Atomic(PtMedia *) pp_wanted;
 static PtMedia *pp_here;
 static void pp_service(PtDevices *d, uint64_t now) {
     static int ready;
+    static uint64_t line;
+    if (counted() && now - line >= 10000000000)
+        line = now, pp_counters(naps, asleep_ns);
     PtOhci *o = &d->usb;
     PtBlock *old = NULL;
     if (!ready)

@@ -325,6 +325,7 @@ static _Atomic uint64_t st_compiled, st_flushes, st_links, st_icbi_kept, st_icbi
 static _Atomic uint64_t st_exits[8];
 static _Atomic uint64_t st_flush_code_full, st_flush_sites_full, st_flush_icbi, st_flush_xgen, st_flush_bgen,
         st_flush_explicit;
+static uint64_t pp_forgot[5]; /* Ptolemy-Ports, counted: pages, by a new generation, wiped, for new segments, by tlbie; places of code */
 static int pt_profile_on = 0;
 static mach_timebase_info_data_t jit_tb_info;
 
@@ -427,6 +428,7 @@ static inline int in_range(const CPU *c) {
 }
 
 static void tlb_forget(X64Tlb *t) {
+    pp_forgot[1]++;
     memset(t->rd, 0, sizeof t->rd);
     memset(t->wr, 0, sizeof t->wr);
     t->rd[0].tag = t->wr[0].tag = TLB_NONE; /* the only place of page 0 */
@@ -474,6 +476,7 @@ static uint64_t alloc_asid_epoch(X64CpuState *st) {
 }
 
 static void us_tlb_reset_all(X64CpuState *st) {
+    pp_forgot[0]++;
     st->tlb->sh.vs_ok = 0ULL;
     memset(st->asid_used, 0, sizeof st->asid_used);
     uint64_t r = alloc_asid_epoch(st);
@@ -512,6 +515,7 @@ static void us_tlb_select_asid(const CPU *c, X64CpuState *st) {
         }
     }
     uint64_t ep = alloc_asid_epoch(st);
+    pp_forgot[2]++;
     sh->vs_pr[best] = pr;
     memcpy(sh->vs_sr[best], c->sr, 64);
     sh->vs_cr3[best] = ep;
@@ -523,6 +527,7 @@ static void us_tlb_select_asid(const CPU *c, X64CpuState *st) {
 }
 
 static void tlb_invalidate_set(X64Tlb *t, uint32_t set) {
+    pp_forgot[3]++;
     uint32_t s = set & 63u;
     for (uint32_t i = s; i < X64_TLB_ENTRIES; i += 64u) {
         atomic_store_explicit(&t->rd[i].tag, TLB_NONE, memory_order_relaxed);
@@ -1510,8 +1515,12 @@ void jit_prof_stall(uint64_t gap_ns) {
 }
 
 void jit_prof_session(void) {
-    if ((pt_profile_on || fallback_prof_on) && !jit_stats_on)
-        pt_hv_stats();
+    if ((pt_profile_on || fallback_prof_on) && !jit_stats_on) {
+        if (hvf_mode)
+            pt_hv_stats();
+        else
+            pt_x64_jit_stats(); /* Ptolemy-Ports: that one says nothing without PT_STATS */
+    }
 }
 
 /* --- Slow-path C memory helpers (never cache MMIO, ROM writes, page-crossers, or guarded pages) --- */
@@ -2031,6 +2040,20 @@ static int stswx_run(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
 
 static int x64_fast_lswx(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
     return lswx_run(c, tlb, ea, d);
+}
+
+/* Ptolemy-Ports: lswi and stswi leave a page that is not in the table to the interpreter. It goes in the table then, as lswx_run
+ * does it, or they come back at every turn: 4 us in Classic instead of 2 ns. Memory only: a device would see a second access.
+ * With two processors a store waits for another instruction to do it: the byte written back here may be the other's by now. */
+static void remember_page(CPU *c, X64Tlb *tlb, uint32_t ea, int store) {
+    uint32_t ra = ea;
+    int wr = 1;
+    uint64_t byte;
+    if ((store && pt_smp_cpus() > 1) || (c->msr & MSR_DR && pt_xlate(c, ea, store, !!(c->msr & MSR_PR), &ra, &wr)) ||
+        !pmem_at(c, ra & ~0xFFFu, 4096, store))
+        return;
+    if (!x64_slow_ld(c, tlb, ea, 1, &byte) && store)
+        x64_slow_st(c, tlb, ea, 1, byte);
 }
 
 static int x64_fast_stswx(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
@@ -7012,6 +7035,7 @@ static inline uint32_t current_mode(const CPU *c) {
 static void update_l1_epoch(const CPU *c, X64CpuState *st, int bump_gen) {
     X64SharedArea *sh = hvf_mode ? (X64SharedArea *)st->hv_shared : &st->tlb->sh;
     if (bump_gen) {
+        pp_forgot[4]++;
         if (++st->l1_mmu_gen >= (1u << 24)) {
             st->l1_mmu_gen = 1;
             if (sh)
@@ -7602,7 +7626,11 @@ void jit_run(CPU *c) {
                 fprof_record(c);
             uint64_t ti0 = prof ? mach_absolute_time() : 0;
             ppc_fp_settle(c);
+            uint32_t in, pc0 = c->pc, msr0 = c->msr, xo = !hvf_mode && !ppc_peek_insn32(c, pc0, &in) && in >> 26 == 31 ? in >> 1 & 1023 : 0;
+            uint32_t ea = xo && in >> 16 & 31 ? c->gpr[in >> 16 & 31] : 0;
             interp_step(c);
+            if ((xo == 597 || xo == 725) && c->pc == pc0 + 4 && c->msr == msr0) /* not after a fault: DR is off then */
+                remember_page(c, st->tlb, ea, xo == 725);
             if (prof)
                 st->interp_ticks += mach_absolute_time() - ti0;
             st->interp_fallbacks++;

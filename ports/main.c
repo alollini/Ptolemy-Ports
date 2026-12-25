@@ -400,6 +400,7 @@ int main(int argc, char **argv) {
     setenv("PP_MONITOR", pp_setting("monitor", "0"), anew); /* machine.c */
     setenv("PT_CPUS", pp_setting("cpus", "1"), anew); /* 2: for the lab, Mac OS X still crashes now and then */
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
+    setenv("PT_PROFILE", yes("jitcounters") ? "1" : "0", anew); /* what the translator does, in log.txt (translator.c) */
 
     char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(pp_setting("cpu", "7447a"));
     static char *a[40];
