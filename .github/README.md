@@ -4,9 +4,9 @@
 Mac OS X 10.2 to 10.5 and Mac OS 9.2.2, fast, with 3D on the host's graphics card. This project carries it to other
 computers, so that machines people already own can keep running their PowerPC software.
 
-**Early days.** Mac OS X 10.4.11 Tiger runs, drawn by the processor, with a folder shared between the two computers and the
-settings window of [ShapeShiftShaver](https://github.com/alollini/ShapeShiftShaver); the graphics card comes next. These
-versions are for testers. They want an Intel or AMD processor with SSE4.1 (2008 and later). On an Apple silicon Mac, use
+**Early days.** Mac OS X 10.4.11 Tiger runs, drawn by the processor, with shared folders, real USB disks, the clipboard, a
+history of its disk, and the settings window of [ShapeShiftShaver](https://github.com/alollini/ShapeShiftShaver); the
+graphics card comes next. These versions are for testers. They want an Intel or AMD processor with SSE4.1 (2008 and later). On an Apple silicon Mac, use
 Ptolemy itself.
 
 | Computer | State |

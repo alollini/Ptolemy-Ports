@@ -682,8 +682,8 @@ Disk                         133.43    35.91    261.43    161.00
 A window dragged with its shadow: 4 to 5 pictures a second in p2, 7 to 8
 without shadows (ShadowKiller). One core of the Mac Pro used, never more.
 p4's log.txt there: Xeon E5-2697 v2, AVX, no FMA3; the clock 22 ns; 59.7
-pictures a second. The floating point, 0.35: Xbench works with numbers that
-are not ordinary, and each one stopped the processor; p5 has the cure.
+pictures a second. The floating point, 0.35: probably numbers that are not
+ordinary, each of which stopped the processor; p5 has the cure (75 %).
 
 SPEEDOMETER, PPC MODE (24 Dec 2026), both on his Mac mini M4
 p3's Intel Mac program through Rosetta 2, Speedometer in Classic in Tiger /

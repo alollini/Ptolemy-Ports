@@ -32,18 +32,29 @@ YOUR DISK
   Ptolemy (the folder whose name ends in .sparsebundle), a raw disk image,
   or a CD or DVD image (.iso, .cdr). USE A COPY: it is written to.
 
-FILES: THE UNIX FOLDER
-  A folder of this computer that Mac OS X shows on its desktop, as the
-  volume "Unix": files go both ways, resource forks included, and it can be
-  a Dropbox folder. Choose it in the settings, or drop it on the Mac's
-  window. The Mac needs its Ethernet in DHCP (System Preferences, Network).
-  Linux and Mac: with Ptolemy Tools it is there a few seconds after login.
-  Windows, or without the Tools: in the Finder, Go, Connect to Server,
-  nfs://192.0.2.1/Unix
+SHARED FOLDERS
+  Up to eight folders of this computer, on the Mac's desktop with their
+  names, a few seconds after login. Choose them in the settings, or drop
+  them on the Mac's window. "For Dropbox": Mac OS's own files go in it only
+  when something would be lost without them. "For work": all of them.
+  They need Ptolemy Tools in the Mac, and its Ethernet in DHCP (System
+  Preferences, Network). Without the Tools: in the Finder, Go, Connect to
+  Server, nfs://192.0.2.1/ and the folder's name.
 
   A file dropped on the Mac's window is copied to its desktop, and opened
-  if it is an archive or a disk image (Linux and Mac, Ptolemy Tools).
+  if it is an archive or a disk image (Ptolemy Tools).
   A CD or DVD image dropped there goes into the Mac's drive.
+
+CLIPBOARD
+  Text goes with you from one window to the other (Ptolemy Tools).
+
+A REAL USB DISK (Linux, Mac)
+  Mac OS Extended, journaled or not: its name in the settings, and the Mac
+  itself reads and writes it. Eject it in the Mac before you unplug it.
+
+HISTORY (Linux on btrfs or XFS, Mac on APFS)
+  The state of the Mac's disk at each start, then each hour, is kept beside
+  it: settings, History. Open shows one as a second disk, during a session.
 
 SCREEN
   Mac OS X offers all sizes up to this screen's, in System Preferences,

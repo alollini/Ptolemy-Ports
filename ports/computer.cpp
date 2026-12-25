@@ -3,6 +3,7 @@
  * the Mac that ask who runs them: a line in a file at the root of each shared folder (nfs.c), of the form of SSS's Gestalt 'SSSi'. */
 #include "nfs.h"
 #include "version.h"
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
