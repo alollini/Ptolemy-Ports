@@ -72,9 +72,11 @@ static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns);
 #define pt_event_wait pp_nap
 static int pp_radeon_create(PtRadeon **out, const PtRadeonConfig *theirs);
 static uint64_t pp_radeon_service(PtRadeon *d, uint64_t now);
+static int pp_display_mode(PtRadeon *d, unsigned w, unsigned h, unsigned depth, uint32_t *offset);
 #define pt_radeon_create pp_radeon_create
 #define pt_radeon_service pp_radeon_service
 #define pt_radeon_frame_acquire pp_picture
+#define pt_radeon_display_mode pp_display_mode
 #ifdef __linux__
 static void pp_signal(PtEvent *e);
 #define pt_event_signal pp_signal
@@ -90,6 +92,7 @@ static void pp_signal(PtEvent *e);
 #undef pt_radeon_create
 #undef pt_radeon_service
 #undef pt_radeon_frame_acquire
+#undef pt_radeon_display_mode
 #undef pt_event_signal
 #undef pt_event_wait
 
@@ -276,14 +279,28 @@ static uint8_t pp_fw_read(PtFwCfg *f) {
     }
     return v;
 }
+/* The first mode's rows are of whole 64 pixels, as those of the others: Tiger's ATI driver draws so, and with rows as long as a
+ * picture of 1360 or 1440 pixels the whole screen came out slanted. (Upstream rounds the picture's width to 64 instead.) The
+ * firmware is told just before it starts the system, by the interface that upstream's set-colors uses (ptolemy-radeon.fs). */
+static int pp_display_mode(PtRadeon *d, unsigned w, unsigned h, unsigned depth, uint32_t *offset) {
+    int e = pt_radeon_display_mode(d, w, h, depth, offset);
+    uint8_t row[4];
+    pt_write_le(row, 4, (w + 63) / 64 * 8);
+    return e || (depth & 255) != 32 ? e : pt_radeon_mmio(d, 0x22c, row, 4, 1); /* CRTC_PITCH */
+}
 static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value) {
     static const char number[] = ": pp2 \" screen\" find-package if >r 2 encode-int \" device-id\" r@ encode-property "
                                  "2 encode-int \" subsystem-id\" r> encode-property then ; pp2 ";
     static const char theirs[] = "Shut down, then make a new machine with a bootable CD image (File > New Machine Without a System).",
                       ours[] = "Drop a Mac OS X disk made by Ptolemy (a copy), or a CD image, on this window.";
-    static char with[4096];
+    static char with[4096], rows[512];
+    const PtBootMode *m = pt_boot_mode(getenv("PT_EDID_MODE"));
+    if (m && m->width % 64 && RADEON_ON_BUS)
+        snprintf(rows, sizeof rows, ": pp3 d# %u dup to line-bytes encode-int \" screen\" find-package if >r \" linebytes\" r> encode-property else 2drop then ; "
+                                    ": ppv h# 1ce iow! h# 1d0 iow! ; pp3 d# %u 6 ppv d# %u 1 ppv d# %u 2 ppv d# 32 3 ppv 1 4 ppv ",
+                 (m->width + 63) / 64 * 256, (m->width + 63) / 64 * 64, m->width, m->height);
     if (strcmp(name, "boot-command") ||
-        (size_t)snprintf(with, sizeof with, "%s%s", picture_only() ? number : "", value) >= sizeof with)
+        (size_t)snprintf(with, sizeof with, "%s%s%s", rows, picture_only() ? number : "", value) >= sizeof with)
         return pt_nvram_set_of(n, name, value);
     char *text = strstr(with, theirs);
     if (text) {

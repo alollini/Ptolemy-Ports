@@ -105,7 +105,7 @@ static bool window_ready()
 		"uniform vec4 size;\n"		// the guest's screen; its pointer's corner
 		"uniform vec4 pointer;\n"	// the pointer's size; 1: with the curves
 		"void main() {\n"
-		"	vec3 c = texture(tx0, at).rgb;\n"
+		"	vec3 c = texture(tx0, min(at * size.xy, size.xy - 0.5) / vec2(textureSize(tx0, 0))).rgb;\n"	// its rows may be longer
 		"	vec2 p = floor(at * size.xy) - size.zw;\n"
 		"	if (all(greaterThanEqual(p, vec2(0.0))) && all(lessThan(p, pointer.xy))) {\n"
 		"		vec4 q = texelFetch(tx1, ivec2(p), 0);\n"
