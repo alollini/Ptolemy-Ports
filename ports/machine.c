@@ -83,7 +83,45 @@ int pp_card_draws = 1;
 int pp_card_draws; /* host_sdl.c: gl/ found an OpenGL that can */
 #endif
 static int picture_only(void) { return RADEON_ON_BUS && !pp_card_draws; }
+/* The size of the screen set in our settings holds (issue 8 of Ptolemy-Ports). Mac OS X keeps the size chosen in it for each
+ * monitor, and went back to it at the desktop. It knows a monitor without a name by a number, that the display's driver is asked
+ * for (cscGetConnection) and upstream's does not tell: 717 then, "unknown". Here a size has its own number, and another each time
+ * it is chosen in the settings (PP_MONITOR): a new monitor, that starts with that size, whatever Mac OS X remembers of the
+ * others. The first 1024x768 stays 717. These words go after the driver's code, which begins by a branch to them; the branch
+ * back is to its second instruction. */
+static const uint8_t *with_monitor(const uint8_t *old, uint32_t *length) {
+    static const uint32_t number[] = {
+        0x2c060005, 0x40820038, 0xa125001a, 0x2c09000c, 0x4082002c, /* cmpwi 6,5; bne; lhz 9,26(5); cmpwi 9,12; bne: another call */
+        0x8125001c, 0x38600000, 0x90690008, 0x9069000c,             /* lwz 9,28(5): the answer; li 3,0; stw 3,8(9); stw 3,12(9) */
+        0x3c000001, 0x60000700, 0x90090000,                         /* lis 0,1; ori 0,0,0x700 + the number; stw 0,0(9) */
+        0x38000007, 0x90090004, 0x4e800020,                         /* li 0,7: all sizes good, a number as Apple gives them; stw 0,4(9); blr */
+        0x7c481378, 0};                                             /* mr 8,2: the driver's first one; b */
+    static uint8_t made[8192];
+    const PtBootMode *m = pt_boot_mode(getenv("PT_EDID_MODE"));
+    const char *chosen = getenv("PP_MONITOR");
+    uint32_t times = chosen ? (uint32_t)atoi(chosen) : 0, code = 128, size = *length > 68 ? be32(old + 40 + 8) : 0, add = (sizeof number + 15) & ~15u;
+    if (!m || (m->width == 1024 && m->height == 768 && !times) || !size || code + size + 4 > *length || *length + add > sizeof made ||
+        be32(old + 40 + 20) != code || be32(old + code) != number[15])
+        return old;
+    memcpy(made, old, code + size);
+    memcpy(made + code + size + add, old + code + size, *length - code - size);
+#define WORD(at, v) for (uint32_t w = (v), b = 0; b < 4; b++) made[(at) + b] = (uint8_t)(w >> (24 - 8 * b))
+    for (unsigned i = 0; i < 3; i++)
+        WORD(40 + 8 + 4 * i, size + sizeof number); /* the container's list of parts: the code is longer, the two others further */
+    for (unsigned i = 1; i < 3; i++)
+        WORD(40 + 28 * i + 20, be32(old + 40 + 28 * i + 20) + add);
+    WORD(code, 0x48000000 | size);
+    for (unsigned i = 0; i < 17; i++)
+        WORD(code + size + 4 * i, i == 10 ? number[i] | (0x80 + (m->width / 8 * 3 + m->height / 2 + times * 29) % 127) :
+                                  i == 16 ? 0x48000000 | ((4 - size - 64) & 0x3fffffc) : number[i]);
+#undef WORD
+    *length += add;
+    return made;
+}
 static uint8_t pp_fw_read(PtFwCfg *f) {
+    static int known;
+    if (f->selector == PT_FW_BLOB && f->blob && !known++)
+        f->blob = with_monitor(f->blob, &f->blob_len);
     uint8_t v = pt_fw_read(f);
     if (f->selector == PT_FW_BLOB && f->offset == f->blob_len + 4 && picture_only()) {
         pt_write_le(config[14], 4, 0x00021002); /* ATI, and a device 2 that never was */

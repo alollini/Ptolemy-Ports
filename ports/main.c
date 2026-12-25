@@ -397,6 +397,7 @@ int main(int argc, char **argv) {
     snprintf(mode, sizeof mode, "%ux%u", w, h);
     int anew = getenv("PP_SETTINGS") != NULL; /* started by itself: the settings may have changed since */
     setenv("PT_EDID_MODE", mode, anew);
+    setenv("PP_MONITOR", pp_setting("monitor", "0"), anew); /* machine.c */
     setenv("PT_CPUS", pp_setting("cpus", "1"), anew); /* 2: for the lab, Mac OS X still crashes now and then */
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
 
@@ -408,8 +409,9 @@ int main(int argc, char **argv) {
     ADD("--rom"), ADD(rom), ADD("--radeon-fast"), ADD("--window"), ADD("--seconds"), ADD("0");
     ADD("--cpu"), ADD(cpu), ADD("--ram-mb"), ADD(ram), ADD("--nvram"), ADD(nvram);
     look_at_nvram(nvram);
-#ifdef _WIN32 /* Ptolemy Tools' channel: a name from the root is asked, and means nothing there (compat/win/pp_win.c) */
-    strcpy(tools, "//tools");
+#ifdef _WIN32
+    setenv("PT_PCM_LATENCY_MS", "60", 0); /* sound kept ready, 25 elsewhere: a thread can wait longer for its turn (issue 2) */
+    strcpy(tools, "//tools"); /* Ptolemy Tools' channel: a name from the root is asked, and means nothing (compat/win/pp_win.c) */
 #else
     clean();
 #endif

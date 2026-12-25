@@ -7,6 +7,7 @@
 #include "audio.h"
 #include "gl/context.h"
 #include "pt_boot_mode.h"
+#include "settings.h"
 #include "tools.h"
 #include "stand_window.h"
 #include "version.h"
@@ -18,6 +19,7 @@
 #include <X11/Xutil.h>
 #endif
 #include <errno.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +30,7 @@ static PtStandWindow *cfg;
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *tex;
+static int by_card; /* or no renderer: OpenGL, where the card draws too (gl/context.h) */
 static unsigned tex_w, tex_h;
 static SDL_mutex *frames; /* held while a frame is in use: detach() waits for it before the machine's memory goes */
 static PtRadeonFrame held; /* the frame on the screen */
@@ -48,6 +51,14 @@ void pp_keep_shape(SDL_Window *window, int w, int h); /* macOS: mac.m */
 void pp_mac_menu(void (*settings)(void)); /* the others: mac.m too */
 void pp_mac_edges(SDL_Window *window, int resizable);
 #elif defined _WIN32
+/* The Windows key: ShapeShiftShaver's, whole. It asks for these: */
+#define USE_SDL_VIDEO
+#define SDL_EVENT_KEY_DOWN SDL_KEYDOWN
+#define SDL_EVENT_KEY_UP SDL_KEYUP
+#define sdl_window win
+volatile bool winkey_hooked, winkey_down[2];
+#include "sss/winkey.h"
+#undef sdl_window
 static WNDPROC sdl_window;
 static int shape_w, shape_h;
 static LRESULT CALLBACK resizing(HWND window, UINT message, WPARAM edge, LPARAM place) {
@@ -170,11 +181,12 @@ static void learn_edges(int x, int y, int w, int h) {
 /* Another resolution was chosen in the guest: the window takes its size, or what this screen has room for. */
 static void fit_window(int w, int h) {
     SDL_Rect r;
-    int top = 0, x, y, d = SDL_GetWindowDisplayIndex(win);
-    SDL_GetWindowBordersSize(win, &top, NULL, NULL, NULL);
+    int top = 0, left = 0, bottom = 0, right = 0, x, y, d = SDL_GetWindowDisplayIndex(win);
+    if (SDL_GetWindowBordersSize(win, &top, &left, &bottom, &right))
+        top = 30; /* X11 knows once it is seen */
     if (d < 0 || SDL_GetDisplayUsableBounds(d, &r))
-        r = (SDL_Rect){0, 0, w, h + top};
-    r.y += top, r.h -= top;
+        r = (SDL_Rect){0, 0, w + left + right, h + top + bottom};
+    r.x += left, r.w -= left + right, r.y += top, r.h -= top + bottom;
     double s = SDL_min(1, SDL_min((double)r.w / w, (double)r.h / h));
     w = (int)(w * s), h = (int)(h * s);
     SDL_GetWindowPosition(win, &x, &y);
@@ -192,38 +204,40 @@ static void present(int again) {
     drawing = 1;
     SDL_LockMutex(frames);
     PtRadeon *card = detached ? NULL : *cfg->radeon;
-    if (card && pt_radeon_frame_acquire(card, &f) && f.pixels) {
+    if (card && pt_radeon_frame_acquire(card, &f) && (f.pixels || f.metal_texture)) {
         PtHwCursor *c = cfg->hw_cursor;
         uint64_t pos = atomic_load(&c->pos);
         int cx = (int16_t)(pos & 0xffff), cy = (int16_t)(pos >> 16 & 0xffff), visible = pos >> 32 & 1;
         int y0 = 0, y1 = (int)f.height;
         size_t bytes = (size_t)f.width * ((f.bpp + 7) / 8);
         pthread_mutex_lock(&c->lock);
-        if (tex && held.pixels && held.width == f.width && held.height == f.height && held.bpp == f.bpp &&
-            held.big_endian == f.big_endian && c->gamma_gen == seen_gamma &&
-            !memcmp(held.palette, f.palette, sizeof f.palette)) {
+        int moved = pos != seen_pos || c->gen != seen_cursor, curves = c->gamma_gen != seen_gamma;
+        int same = held.ticket.seq == f.ticket.seq && held.ticket.epoch == f.ticket.epoch;
+        if (tex_w == f.width && tex_h == f.height && held.pixels && f.pixels && held.bpp == f.bpp &&
+            held.big_endian == f.big_endian && (by_card || !curves) && !memcmp(held.palette, f.palette, sizeof f.palette)) {
 #define SAME(y) !memcmp(held.pixels + (size_t)(y) * held.line, f.pixels + (size_t)(y) * f.line, bytes)
-            if (held.ticket.seq == f.ticket.seq && held.ticket.epoch == f.ticket.epoch)
+            if (same)
                 y1 = 0;
             while (y0 < y1 && SAME(y0))
                 y0++;
             while (y0 < y1 && SAME(y1 - 1))
                 y1--;
-            if (pos != seen_pos || c->gen != seen_cursor) { /* the rows it leaves and those it comes to */
+            if (moved && !by_card) { /* the rows it leaves and those it comes to */
                 int old = (int16_t)(seen_pos >> 16 & 0xffff);
                 int top = SDL_max(SDL_min(old, cy), 0);
                 int end = SDL_min(SDL_max(old + (int)cursor_h, cy + (int)c->h), (int)f.height);
                 if (top < end)
                     y0 = y0 < y1 ? SDL_min(y0, top) : top, y1 = SDL_max(y1, end);
             }
-        } else if (!tex || tex_w != f.width || tex_h != f.height) {
+        } else if (tex_w != f.width || tex_h != f.height) {
             if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN))
                 pp_keep_shape(win, (int)f.width, (int)f.height);
-            if (tex && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
+            if (tex_w && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
                 fit_window((int)f.width, (int)f.height);
             if (tex)
                 SDL_DestroyTexture(tex);
-            tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, (int)f.width, (int)f.height);
+            if (!by_card)
+                tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, (int)f.width, (int)f.height);
             tex_w = f.width, tex_h = f.height;
         }
 #ifdef PP_PROF /* the lab counts the places where the window's red button has been */
@@ -236,7 +250,7 @@ static void present(int again) {
             if (r > 180 && g < 90 && b < 90)
                 red = i;
         }
-        moves += red != was, was = red;
+        moves += red != was || (f.metal_texture && !same), was = red;
         if (SDL_GetTicks() - since >= 1000)
             fprintf(stderr, "moves: %u in %u ms\n", moves, SDL_GetTicks() - since), moves = 0, since = SDL_GetTicks();
 #endif
@@ -249,7 +263,22 @@ static void present(int again) {
             pal[i] = (uint32_t)f.palette[i][0] << 16 | (uint32_t)f.palette[i][1] << 8 | f.palette[i][2];
         void *out;
         int pitch;
-        if (tex && y0 < y1 && !SDL_LockTexture(tex, &band, &out, &pitch)) {
+        if (by_card) { /* the pointer and the curves are the card's work; so is the picture, when it has drawn it */
+            if (f.pixels && y0 < y1) {
+                static uint32_t *rgb;
+                static size_t room;
+                if (room < (size_t)f.width * f.height && (rgb = realloc(rgb, (room = (size_t)f.width * f.height) * 4)) == NULL)
+                    exit(1);
+                for (int y = y0; y < y1; y++)
+                    row(&f, pal, f.pixels + (size_t)y * f.line, rgb + (size_t)(y - y0) * f.width);
+                pp_gl_rows(rgb, (int)f.width, (int)f.height, y0, y1 - y0);
+            }
+            if (moved)
+                pp_gl_pointer(c->image, c->w, c->h);
+            if (curves)
+                pp_gl_curves(c->gamma_on ? c->gamma : NULL);
+            again |= moved || curves || (f.pixels ? y0 < y1 : !same);
+        } else if (tex && y0 < y1 && !SDL_LockTexture(tex, &band, &out, &pitch)) {
             for (int y = y0; y < y1; y++) {
                 uint32_t *d = (uint32_t *)((uint8_t *)out + (size_t)(y - y0) * (size_t)pitch);
                 row(&f, pal, f.pixels + (size_t)y * f.line, d);
@@ -269,22 +298,29 @@ static void present(int again) {
         PtRadeonFrame old = held;
         held = f, f = old;
     }
-    if (card && f.pixels)
+    if (card && f.width)
         pt_radeon_frame_release(card, &f);
-    SDL_UnlockMutex(frames);
-    if (again && tex) {
+    if (again && tex_w && (tex || (by_card && held.width))) {
         int rw, rh, ww, wh;
-        SDL_GetRendererOutputSize(ren, &rw, &rh);
+        if (by_card)
+            SDL_GL_GetDrawableSize(win, &rw, &rh);
+        else
+            SDL_GetRendererOutputSize(ren, &rw, &rh);
         SDL_GetWindowSize(win, &ww, &wh);
         double s = SDL_min((double)rw / tex_w, (double)rh / tex_h);
         if (s > 1 && s - (int)s < 0.02 * s && SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))
             s = (int)s; /* just above a whole scale: the whole one, every pixel the same size */
         SDL_Rect r = {0, 0, (int)(tex_w * s + 0.5), (int)(tex_h * s + 0.5)};
         r.x = (rw - r.w) / 2, r.y = (rh - r.h) / 2;
-        SDL_SetTextureScaleMode(tex, s == (int)s ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
-        SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, NULL, &r);
-        SDL_RenderPresent(ren);
+        if (by_card) {
+            uint64_t pos = seen_pos;
+            pp_gl_show(&r, s != (int)s, (int)tex_w, (int)tex_h, pos >> 32 & 1, (int16_t)(pos & 0xffff), (int16_t)(pos >> 16 & 0xffff), held.metal_texture);
+        } else {
+            SDL_SetTextureScaleMode(tex, s == (int)s ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+            SDL_RenderClear(ren);
+            SDL_RenderCopy(ren, tex, NULL, &r);
+            SDL_RenderPresent(ren);
+        }
         double k = rw ? (double)ww / rw : 1; /* a Retina screen has more pixels than points; the mouse counts points */
         r = (SDL_Rect){(int)(r.x * k), (int)(r.y * k), (int)(r.w * k), (int)(r.h * k)};
         if (!SDL_RectEquals(&r, &shown)) { /* the mouse is over another place of the guest's screen now */
@@ -294,6 +330,7 @@ static void present(int again) {
                 send_mouse(ww, wh, 0, 0);
         }
     }
+    SDL_UnlockMutex(frames); /* not before: the picture shown is the card's own */
     drawing = 0;
 }
 
@@ -457,6 +494,7 @@ static void settings(int *again) {
     *again = 1;
 }
 static Uint32 window_changed; /* when */
+static int before_w, before_h;  /* the window's size, before it went to the taskbar */
 static void event(const SDL_Event *e, int *again) {
     int x, y;
     if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_COMMA && e->key.keysym.mod & KMOD_CTRL) { /* as ShapeShiftShaver */
@@ -497,6 +535,13 @@ static void event(const SDL_Event *e, int *again) {
         if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) { /* no key stays down in the guest */
             buttons = held_mods = 0;
             send((PtInputEvent){.type = PT_INPUT_RELEASE});
+        } else if (e->window.event == SDL_WINDOWEVENT_MINIMIZED)
+            SDL_GetWindowSize(win, &before_w, &before_h);
+        else if (e->window.event == SDL_WINDOWEVENT_RESTORED && before_w && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
+            SDL_GetWindowSize(win, &x, &y); /* Windows cuts one that is higher than the screen: black bands (issue 4) */
+            if (x != before_w || y != before_h)
+                fit_window(before_w, before_h);
+            before_w = 0;
         } else /* shown, uncovered, resized, moved to another screen... rare enough: always draw */
             *again = 1, window_changed = SDL_GetTicks() | 1;
         break;
@@ -564,9 +609,9 @@ void pt_stand_window_detach(void) {
     if (!frames)
         return; /* no window (--shots alone) */
     SDL_LockMutex(frames);
-    if (held.pixels)
+    if (held.width)
         pt_radeon_frame_release(*cfg->radeon, &held);
-    held.pixels = NULL;
+    held = (PtRadeonFrame){0};
     detached = 1;
     SDL_UnlockMutex(frames);
 }
@@ -579,6 +624,9 @@ int pt_stand_window_main(PtStandWindow *w) {
     find_modkeys();
 #ifdef __linux__
     SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
+#elif defined _WIN32
+    if (!strcmp(pp_setting("reservewindowskey", "true"), "true"))
+        CloseHandle(CreateThread(NULL, 0, winkey_thread, NULL, 0, NULL));
 #endif
     if (SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
@@ -586,35 +634,39 @@ int pt_stand_window_main(PtStandWindow *w) {
     }
     /* The guest's display driver offers the usual resolutions up to this one (guest/ndrv/display.c): the largest screen's. */
     char mode[32];
-    SDL_Rect r, best = {0, 0, 0, 0};
-    for (int i = 0; i < SDL_GetNumVideoDisplays(); i++)
-        if (!SDL_GetDisplayBounds(i, &r) && (int64_t)r.w * r.h > (int64_t)best.w * best.h)
-            best = r;
-    snprintf(mode, sizeof mode, "%dx%d", SDL_min(best.w, 4096) & ~7, SDL_min(best.h, 4096));
+    SDL_Rect best = pp_largest_screen();
+    snprintf(mode, sizeof mode, "%dx%d", best.w, best.h);
     setenv("PT_HOST_SCREEN", mode, 0);
     const PtBootMode *m = pt_boot_mode(getenv("PT_EDID_MODE"));
     int width = m ? (int)m->width : 1024, height = m ? (int)m->height : 768;
     const char *name = getenv("PT_MACHINE_NAME");
     snprintf(own_title, sizeof own_title, "%s", name && *name ? name : "Ptolemy-Ports " PP_VERSION);
-    win = SDL_CreateWindow(own_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width,
-                           height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
-    ren = win ? SDL_CreateRenderer(win, -1, 0) : NULL;
+    const char *card = getenv("PP_CARD");
+    const Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_HIDDEN;
+    if (card ? !strcmp(card, "radeon") : !strcmp(pp_setting("gfxaccel", "false"), "true"))
+        win = pp_gl_open(own_title, width, height, flags);
+    pp_card_draws = by_card = win != NULL;
+    if (!win) {
+        win = SDL_CreateWindow(own_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
+        ren = win ? SDL_CreateRenderer(win, -1, 0) : NULL;
+    }
     frames = SDL_CreateMutex();
     ended = SDL_RegisterEvents(3);
-    if (!ren || !frames) {
+    if (!(ren || by_card) || !frames) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_RendererInfo info = {0};
-    SDL_GetRendererInfo(ren, &info);
+    SDL_RendererInfo info = {.name = "the card's OpenGL"};
+    if (ren)
+        SDL_GetRendererInfo(ren, &info);
     fprintf(stderr, "window: SDL %s, %s, drawn by %s; modkeys %s\n", SDL_GetRevision(), SDL_GetCurrentVideoDriver(),
             info.name, modkeys);
+    fit_window(width, height); /* before it is seen: with its title in reach, whole beside the taskbar (issue 3) */
+    SDL_ShowWindow(win);
     SDL_AddEventWatch(uncovered, NULL);
 #ifdef __APPLE__
     pp_mac_menu(menu_settings);
 #endif
-    const char *card = getenv("PP_CARD");
-    pp_card_draws = card && !strcmp(card, "radeon") && pp_gl_open();
     SDL_StartTextInput(); /* undone at once: with it on, some systems open an on-screen keyboard or eat dead keys */
     SDL_StopTextInput();
     SDL_Thread *t = SDL_CreateThread(machine_thread, "machine", NULL);
@@ -668,7 +720,10 @@ int pt_stand_window_main(PtStandWindow *w) {
 #endif
     }
     SDL_WaitThread(t, NULL);
-    SDL_DestroyRenderer(ren);
+    if (by_card)
+        pp_gl_close();
+    else
+        SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
     return exit_code;
@@ -713,6 +768,9 @@ PtAudioHost *pt_audio_open(PtPcm *pcm, int32_t *status) {
 int32_t pt_audio_close(PtAudioHost *h) {
     if (h) {
         SDL_CloseAudioDevice(h->id);
+        fprintf(stderr, "sound: %.1f s played; ran dry %llu times, %.0f ms missing; %llu frames lost\n",
+                (double)atomic_load(&h->pcm->frames) / PT_PCM_RATE, (unsigned long long)atomic_load(&h->pcm->underruns),
+                (double)atomic_load(&h->pcm->missing_frames) * 1000 / PT_PCM_RATE, (unsigned long long)atomic_load(&h->pcm->dropped));
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         free(h);
     }

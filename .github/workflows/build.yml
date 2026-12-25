@@ -49,7 +49,7 @@ jobs:
       - name: Tools
         run: |
           apt-get update -q
-          apt-get install -y -q -o Acquire::Retries=5 --no-install-recommends g++ libc6-dev make libsdl2-dev \
+          apt-get install -y -q -o Acquire::Retries=5 --no-install-recommends g++ libc6-dev make libsdl2-dev python3-minimal \
             g++-mingw-w64-ucrt64 zip curl ca-certificates git
       - uses: actions/checkout@v7
       - name: Linux
@@ -147,6 +147,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      issues: write # the answers of docs/issue-replies
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -161,3 +162,7 @@ jobs:
           WINDOWS: ${{ needs.windows-start.result }}
           MACOS: ${{ needs.macos.result }}
         run: ports/publish.sh out
+      - name: Answer the issues that this version is about
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ports/post-replies.sh "$(sed -n 's/.*PP_VERSION "\(.*\)".*/\1/p' ports/version.h)"

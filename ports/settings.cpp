@@ -7,6 +7,7 @@
 #include "usbdisk.h"
 #include "version.h"
 #include <SDL.h>
+#include <algorithm>
 #include <map>
 #include <string>
 #include <sys/stat.h>
@@ -15,7 +16,7 @@
 static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"extfsall", "false"},
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
-	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"nosound", "false"}, {"modkeys", ""}, {"ether", "slirp"},
+	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"},
 	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"jit", "true"}, {"nogui", "false"}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
@@ -33,6 +34,8 @@ static int PrefsFindInt32(const char *name)		// memory: bytes in the file, megab
 static void PrefsReplaceInt32(const char *name, int v) { now[name] = std::to_string((long long)v << 20); }
 static void SavePrefs(void)
 {
+	if (now["screen"] != saved["screen"]) // another monitor for Mac OS X, which then takes this size (machine.c)
+		pp_set("monitor", std::to_string(atoi(pp_setting("monitor", "0")) + 1).c_str());
 	for (auto &a : all)
 		if (now[a[0]] != saved[a[0]])
 			pp_set(a[0], now[a[0]].c_str());
@@ -81,7 +84,7 @@ void pane_of_machine(void);
 #endif
 #define PTOLEMY_PORTS_PANES { "Disks", pane_of_disks }, PANE_OF_HISTORY { "Screen and Sound", pane_of_screen }, \
 	{ "Keyboard", pane_of_keyboard }, { "Network", pane_of_network }, { "Machine", pane_of_machine }
-#define PTOLEMY_PORTS_ABOUT "Ptolemy, a PowerPC Macintosh for Mac OS X 10.2 to 10.5 and Mac OS 9 (dadanobel), on Linux, " \
+#define PTOLEMY_PORTS_ABOUT "Ptolemy, a PowerPC Macintosh for Mac OS X 10.2 to 10.5 (dadanobel), on Linux, " \
 	"Windows and Intel Macs. The translator to Intel code: PsychoSync. Free software, GNU GPL v2 or later."
 #include "sss/prefs_editor_imgui.cpp"
 
@@ -181,18 +184,38 @@ void pane_of_history(void)
 }
 void pane_of_screen(void)
 {
-	static const Choice sizes[] = {{"win/1024/768", "1024 x 768"}, {"win/1152/864", "1152 x 864"}, {"win/1280/800", "1280 x 800"},
-		{"win/1280/960", "1280 x 960"}, {"win/1280/1024", "1280 x 1024"}, {"win/1600/900", "1600 x 900"},
-		{"win/1600/1200", "1600 x 1200"}, {"win/1920/1080", "1920 x 1080"}, {"win/1920/1200", "1920 x 1200"},
-		{"win/2560/1440", "2560 x 1440"}, {"win/2560/1600", "2560 x 1600"}};
-	int n = 1, w, h;
-	while (n < 11 && sscanf(sizes[n].value, "win/%d/%d", &w, &h) == 2 && w <= screen_w)
-		n++;
+	// upstream's display driver's own list (guest/ndrv/display.c): what Mac OS X offers too, up to this computer's screen
+	static const int known[][2] = {{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 800}, {1280, 960}, {1360, 768}, {1440, 900},
+		{1600, 900}, {1600, 1200}, {1680, 1050}, {1920, 1080}, {1920, 1200}, {2560, 1440}, {2560, 1600}, {3440, 1440}, {3840, 2160}};
+	static std::vector<std::string> names, values;
+	static std::vector<Choice> sizes;
+	if (sizes.empty()) {
+		SDL_Rect here = pp_largest_screen();
+		std::vector<std::pair<int, int>> v = {{here.w, here.h}};
+		int w, h;
+		for (auto &k : known)
+			if ((k[0] <= here.w && k[1] <= here.h && (k[0] != here.w || k[1] != here.h)) || (k[0] == 1024 && here.w < 1024))
+				v.push_back({k[0], k[1]});
+		if (sscanf(now["screen"].c_str(), "%*[^/]/%d/%d", &w, &h) == 2 && std::find(v.begin(), v.end(), std::make_pair(w, h)) == v.end())
+			v.push_back({w, h}); // the one of an earlier version
+		std::sort(v.begin(), v.end());
+		for (auto &x : v) {
+			names.push_back(std::to_string(x.first) + " x " + std::to_string(x.second));
+			values.push_back("win/" + std::to_string(x.first) + "/" + std::to_string(x.second));
+		}
+		for (size_t i = 0; i < v.size(); i++)
+			sizes.push_back({values[i].c_str(), names[i].c_str()});
+	}
 	ImGui::SeparatorText("Screen");
-	label("At the start:");
-	combo_text("##screen", "screen", sizes, n, em(10), "The size of the Mac's screen until Mac OS X chooses its own");
-	text("Mac OS X offers all sizes up to this screen's, and keeps the one you choose: System Preferences, Displays. "
-	     "Ctrl-Return: full screen, and back.");
+	label("The Mac's screen:");
+	combo_text("##screen", "screen", sizes.data(), (int)sizes.size(), em(10), "At the next start");
+	text("Mac OS X has the same list (System Preferences, Displays), and keeps what you choose there until you choose another size here. "
+	     "Ctrl-Return: full screen, and back; a size with the shape of this computer's screen fills it, without black bands.");
+#ifndef PP_M4 // Metal does it there, always
+	check("Drawn by this computer's graphics card (on trial)", "gfxaccel", false, "At the next start");
+	text("The Mac then has its own 3D card: OpenGL, Quartz Extreme, Core Image. This computer's card does the work, with OpenGL 3.3. "
+	     "Untick it if the Mac's picture is wrong or does not come.");
+#endif
 	ImGui::SeparatorText("Sound");
 	check("Sound", "nosound", true, NULL);
 }
@@ -209,6 +232,10 @@ void pane_of_keyboard(void)
 	text("Automatic: what is printed on an Apple keyboard. On another one, the places that the keys have on a Mac: Command is Alt, "
 	     "beside the space bar.");
 	text("This window during a session: Ctrl and the comma.");
+#ifdef _WIN32
+	check("Keep the Windows key from opening the Start menu", "reservewindowskey", false, "While the Mac's window has the keyboard, the "
+		"Windows key goes to the Mac only. At the next start");
+#endif
 }
 void pane_of_network(void)
 {
@@ -236,6 +263,16 @@ void pane_of_machine(void)
 }
 }
 
+SDL_Rect pp_largest_screen(void)
+{
+	SDL_Rect r, best = {0, 0, 0, 0};
+	for (int i = 0; i < SDL_GetNumVideoDisplays(); i++)
+		if (!SDL_GetDisplayBounds(i, &r) && (int64_t)r.w * r.h > (int64_t)best.w * best.h)
+			best = r;
+	best.w = std::min(best.w, 4096) & ~7; // the card counts by eight points
+	best.h = std::min(best.h, 4096);
+	return best;
+}
 int pp_settings_window(const char *notice, int during)
 {
 	for (auto &a : all)
