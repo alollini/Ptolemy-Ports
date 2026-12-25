@@ -52,7 +52,7 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
   apt install g++ clang make libsdl2-dev xvfb xdotool imagemagick
   make -C ports -j4                     the Linux program (ports/build)
   ports/smoke.sh ports/build/ptolemy-ports    4 s: does it start?
-  ports/tests.sh                        54 tests, seven of them ours
+  ports/tests.sh                        55 tests, eight of them ours
   ports/lab/lab.sh                      Tiger in its window, and what to ask
                                         of it: start, do, shot, drop,
                                         crashes, stress (its first lines)
@@ -67,7 +67,9 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
   as on a Mac Pro 2013, =2: as without AVX. PT_NO_FMA3=1: as p2 did it
   there. PT_PROFILE=1 (setting "jitcounters"): the translator's counters in
   log.txt, section 8. PP_CARD=radeon (setting "gfxaccel"): the 3D card.
-  PP_HISTORY_EVERY=seconds: a state of the disk so often.
+  PP_HISTORY_EVERY=seconds: a state of the disk so often. PP_ALARM=0:
+  upstream's thread for the G4's alarm. PP_CORES=auto, free, own (setting
+  "cores"). PT_EDID_MODE=1360x768: that size, whatever the settings say.
 Tiger obeys from outside: lab.sh do '...' (tools/agentctl.py; Python 2.3,
   osascript, sample are there). LOOK AT ITS CRASH REPORTS at each version:
   lab.sh crashes 8; they told of p2's worst fault.
@@ -225,13 +227,49 @@ Settings: the window of SSS and Basilisk II (done, p3), third user of the
   firmware has attached Ptolemy's display driver, a number that no driver of
   ATI's has, in the device tree and in its registers; Tiger draws with the
   processor. With gl/ it stays a Radeon 9700.
-The size of the screen (p5, issue 8): Mac OS X remembers one for each
-  monitor and went back to it. machine.c gives the display's driver 17
-  words more: the monitor then has a number, made of the size and of how
-  often it was chosen in the settings ("monitor"). Another size there is a
-  new monitor for Mac OS X, which starts with it.
+The picture that the processor draws (p6): its memory is the guest's for
+  good, and the window reads it where it is (plain_map, in_place: machine.c).
+  Upstream lends it 16 KB at a time and takes it back 60 times a second,
+  because a card may draw there too: 2.7 million faults in Gaia's bench of
+  p4, two copies, and all pages forgotten each time.
+
+The size of the screen (p6; room.h, choose_size in host_sdl.c; Alex and
+  Coordination, 25 Dec). Setting "screen": win/0/0 the room available (the
+  screen without the taskbar or the Dock, less the window's frame), for new
+  installations; dga/0/0 full screen, all of it; or a size, never larger
+  than the screens here. Found again at each start. Over 1600 lines: the
+  exact half, each point doubled. On X11 a window's frame is known only once
+  it is there: it is shown a little early, then takes its size.
+  Mac OS X remembers a size for each monitor and went back to it (issue 8).
+  machine.c gives the display's driver 17 words more: the monitor then has a
+  number. It changes when this size does, or when one is chosen in our
+  settings ("monitor": number/width/height), never otherwise: Mac OS X would
+  forget what was chosen in its own preferences. That choice is told in our
+  settings ("macsize"): the last size that stayed 20 seconds, kept when a
+  session ends well.
+  Widths go by eight. dadanobel rounds them to 64 because the first mode's
+  rows were as long as its picture, while ATI's driver draws rows of whole
+  64 pixels: slanted small pictures there, the whole screen here (1360,
+  1440, 1680 with the 3D card). Here the rows are those of the driver: the
+  boot-command tells the firmware just before it starts the system (": pp3",
+  machine.c), pp_display_mode does it when the driver comes back to that
+  mode. Seen right: 1360, 1440, 1464, and back.
 The window (p5, issues 3 and 4) is measured with its title and borders, and
-  put in what the taskbar leaves free, before it is shown.
+  put in what the taskbar leaves free.
+
+Electricity (p6). At rest the program woke 1,430 times a second, now 350: on
+  Linux the G4's alarm is a signal to its own thread (rings, set_timer), and
+  no more a second thread that waits beside it; the window looks 20 times a
+  second when nothing has moved for a second, 60 otherwise; the computer's
+  sound is open only while the Mac plays, and ten seconds more; the card's
+  service comes with its vertical blank.
+Cores (p6, Linux only; cores.c, setting "cores": auto, free, own). Alex's
+  Mac Pro runs at 3.0 GHz with four cores awake, 3.4 with two. The G4's
+  thread alone on one physical core and all others on a second one, or as
+  Linux likes: both are tried by turns while the G4 works, the clock is
+  measured by a chain of multiplications, and the first is kept if it is
+  0.5 % faster and the others do not wait. One line in log.txt, looked at
+  again every ten seconds.
 
 Closing the window: the Mac's power key, so that the system itself offers
   Shut Down. No menu of ours to learn.
@@ -310,6 +348,9 @@ Resolutions: upstream's display driver knows them all; it offers those that
 version.h        the version, only there
 main.c           start: settings, log, the engine's options, dropped disks
 host_sdl.c       window, drawing, mouse, keyboard, sound
+room.h           the size of the Mac's screen on this computer; SDL2 only,
+                 for SSS too
+cores.c          Linux: which processors the threads run on
 mac.m            macOS alone: menu, shape of the window, the edges of the
                  full screen, Rosetta
 settings.cpp     the panes of the settings window; sss/: SSS's own files:
@@ -379,12 +420,13 @@ M2  Usable: Linux and Windows
     [done] sound, network (Safari), full screen, keyboards, restart, CDs,
     settings window, dropped files, screen sizes; p5: clipboard, several
     folders, USB disk, history, Ptolemy Tools on Windows.
-    [p6, in the order of Coordination, 25 Dec] why a passage between
-    PowerPC and 68k takes 61 us in Classic (Gaia's DEMANDE 2); CopyBits
-    (faults on the card's memory: branch p6-work reads the picture in
-    place, no fault is left); on Linux the G4's thread on a core of its
-    own, kept if it measures better. Then the 3D card with RAVEOGL, then
-    two processors. No G5 before Ptolemy 1.1.
+    [done, p6] the 61 us of a passage between PowerPC and 68k in Classic
+    (Gaia's DEMANDE 2): found, ten times less in the lab; CopyBits: no
+    fault left on the card's memory; the screen's size; cores; wake-ups.
+    Alex's Mac Pro is the judge: Gaia's bench in Classic, Xbench.
+    [next, in the order of Coordination, 25 Dec] the 3D card with RAVEOGL,
+    then two processors. No G5 before Ptolemy 1.1. Text and the Unix folder
+    in Classic only if they are still slow.
     [later] pictures in the clipboard; the USB disk and real CDs (issue 7)
     on Windows; doors for other programs (names kept: SSSi, SSSw, SSSh,
     Coordination's ORCHESTRE 005).
@@ -412,10 +454,10 @@ The trial for the M4 (section 4): written 25 Dec, its C compiled here for
 - Upstream's machine on Linux: 52 of 59 plain C files compile as they are,
   all with ports/compat; 14 functions were missing at the link. On Windows
   53 as they are, 10 need compat/win. On macOS all, for Intel 10.13.
-- 44 tests pass on Linux (translator against interpreter, multiply-add,
-  special numbers, direct memory, folders, disk, NVRAM, network, ATA, MMU,
-  the card's front end); 40 of 43 on the Windows build under Wine, the
-  other 3 use things of Unix
+- 55 tests pass on Linux (translator against interpreter, multiply-add,
+  special numbers, traps, direct memory, folders, disk, NVRAM, network, ATA,
+  MMU, the card's front end and drawing); 42 of 45 on the Windows build
+  under Wine, the other 3 use things of Unix
   (symbolic links, access modes, pairs of local sockets). One,
   optics-cp-thread, measures time: it failed once while the lab was busy.
 - The translator's test also passes as an Ivy Bridge (mini 2012, Mac Pro
@@ -492,6 +534,17 @@ The trial for the M4 (section 4): written 25 Dec, its C compiled here for
   QuickDraw straight on the screen: CopyBits with a colour 48 -> 500 a
   second in thousands, 39 -> 260 to 470 in millions; at 256 colours all of
   it 1.2 to 1.8 times faster. A large window dragged: 36 -> 42 moves.
+- p6 against p5, 25 Dec, in the lab, Tiger 10.4.11:
+    Classic's way there and back between 68k and PowerPC, without Classic
+    (ports/lab/guest/classic.c): 11.3 -> 1.1 us
+    from the start to a desktop that answers: 20 -> 18 s, 17.1 -> 15.3 s of
+    processor
+    at rest: 1,430 -> 350 wake-ups a second, 10.7 -> 6.2 % of a core
+    fmadds of singles, independent: 275 -> 460 million a second (SSS 540);
+    lfd and stfd, copying: 1.8 -> 2.5 thousand million in Tiger; mullw a
+    fifth faster. QuickDraw on the screen 5 to 10 % faster.
+- The whole start of Tiger in p6: 75 % translated code, 5 % finding blocks,
+  7 % finding pages, 13 % the rest (compiling, devices).
 - Merging softmmu into PsychoSync's main: 3 files in conflict, 7 places
   (README.md 2, tools/build-optics.sh 4, epicycle/jit.c 1: keep the side
   with link_old_entries).
@@ -508,14 +561,33 @@ seconds, each number since the line before:
   icbi; flushes: all code dropped; miss: a page looked for in the Mac's
   tables; all, wiped, segments, tlbie: pages forgotten, whole table by a new
   number, by writing it, for new segments, one group of 256; l1: the small
-  table of addresses forgotten; naps, asleep_ms: the Mac at rest; code_ms,
-  compile_ms, sync_ms, interp_ms: where the time went.
+  table of addresses forgotten; services: how often the G4's thread looked
+  at its devices; naps, asleep_ms: the Mac at rest; code_ms, compile_ms,
+  sync_ms, interp_ms: where the time went.
 At the end of the session: the sums, and the twenty instructions most often
 left to the interpreter (op, xo as in the PowerPC books).
 
 
 9. KNOWN TRAPS
 --------------
+- A block that begins with an instruction without translation was not made
+  at all, and so tried again at each passage: 5 us, most of it to clear the
+  translator's own tables (p6). Classic changes between its 68k emulator and
+  PowerPC by traps in a table, each of which begins a block: Gaia's 61 us.
+  Now such a block exists and only leaves; tw and twi are translated.
+- One table of pages for the kernel with translation, without it, and for
+  programs: at each interrupt and system call Tiger's kernel reads the same
+  addresses both ways, and one took the place of the other: 8 pages looked
+  for in one passage of Classic. Three tables now, chosen when the block is
+  made; a tlbie clears the entries that were filled, not all of its set.
+- cvtsd2ss and cvtss2sd keep the rest of their register, so wait for what
+  was last computed in it: each single operation waited for the one before.
+  A movaps first (p6).
+- With an own alarm on Linux, CPU.irq stays set while the G4 naps: the wait
+  came back at once, 100,000 times a second. "rung" says it instead.
+- Windows' fmaf() rounds twice: vmaddfp and vnmsubfp wrong in the last place
+  in 134 cases of the probe (SSS found it); its fma() is wrong for products
+  next to nothing. pp_win.c has both, with the same names.
 - Code pages change hands (p3). The translator keeps, beside its blocks,
   caches of "this address runs that code"; a tlbie empties them only if the
   page is in a register, code_xl, and only new blocks entered it. After the
@@ -601,8 +673,6 @@ left to the interpreter (op, xo as in the PowerPC books).
   knows this function by its first instructions and says "no" at once.
 - NFS numbers of files must not serve twice: the client remembers what each
   one was. A new folder is a new "era" (nfs.c).
-- Windows' C library gives fma() a wrong answer when the product is next to
-  nothing; the program does not use it, two tests leave these out (Wine).
 - Windows: a name cannot end with a dot or a space, nor have :"*<>?|\ in it:
   nfs.c writes the characters that macOS itself puts there on such disks.
 - Windows: long is 32 bits. MinGW's threads wait by the wall clock only, in
@@ -649,12 +719,14 @@ Metal types, the shared folder (26), faults found by comparing hosts.
 PsychoSync and coreycusick: the same, for their files. SSS: settings
 window, what we learn on Windows.
 In hand (25 Dec), no letter sent: for PsychoSync, the engine of p5 (one
-check for all of memory, call and ret, whole registers, the G4's results),
+check for all of memory, call and ret, whole registers, the G4's results)
+and of p6 (blocks that only leave, three tables of pages, singles),
 code_xl_note_locked (the
 crashes; 30 lines moved, one added), tlb_miss_inc (the page memory), fma.h,
 the card's memory and the clock without the virtual machine. For
 dadanobel, the network card that waits, the Unix folder, the CRC of each
-packet by bits (12 us) that a table would save; what is before the eye must
+packet by bits (12 us) that a table would save; rows of 64 pixels in the
+first mode, so that every width is good; what is before the eye must
 be cut also when the depth is not tested (renderer.mm puts z at 0.5 then:
 the sphere of the screen saver RSS Visualizer is wrong, gl/shader.cpp).
 
@@ -681,6 +753,11 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-25  p6: Classic's passages between PowerPC and 68k ten times faster;
+            the size of the screen by itself, full screen at the start;
+            the picture read in place; fewer wake-ups, own core tried on
+            Linux; singles; SSS's five changes; every width good with the
+            3D card.
 2026-12-25  p5, after ORCHESTRE 005 of Coordination: one engine with SSS and
             the real G4's results; clipboard; several folders with a disk's
             icon, two kinds; USB disk; history; the computer's disk full;

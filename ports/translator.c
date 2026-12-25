@@ -91,6 +91,16 @@ static void pp_irq(CPU *c) {
 }
 #define ppc_irq pp_irq
 #include "../epicycle/jit_x86_64.c"
+static void pp_emptied(uint32_t page) { /* special.h */
+    uint32_t killed = 0;
+    if (!codemap[page & 0xFFFFFu])
+        return;
+    pt_smp_stop_world();
+    pthread_mutex_lock(&jit_compile_lock);
+    kill_phys_locked(NULL, page & 0xFFFFFu, &killed);
+    pthread_mutex_unlock(&jit_compile_lock);
+    pt_smp_start_world();
+}
 /* The setting "jitcounters" (PT_PROFILE): what the translator did since the last time, a line in log.txt. It came back to C for
  * the reasons link to burst; miss: a page looked for; all to l1: what was forgotten (pp_forgot). The sums, and the instructions
  * left to the interpreter, come at the end: pt_x64_jit_stats(). at: where the Mac was most, in %, u for a program. */

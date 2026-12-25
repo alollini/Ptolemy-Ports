@@ -60,6 +60,11 @@ static int pp_leave(uint32_t pc, uint32_t in, const uint8_t *page) {
  * of operation 6 (PowerPC has none), with CPU.pc already at the next instruction and every register in its place. The host may
  * start jit_run again inside: it ends when CPU.halted is set, which the host then clears. */
 int (*pt_jit_call)(CPU *c, uint32_t instruction);
+/* The system empties a page (dcbz on its first line, without translation) to give it to a program: the code it held goes now. A
+ * real G4 keeps 32 KB of code, and has long forgotten it; we keep all, until the system says "this is code" (icbi). Tiger says it
+ * of what it reads from a disk, not of an empty page that a program fills by itself: one that does not say it either, and gets
+ * the page of a program that has just ended at the same address, ran the other's code, once in 250 (the lab's own loader). */
+static void pp_emptied(uint32_t page);
 static int pp_step(CPU *c) {
     uint8_t code[60];
     uint32_t w;
@@ -67,6 +72,8 @@ static int pp_step(CPU *c) {
         c->pc += 4;
         return pt_jit_call(c, w);
     }
+    if (!(c->msr & (MSR_DR | MSR_PR)) && c->sys == 2 && !ppc_peek_insn32(c, c->pc, &w) && (w & 0xFC0007FE) == 0x7C0007EC)
+        pp_emptied(((w >> 16 & 31 ? c->gpr[w >> 16 & 31] : 0) + c->gpr[w >> 11 & 31]) >> 12);
     if (c->pc != pp_known || !pp_known)
         return interp_step(c);
     for (unsigned i = 0; i < 60; i += 4)

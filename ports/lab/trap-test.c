@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* trap-test.c - tw and twi, every condition with every pair of numbers, by the translator and by the interpreter: the same
- * registers after. Then what the translator must not remember: a trap instruction changed to another (icbi), and a page of the
- * system's, a program's and real mode's at the same address, each with its own memory, before and after a tlbie. Built as
- * lswi-test.c; the last line counts what is wrong. */
+ * registers after. Then what the translator must not remember: a trap instruction changed to another (icbi), the code of a page
+ * that the system has emptied since, and a page of the system's, a program's and real mode's at the same address, each with its
+ * own memory, before and after a tlbie. Built as lswi-test.c; the last line counts what is wrong. */
 #include "exec_backend.h"
 #include "ppc.h"
 #include <stdio.h>
@@ -80,6 +80,14 @@ int main(void) {
     cpu.ctr = CODE + 0x100, cpu.gpr[6] = CODE + 0x100, cpu.gpr[5] = 14u << 26 | 12 << 21 | 12 << 16 | 7;
     jit_run(&cpu);
     check("a trap changed to an addition", cpu.gpr[8] == 1 && cpu.gpr[12] == 7 && cpu.gpr[9] == CODE + 0x100);
+    /* a page that the system empties and gives to another program: the code of the one before is gone, without any icbi */
+    enum { GIVEN = 0x500000 };
+    for (int turn = 1; turn < 4; turn++) {
+        at = GIVEN + 0x40, w(14u << 26 | 12 << 21 | (unsigned)turn), w(STOP), w(0x48000000);
+        fresh(MSR_ME), cpu.pc = GIVEN + 0x40, jit_run(&cpu);
+        check("a page emptied and filled again", cpu.gpr[12] == (unsigned)turn);
+        small(X(0, 0, 3, 1014), GIVEN);
+    }
     /* one address, three memories: real mode, the system's page, a program's page; then the system's page moves, with a tlbie */
     enum { EA = 0x300000, KERN = 0x401000, PROG = 0x402000, MOVED = 0x403000 };
     wbe32(ram + EA, 0x11111111), wbe32(ram + KERN, 0x22222222), wbe32(ram + PROG, 0x33333333), wbe32(ram + MOVED, 0x44444444);

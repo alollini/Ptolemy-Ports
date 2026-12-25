@@ -38,6 +38,10 @@ ports/lab/banc-commun/banc.sh (each line 0.90 at least of the better of SSS
 and PP, the probe at 0), then ports/lab/lab.sh crashes 8: none is the only
 good number.
 
+While a version waits on main for Alex, the next one lives on its own branch
+(p6-work), pushed as a copy: the workflow builds the last of main. It goes to
+main once the release is out, or when he prefers it to the one that waits.
+
 ## Issues
 Start of a round: read them, and their comments:
   gh api 'repos/alollini/Ptolemy-Ports/issues?state=all&per_page=50'

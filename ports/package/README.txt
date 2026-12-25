@@ -57,8 +57,10 @@ HISTORY (Linux on btrfs or XFS, Mac on APFS)
   it: settings, History. Open shows one as a second disk, during a session.
 
 SCREEN
-  Its size: in the settings, at the next start; or in Mac OS X, System
-  Preferences, Displays, which offers the same ones. In full screen, a size
+  Its size, in the settings, for the next start: the room available (what
+  the taskbar or the Dock and the window's frame leave), full screen, or a
+  size. Or in Mac OS X, System Preferences, Displays: that choice is kept
+  until you choose a size in the settings. In full screen, a size
   with the shape of this screen has no black bands. The window can be made
   larger or smaller and keeps its shape. Thousands or millions of colours:
   at 256, Mac OS X itself draws 5 to 10 times slower.

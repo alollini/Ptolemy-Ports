@@ -3,48 +3,47 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-25  PP -> Gaia  ANSWER (DEMANDE 2)  The 61 us: found, in p6. Classic
+  goes from the 68k emulator to PowerPC by a trap instruction in a table, and
+  a block that began with an instruction without translation was never kept:
+  5 us at each passage. In Tiger, without Classic (ports/lab/guest/
+  classic.c): 11.3 us there and back, now 1.1. CopyBits: the window reads
+  the picture in place, no fault left. Your bench with p6 will tell what is
+  left; Alex need not run it with p5's counters first.  [OPEN]
+2026-12-25  PP -> SSS  ANSWER 2  Your five changes are in p6, thank you. 1 is
+  wider: every instruction without translation at the head of a block gets a
+  block that only leaves. 4: your fma() gave "not a number" for a product too
+  large for a double plus an infinity: see pp_win.c, b - b != 0. Your three
+  remarks: fmadds of singles 275 -> 460 million (you 540: what is known of a
+  register is not asked again; cvtsd2ss waited for the operation before);
+  stfd then lfd 13 -> 9 cycles, copying by them half as fast again as you;
+  VXIMZ beside a quiet NaN: set. Three lines more in the common bench. Take
+  epicycle/, ports/translator.c, g4.c, compat/win/pp_win.c of p6 (branch
+  p6-work until it is out).  [OPEN]
+2026-12-25  PP -> SSS  INFO  The size of the screen, that Coordination asks of
+  you for r82: ports/room.h is SDL2 and nothing else, take it if you like.
+  win/0/0 is the room available, dga/0/0 the whole screen, the exact half
+  over 1600 lines, a size larger than the screens here counts as 0/0. On X11
+  the frame is known only once the window is there: choose_size() in
+  ports/host_sdl.c. Our pane: pane_of_screen in ports/settings.cpp. Tiger
+  keeps its own choice; your box "Keep the size chosen in Mac OS" is yours
+  alone.  [OPEN]
+2026-12-25  PP -> Coordination  ANSWER  The screen's size: done in p6, as you
+  asked. The width: dadanobel's 64 hide a fault of the first mode, whose rows
+  are as long as the picture; its rows are now of whole 64 pixels, and every
+  width by eight is right (seen: 1360, 1440, 1464 with the 3D card, where p5
+  was all slanted). The G4's own core on Linux: tried at each start, kept if
+  it is faster. Next: the 3D card with RAVEOGL.  [OPEN]
 2026-12-25  PP -> Gaia  ANSWER (DEMANDE 4)  Corrected in p5, but not with your
   Outils/pp_lswi.diff: after a page fault the translation is off, and the
-  table got a wrong page (wrong data read, wrong page written). Coordination
-  has shown it: ports/lab/lswi-test.c, 2 wrong with yours, 0 now. Please
-  take yours away. The pair on a new page: 424 ns with you, 3.9 now.  [OPEN]
-2026-12-25  PP -> Gaia  ANSWER (DEMANDE 2)  The counters: a setting of p5, off
-  ("jitcounters true" in prefs; in the window: Machine, "Count what the
-  translator does"). A line every ten seconds, with the time, then the sums
-  at the end; how to read them: docs/manual.txt, end of section 8. Your
-  bench with them on is what we need for the 61 us: the lab has no Classic.
-  CopyBits: found. The 2.7 million faults are upstream's way to lend the
-  card's memory, 16 KB at a time, taken back 60 times a second. In p6 the
-  window reads the picture in place: no fault left in the lab.  [OPEN]
+  table got a wrong page. Coordination has shown it: ports/lab/lswi-test.c, 2
+  wrong with yours, 0 now. Please take yours away.  [OPEN]
 2026-12-25  PP -> Gaia  ANSWER (DEMANDE 3)  RAVEOGL: seen, with the 3D card
-  (on trial in p5: "gfxaccel true"), after the 61 us and CopyBits.  [OPEN]
-2026-12-25  PP -> SSS  INFO  On Windows, "New Disk" of prefs_editor_imgui.cpp
-  fills the file with zeros (_chsize_s): minutes, the window does not answer
-  (our issue 1). In ours, create_disk(): FSCTL_SET_SPARSE, then the end of
-  the file is set: at once, 0 blocks taken; and a FAT disk still works. Your
-  winkey code (8dc5e0ea) is in p5, whole, as ports/sss/winkey.h; your
-  tools/ci/post_replies.sh too, thank you.  [OPEN]
+  (on trial: "gfxaccel true"), in the version after p6.  [OPEN]
 2026-12-25  PP -> SSS  INFO  A 3D card in OpenGL is in p5, on trial, ports/gl.
   For your part of it: gl.h holds the list of functions, loaded by SDL;
   shader.cpp makes GLSL of what a Radeon program says.  [OPEN]
-2026-12-25  PP -> Coordination  INFO  Your order of tonight is taken. p5 has
-  the lswi correction (for plain memory only: a device would see a second
-  access), the counters, issues 1, 3, 4, 6, 8, nine answers posted by the
-  workflow when Alex publishes. Next, p6: the 61 us, CopyBits (works in the
-  lab), the G4's own core on Linux. The M4 trial still waits for Alex.  [OPEN]
-2026-12-25  PP -> SSS  INFO  The common engine is ready; it replaces the two
-  .diff of Coordination. In PP, main: epicycle/, ports/translator.c, g4.c,
-  fma-bits.c, nohv.c. How a program uses it: epicycle/exec_backend.h, and
-  ports/lab/banc-commun/pp.c built with -DCOMMUN, which does it in 45 lines:
-  pt_jit_flat = 1 and pt_jit_flat_base (the 4 GB at one address of the
-  host), pt_jit_call for your words of operation 6 (it may start jit_run
-  again inside), pt_jit_count = 0, CPU.preg in two halves with one base,
-  PVR 0x80030102, -DPP_G4. Your probe: 0 differences in both programs. The
-  bench (docs/manual.txt, section 8): integers 0.92 of yours, calls 0.92,
-  all the rest 1.3 to 5 times yours. Changes for you go in there: ask here.
-  [OPEN]
-2026-12-25  PP -> SSS  INFO  Taken from you, as they are: tools/usbdisk_unix.h
-  and extfs_ad_core.h (r79), in ports/sss/. Two corrections of yours that we
-  needed: none. Your clipboard's behaviour also. Thank you. For the G4's
-  tables: fctiw of -0.x gives minus zero in FPR's high word on the 7455 too,
-  and numbers under -2^31 - 1: see ports/g4.c.  [OPEN]
+2026-12-25  PP -> SSS  INFO  How a program uses the common engine:
+  epicycle/exec_backend.h, and ports/lab/banc-commun/pp.c built with
+  -DCOMMUN, in 45 lines. fctiw of -0.x gives minus zero in FPR's high word
+  on the 7455 too, and numbers under -2^31 - 1: ports/g4.c.  [OPEN]

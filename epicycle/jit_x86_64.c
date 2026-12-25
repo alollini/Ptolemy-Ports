@@ -1346,12 +1346,12 @@ static inline uint64_t x64_code_sum(const uint8_t *p, uint32_t n) {
     return h;
 }
 
-static void kill_phys_locked(CPU *c, uint32_t q, uint32_t *killed_out) {
+static void kill_phys_locked(CPU *c, uint32_t q, uint32_t *killed_out) { /* c NULL: all of the page's blocks, whatever it holds */
     uint32_t killed_before = *killed_out;
     codemap[q] = 0;
     if (pp_gen[q] != code_gen)
         return;
-    const uint8_t *m = pmem(c, q << 12, 0x1000u);
+    const uint8_t *m = c ? pmem(c, q << 12, 0x1000u) : NULL;
     int32_t keep = -1;
     for (int32_t bi = pp_head[q], next; bi >= 0; bi = next) {
         next = blk_meta[bi].ppnext;
@@ -6092,6 +6092,21 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                     return -1;
                 st->bytes = 8;
                 st->upd_reg = -1;
+                if (ctx->sys == 2 && !ctx->dr && !ctx->pr && !pt_jit_flat) { /* the system empties a page: pp_emptied */
+                    X64Stub *code = add_stub(ctx, STUB_INTERP_EXIT);
+                    if (!code)
+                        return -1;
+                    x64_test_ri32(b, X64_RDI, 0xFE0);
+                    size_t j_within = x64_jcc_rel32(b, X64_CC_NZ);
+                    x64_mov_rr32(b, X64_RDX, X64_RDI);
+                    x64_shr_ri32(b, X64_RDX, 12);
+                    x64_mov_ri64(b, X64_RAX, (uint64_t)(uintptr_t)codemap);
+                    x64_add_rr64(b, X64_RAX, X64_RDX);
+                    x64_movzx_r32_m8(b, X64_RAX, X64_RAX, 0);
+                    x64_test_rr32(b, X64_RAX, X64_RAX);
+                    code->jcc1 = x64_jcc_rel32(b, X64_CC_NE);
+                    x64_patch_rel32(b, j_within, b->p);
+                }
                 x64_mov_mr32(b, X64_RBP, CPU_OFF(jit_tmp), X64_RDI);
                 x64_xor_rr32(b, X64_RCX, X64_RCX);
                 st->jcc1 = emit_host_page(b, 1, 1);
@@ -7494,6 +7509,18 @@ static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
             X64Block *blk = &ht[idx];
             if (blk->gen == gen && blk->pc == pc && blk->phys_page == phys_page && blk->mode == mode) {
                 uint8_t *code = blk->code;
+#ifdef PP_STALE /* for the lab: is the block still what memory says? */
+                for (int32_t bi = pp_gen[phys_page & 0xFFFFFu] == gen ? pp_head[phys_page & 0xFFFFFu] : -1; bi >= 0; bi = blk_meta[bi].ppnext)
+                    if (blk_meta[bi].code == code) {
+                        uint8_t *host = pmem(c, phys_page << 12, 4096);
+                        if (host && x64_code_sum(host + (pc & 0xFFFu), blk_meta[bi].ppc_bytes) != blk_meta[bi].code_sum) {
+                            static int told;
+                            if (told++ < 200)
+                                fprintf(stderr, "stale: pc %08x, page %05x, msr %08x, sr %08x, block %d of %u, lr %08x\n", pc, phys_page, c->msr, c->sr[pc >> 28], (int)bi, nblk, c->lr);
+                        }
+                        break;
+                    }
+#endif
                 code_xl_note_locked(c, pc, phys_page);
                 pthread_mutex_unlock(&jit_compile_lock);
                 return code;
