@@ -13,9 +13,11 @@ static const char prelude[] =
 	"#define as_float4 uintBitsToFloat\n#define as_uint4 floatBitsToUint\n#define saturate(x) clamp(x, 0.0, 1.0)\n"
 	"#define pt_in(x) (x)\n#define pt_out(x) (x)\n#define pt_add(a, b) ((a) + (b))\n#define pt_sub(a, b) ((a) - (b))\n"
 	"#define pt_mul(a, b) ((a) * (b))\n#define pt_div(a, b) ((a) / (b))\n#define pt_floor floor\n#define pt_sqrt sqrt\n"
-	"#define pt_exp2 exp2\n#define pt_log2 log2\n"
+	"#define pt_exp2 exp2\n"
 	"float pt_sign(float x, uint ab, uint neg) { if (ab != 0u) x = abs(x); return neg != 0u ? -x : x; }\n"
 	"float pt_sat(float x) { return x < 0.0 ? 0.0 : x > 1.0 ? 1.0 : x; }\n"
+	"float pt_log2(float x) { return x == 0.0 ? -3.40282347e38 : log2(x); }\n" // GLSL promises nothing for 0
+	"float pt_pow(float x, float y) { return x > 0.0 ? pow(x, y) : y > 0.0 ? 0.0 : y == 0.0 ? 1.0 : 3.40282347e38; }\n"
 	"float pt_dx(float r) { return isinf(r) ? sign(r) * 3.40282347e38 : r; }\n"
 	"vec4 pt_log_dx(float a) {\n"
 	"	uint u = floatBitsToUint(a) & 0x7fffffffu;\n"
@@ -90,6 +92,7 @@ static bool body(const PtR2ShaderIR *ir, const PtR2ShaderInterface *face, const 
 	all(s, "as_type<", "as_");
 	all(s, "as_float4>", "as_float4");
 	all(s, "as_uint4>", "as_uint4");
+	all(s, "precise::pow", "pt_pow");
 	all(s, "precise::", "");
 	all(s, "io.killed = 0", "pt_killed = 0u");
 	all(s, "io.killed = 1", "pt_killed = 1u");
@@ -227,7 +230,10 @@ bool pp_glsl_vertex(const PtR2ShaderIR *pvs, const PtR2ShaderInterface *vi, cons
 			"	if ((f & 16u) != 0u) w.z *= pt_vte[1].x;\n"
 			"	if ((f & 32u) != 0u) w.z += pt_vte[1].y;\n"
 			"	float cw = (f & 256u) == 0u || (f & 2048u) != 0u ? p.w : p.w > 0.0 ? 1.0 / p.w : 1.0;\n"
-			"	p = vec4((2.0 * w.x / pt_vte[1].z - 1.0) * cw, (1.0 - 2.0 * w.y / pt_vte[1].w) * cw, ((f & 1024u) != 0u ? w.z : 0.5) * cw, cw);\n";
+			// Upstream puts a drawing without a depth test (no 1024) in the middle of the depths. But the card cuts what is before
+			// the eye all the same, when it divides by w itself: without that, half of RSS Visualizer's sphere was seen from outside.
+			"	bool deep = (f & 1024u) != 0u || (f & 304u) == 48u;\n"
+			"	p = vec4((2.0 * w.x / pt_vte[1].z - 1.0) * cw, (1.0 - 2.0 * w.y / pt_vte[1].w) * cw, (deep ? w.z : 0.5) * cw, cw);\n";
 	else if (r.vte)
 		s += "	p = vec4(p.x * pt_vte[0].x + p.w * pt_vte[0].y, p.y * pt_vte[0].z + p.w * pt_vte[0].w, p.z * pt_vte[1].x + p.w * pt_vte[1].y, p.w);\n";
 	else

@@ -15,10 +15,9 @@ RULES = [  # what is said otherwise in C++: from, to, how many times
     (r'NSArray<PtR2Texture \*> \*', 'NSMutableArray_p', 1),
     # the empty units of a draw: the first texture there is stands in for them
     (r'for \(NSUInteger i = 0; i < textures\.count; i\+\+\)\n.*?\n            \}\n', 'if (textures)\n            textures->fill();\n', 1),
-    (r'\(__bridge void \*\)f\.texture', '(void *)(uintptr_t)f->texture', 1),
+    (r'\(__bridge void \*\)f\.texture', '(void *)f.get()', 1),
     (r'\(__bridge_retained void \*\)f', 'new PtR2Frame_p(f)', 1),
     (r'CFRelease\(handle\)', 'delete (PtR2Frame_p *)handle', 1),
-    (r'optics_metal_executor', 'optics_gl_executor', 1),
     (r'__attribute__\(\(constructor\)\) static void install\(void\) \{\n.*?\n\}\n', '', 1),
     (r'if \(NSDictionary \*breaks = .*?;\n(?=        NSLog\(@"optics-frontend: full GPU)', '', 1),
     (r'\bg\[(@"\w+")\]', r'g->at(\1)', None),

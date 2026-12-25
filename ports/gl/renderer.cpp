@@ -4,7 +4,6 @@
  * OpenGL 3.3, or 3.1 with its extensions (the Raspberry Pi 5). The first row of a surface is the guest's first row: the vertex programs
  * turn y over (shader.cpp), so the triangles turn the other way round (draw). Textures keep the guest's bytes; the order of the
  * components is the texture's own swizzle. */
-#include "gl.h"
 #include "render_owner.h"
 #include "shader.h"
 extern "C" {
@@ -134,7 +133,7 @@ struct PtR2Program {
 	std::shared_ptr<Linked> gl[2]; // without and with the alpha test
 };
 struct PtR2Renderer::Own {
-	int version = 0, samples = 0;
+	int samples = 0;
 	GLuint vao = 0, none = 0, ring[2] = {}, scratch = 0;
 	size_t size[2] = {}, at[2] = {};
 	std::map<std::string, std::shared_ptr<Linked>> linked;
@@ -144,6 +143,7 @@ struct PtR2Renderer::Own {
 	std::vector<GLuint> free_queries;
 	uint32_t query = 0;
 	std::deque<GLsync> fences;
+	std::vector<PtR2Texture_p> shots;
 	PtR2Program_p layout; // whose attributes the vertex array has
 	std::mutex lock;
 	std::deque<PtR2Completion> done;
@@ -151,7 +151,6 @@ struct PtR2Renderer::Own {
 	uint64_t epoch = 1, sequence = 0, draws = 0, compiled = 0, compile_ns = 0;
 	bool pending = false;
 
-	GLuint compile(GLenum kind, const std::string &text, std::string &why);
 	std::shared_ptr<Linked> link(const std::string &vertex, const std::string &fragment, unsigned inputs, std::string &why);
 	size_t upload(int which, const void *data, size_t n, size_t align);
 	void end_query();
@@ -161,54 +160,16 @@ struct PtR2Renderer::Own {
 };
 
 // ---- programs
-GLuint PtR2Renderer::Own::compile(GLenum kind, const std::string &text, std::string &why)
-{
-	const char *const head = version >= 33 ? "#version 330\n" : "#version 140\n#extension GL_ARB_shader_bit_encoding : require\n";
-	const char *const all[] = {head, text.c_str()};
-	const GLuint s = gl.CreateShader(kind);
-	gl.ShaderSource(s, 2, all, NULL);
-	gl.CompileShader(s);
-	GLint ok = 0;
-	gl.GetShaderiv(s, GL_COMPILE_STATUS, &ok);
-	if (ok)
-		return s;
-	char log[2048] = "";
-	gl.GetShaderInfoLog(s, sizeof log, NULL, log);
-	gl.DeleteShader(s);
-	why = log;
-	if (getenv("PP_GL_TEXT"))
-		fprintf(stderr, "%s%s\n%s\n", head, text.c_str(), log);
-	return 0;
-}
 std::shared_ptr<Linked> PtR2Renderer::Own::link(const std::string &vertex, const std::string &fragment, unsigned inputs, std::string &why)
 {
 	auto &known = linked[vertex + "\f" + fragment];
 	if (known)
 		return known;
 	const uint64_t begin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-	const GLuint v = compile(GL_VERTEX_SHADER, vertex, why), f = v ? compile(GL_FRAGMENT_SHADER, fragment, why) : 0;
-	if (!f) {
-		if (v)
-			gl.DeleteShader(v);
-		return nullptr;
-	}
 	auto l = std::make_shared<Linked>();
-	const GLuint p = l->name.id = gl.CreateProgram();
-	gl.AttachShader(p, v);
-	gl.AttachShader(p, f);
-	for (unsigned j = 0; j < inputs; j++)
-		gl.BindAttribLocation(p, j, ("in_" + std::to_string(j)).c_str());
-	gl.LinkProgram(p);
-	gl.DeleteShader(v);
-	gl.DeleteShader(f);
-	GLint ok = 0;
-	gl.GetProgramiv(p, GL_LINK_STATUS, &ok);
-	if (!ok) {
-		char log[2048] = "";
-		gl.GetProgramInfoLog(p, sizeof log, NULL, log);
-		why = log;
+	const GLuint p = l->name.id = pp_gl_program(vertex, fragment, inputs, why);
+	if (!p)
 		return nullptr;
-	}
 	auto at = [&](const char *name) { return gl.GetUniformLocation(p, name); };
 	l->k = at("pt_k");
 	l->v = at("pt_v");
@@ -222,12 +183,6 @@ std::shared_ptr<Linked> PtR2Renderer::Own::link(const std::string &vertex, const
 	l->key = at("pt_key");
 	l->lod = at("pt_lod");
 	l->mode = at("pt_mode");
-	gl.UseProgram(p);
-	for (int j = 0; j < 16; j++) {
-		const GLint u = at(("tx" + std::to_string(j)).c_str());
-		if (u >= 0)
-			gl.Uniform1i(u, j);
-	}
 	compiled++;
 	compile_ns += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - begin;
 	return known = l;
@@ -291,7 +246,7 @@ static PtR2Texture_p texture(GLenum kind, uint32_t w, uint32_t h, unsigned level
 }
 static const struct { GLenum inside, format, type; } forms[] = {
 	{GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE},
-	{GL_RGB5, GL_RGB, GL_UNSIGNED_SHORT_5_6_5}, {GL_RGB5, GL_RGB, GL_UNSIGNED_SHORT_5_6_5},
+	{GL_RGB565, GL_RGB, GL_UNSIGNED_SHORT_5_6_5}, {GL_RGB565, GL_RGB, GL_UNSIGNED_SHORT_5_6_5},
 	{GL_RGB5_A1, GL_BGRA, GL_UNSIGNED_SHORT_1_5_5_5_REV}, {GL_RGB5_A1, GL_BGRA, GL_UNSIGNED_SHORT_1_5_5_5_REV},
 	{GL_RGBA4, GL_BGRA, GL_UNSIGNED_SHORT_4_4_4_4_REV}, {GL_RGBA4, GL_BGRA, GL_UNSIGNED_SHORT_4_4_4_4_REV},
 	{GL_R8, GL_RED, GL_UNSIGNED_BYTE}, {GL_RG8, GL_RG, GL_UNSIGNED_BYTE},
@@ -599,12 +554,33 @@ PtR2Texture_p PtR2Renderer::copyView_width_height_component_error(const PtR2Targ
 	own->pending = true;
 	return trouble(e, "a view") ? nullptr : v;
 }
+/* A picture of the screen for the window, in a texture that no frame holds any more */
 PtR2Texture_p PtR2Renderer::snapshot_resolveControl_error(const PtR2Target_p &t, uint32_t, NSError_p *e)
 {
-	static const uint8_t plain[4] = {0, 1, 2, 3};
-	return copyView_width_height_component_error(t, t->width, t->height, plain, e);
+	PtR2Texture_p s;
+	for (size_t i = own->shots.size(); i--;)
+		if (own->shots[i].use_count() == 1) {
+			if (own->shots[i]->width == t->width && own->shots[i]->height == t->height)
+				s = own->shots[i];
+			else
+				own->shots.erase(own->shots.begin() + (long)i);
+		}
+	if (!s) {
+		s = texture(GL_TEXTURE_2D, t->width, t->height, 1, NULL);
+		gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)t->width, (GLsizei)t->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		own->shots.push_back(s);
+	}
+	own->end_query();
+	gl.BindFramebuffer(GL_FRAMEBUFFER, own->scratch);
+	gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s->name, 0);
+	blit(t->frame, 0, 0, t->width, t->height, own->scratch, 0, 0);
+	if (s->sync)
+		gl.DeleteSync(s->sync);
+	s->sync = gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+	own->pending = true;
+	return trouble(e, "a picture of the screen") ? nullptr : s;
 }
-PtR2Frame_p PtR2Renderer::frame_error(const PtR2Texture_p &t, NSError_p *) { return std::make_shared<PtR2Frame>(PtR2Frame{t->name, t}); }
+PtR2Frame_p PtR2Renderer::frame_error(const PtR2Texture_p &t, NSError_p *) { return std::make_shared<PtR2Frame>(PtR2Frame{t}); }
 BOOL PtR2Renderer::clear_mask_color_depth_stencil_error(const PtR2Target_p &t, uint8_t mask, MTLClearColor c, double depth, uint8_t stencil, NSError_p *e)
 {
 	own->end_query();
@@ -1015,6 +991,8 @@ void PtR2Renderer::close()
 	own->end_query();
 	for (GLsync s : own->fences)
 		gl.DeleteSync(s);
+	for (auto &s : own->shots)
+		gl.DeleteSync(s->sync);
 	own.reset();
 	gl.Finish();
 	bury();
@@ -1051,11 +1029,7 @@ PtR2Renderer_p PtR2Renderer::initWithDevice_limits_ownerQueue_error(MTLDevice_p 
 		return nullptr;
 	}
 	own = std::make_shared<Own>();
-	GLint major = 0, minor = 0;
-	gl.GetIntegerv(GL_MAJOR_VERSION, &major);
-	gl.GetIntegerv(GL_MINOR_VERSION, &minor);
 	gl.GetIntegerv(GL_MAX_SAMPLES, &own->samples);
-	own->version = major * 10 + minor;
 	gl.GenVertexArrays(1, &own->vao);
 	gl.GenVertexArrays(1, &own->none);
 	gl.BindVertexArray(own->vao);

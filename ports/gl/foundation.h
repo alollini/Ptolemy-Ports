@@ -19,7 +19,15 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef _WIN32 // its own BOOL
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#undef near
+#undef far
+#else
 typedef bool BOOL;
+#endif
 #define YES true
 #define NO false
 #define NSEC_PER_SEC 1000000000ull

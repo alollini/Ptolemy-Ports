@@ -12,6 +12,7 @@ extern "C" {
 #include "pixel.h"
 #include "diagnostics.h"
 }
+#include "gl.h"
 #include "structs.h"
 struct PtR2Program;
 struct PtR2Target;
@@ -41,6 +42,7 @@ struct PtR2Texture {
 	unsigned kind = 0, width = 0, height = 0;
 	int select[4] = {-1, -1, -1, -1}; // what each component is, as OpenGL's texture swizzle; -1: as it is
 	PtR2Target_p of;		// view: of this target's colour
+	GLsync sync = NULL;		// a picture for the window: when it is ready
 };
 struct PtR2Depth {
 	uint32_t width, height;
@@ -56,7 +58,7 @@ struct PtR2Target {
 	int select[4] = {-2, 0, 0, 0}; // the texture's swizzle at this moment
 };
 struct PtR2Readback { std::vector<uint8_t> bytes; uint32_t width, height; };
-struct PtR2Frame { unsigned texture; PtR2Texture_p source; };
+struct PtR2Frame { PtR2Texture_p source; }; // context.cpp shows it
 struct NSNull { static PtR2Texture_p null() { return nullptr; } };
 struct NSMutableArray {
 	std::vector<PtR2Texture_p> all;

@@ -63,7 +63,7 @@ $(B)/gl/frontend.cpp: $(T)/src/optics/frontend_metal.mm gl/objc.py
 	@mkdir -p $(@D)
 	python3 gl/objc.py $< > $@.new && mv $@.new $@
 $(B)/gl/frontend.o: $(B)/gl/frontend.cpp $(B)/gl/structs.h
-	$(GL) -c $< -o $@
+	$(GL) -w -c $< -o $@
 $(B)/gl/%.o: gl/%.cpp $(B)/gl/structs.h
 	$(GL) -c $< -o $@
 $(B)/win.o: win.rc version.h icon/ptolemy-ports.ico

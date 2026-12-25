@@ -3,7 +3,7 @@
  * without OpenGL starts all the same). The types and the numbers are SDL's headers'. gl.BindTexture(...) */
 #pragma once
 #define GL_GLEXT_PROTOTYPES
-#include <SDL2/SDL_opengl.h>
+#include <SDL_opengl.h>
 #define PP_GL_NAMES(F) \
 	F(ActiveTexture) F(AttachShader) F(BeginQuery) F(BindAttribLocation) F(BindBuffer) F(BindFramebuffer) F(BindRenderbuffer) \
 	F(BindSampler) F(BindTexture) F(BindVertexArray) F(BlendColor) F(BlendEquationSeparate) F(BlendFuncSeparate) F(BlitFramebuffer) \
@@ -17,10 +17,13 @@
 	F(LogicOp) F(MapBufferRange) F(PixelStorei) F(PolygonMode) F(PolygonOffset) F(ProvokingVertex) F(ReadPixels) \
 	F(RenderbufferStorageMultisample) F(SamplerParameterf) F(SamplerParameteri) F(Scissor) F(ShaderSource) F(StencilFuncSeparate) \
 	F(StencilMask) F(StencilOpSeparate) F(TexImage2D) F(TexImage3D) F(TexParameteri) F(TexSubImage2D) F(Uniform1i) F(Uniform1fv) \
-	F(Uniform1uiv) F(Uniform4fv) F(UnmapBuffer) F(UseProgram) F(VertexAttribIPointer) F(VertexAttribPointer) F(Viewport)
+	F(Uniform1uiv) F(Uniform4fv) F(UnmapBuffer) F(UseProgram) F(VertexAttribIPointer) F(VertexAttribPointer) F(Viewport) F(WaitSync)
 struct pp_gl {
 #define F(name) decltype(&::gl##name) name;
 	PP_GL_NAMES(F)
 #undef F
 };
 extern pp_gl gl; // context.cpp
+#include <string>
+/* A program of the context that is current, 0 and why it is refused; its attributes in_0, in_1..., its textures tx0, tx1... in place */
+GLuint pp_gl_program(const std::string &vertex, const std::string &fragment, unsigned inputs, std::string &why);
