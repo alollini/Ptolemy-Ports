@@ -58,11 +58,28 @@ typedef struct {
 #define tlb_tag(ea) ((uint64_t)((ea) & ~0xFFFu))
 _Static_assert(sizeof(X64TlbEntry) == 16 && offsetof(X64TlbEntry, tag) == 0 && offsetof(X64TlbEntry, delta) == 8, "X64TlbEntry layout");
 
+/* Ptolemy-Ports: a table for each of the three ways to see memory: no translation (0), the system's (1), a program's (2). A
+ * block knows its own, so the choice costs nothing; in a single table the pages that Tiger's kernel uses with and without
+ * translation, at each interrupt and system call, took one another's place. used: the entries filled, by set (a tlbie clears a
+ * set of 64, as in the G4; to look at all of them was long). */
 typedef struct {
     X64SharedArea sh;
-    X64TlbEntry rd[X64_TLB_ENTRIES];
-    X64TlbEntry wr[X64_TLB_ENTRIES];
+    X64TlbEntry rd[3][X64_TLB_ENTRIES];
+    X64TlbEntry wr[3][X64_TLB_ENTRIES];
+    uint64_t used[3][64][X64_TLB_ENTRIES / 64 / 64];
 } X64Tlb;
+#define TLB_TABLE(c) ((c)->msr & MSR_DR ? 1 + !!((c)->msr & MSR_PR) : 0)
+#define TLB_INDEX(ea) ((ea) >> 12 & (X64_TLB_ENTRIES - 1u))
+static inline X64TlbEntry *tlb_entry(X64Tlb *t, const CPU *c, uint32_t ea, int write) {
+    return &(write ? t->wr : t->rd)[TLB_TABLE(c)][TLB_INDEX(ea)];
+}
+static inline void tlb_fill(X64Tlb *t, const CPU *c, uint32_t ea, int write, const uint8_t *page, uint64_t gen) {
+    uint32_t i = TLB_INDEX(ea);
+    X64TlbEntry *e = tlb_entry(t, c, ea, write);
+    e->delta = (intptr_t)page - (intptr_t)(ea & ~0xFFFu);
+    atomic_store_explicit(&e->tag, tlb_tag(ea) | gen, memory_order_release);
+    t->used[TLB_TABLE(c)][i & 63][i >> 12] |= 1ull << (i >> 6 & 63);
+}
 
 _Static_assert(offsetof(X64Tlb, sh) == 0, "X64SharedArea must lead X64Tlb");
 _Static_assert(offsetof(X64Tlb, sh) == 0 && sizeof(X64SharedArea) <= 0x40000u, "X64SharedArea > 256 KiB");
@@ -73,6 +90,8 @@ _Static_assert((offsetof(X64SharedArea, vmx) + offsetof(X64VmxConsts, sign64)) %
 
 #define TLB_OFF(f) ((int32_t)offsetof(X64Tlb, f))
 #define SHARED_OFF(f) ((int32_t)offsetof(X64SharedArea, f))
+static PT_CPU_LOCAL int tlb_table; /* of the block in translation */
+#define TLB_PLACE(rw) (TLB_OFF(rw) + tlb_table * (int)sizeof(X64TlbEntry[X64_TLB_ENTRIES]))
 
 typedef struct {
     uint32_t pc;
@@ -427,11 +446,16 @@ static inline int in_range(const CPU *c) {
     return range_hi && (c->msr & MSR_PR) && c->pc >= range_lo && c->pc < range_hi;
 }
 
+static void tlb_none(X64Tlb *t) { /* the only place of page 0, in each table */
+    for (int i = 0; i < 3; i++)
+        t->rd[i][0].tag = t->wr[i][0].tag = TLB_NONE;
+}
 static void tlb_forget(X64Tlb *t) {
     pp_forgot[1]++;
     memset(t->rd, 0, sizeof t->rd);
     memset(t->wr, 0, sizeof t->wr);
-    t->rd[0].tag = t->wr[0].tag = TLB_NONE; /* the only place of page 0 */
+    memset(t->used, 0, sizeof t->used);
+    tlb_none(t);
 }
 static void invalidate_all_tlbs(void) {
     pthread_mutex_lock(&tlb_reg_lock);
@@ -453,7 +477,7 @@ static X64Tlb *alloc_tlb(void) {
         perror("mmap X64Tlb");
         exit(1);
     }
-    t->rd[0].tag = t->wr[0].tag = TLB_NONE;
+    tlb_none(t);
     pt_x64_init_vmx_consts(&t->sh.vmx);
     t->sh.mxcsr_default = 0x1F80u;
     t->sh.mxcsr_rm[0] = 0x1F80u;
@@ -529,10 +553,13 @@ static void us_tlb_select_asid(const CPU *c, X64CpuState *st) {
 static void tlb_invalidate_set(X64Tlb *t, uint32_t set) {
     pp_forgot[3]++;
     uint32_t s = set & 63u;
-    for (uint32_t i = s; i < X64_TLB_ENTRIES; i += 64u) {
-        atomic_store_explicit(&t->rd[i].tag, TLB_NONE, memory_order_relaxed);
-        atomic_store_explicit(&t->wr[i].tag, TLB_NONE, memory_order_relaxed);
-    }
+    for (int m = 1; m < 3; m++)
+        for (uint32_t w = 0; w < sizeof t->used[m][s] / 8; w++)
+            for (uint64_t u = t->used[m][s][w]; t->used[m][s][w] = 0, u; u &= u - 1) {
+                uint32_t i = w << 12 | (uint32_t)__builtin_ctzll(u) << 6 | s;
+                atomic_store_explicit(&t->rd[m][i].tag, TLB_NONE, memory_order_relaxed);
+                atomic_store_explicit(&t->wr[m][i].tag, TLB_NONE, memory_order_relaxed);
+            }
 }
 
 static void tlb_invalidate_range(X64Tlb *t, uint32_t base_page, uint32_t npages) {
@@ -540,11 +567,12 @@ static void tlb_invalidate_range(X64Tlb *t, uint32_t base_page, uint32_t npages)
         tlb_forget(t);
         return;
     }
-    for (uint32_t i = 0; i < npages; i++) {
-        uint32_t idx = (base_page + i) & (X64_TLB_ENTRIES - 1u);
-        atomic_store_explicit(&t->rd[idx].tag, TLB_NONE, memory_order_relaxed);
-        atomic_store_explicit(&t->wr[idx].tag, TLB_NONE, memory_order_relaxed);
-    }
+    for (int m = 1; m < 3; m++)
+        for (uint32_t i = 0; i < npages; i++) {
+            uint32_t idx = (base_page + i) & (X64_TLB_ENTRIES - 1u);
+            atomic_store_explicit(&t->rd[m][idx].tag, TLB_NONE, memory_order_relaxed);
+            atomic_store_explicit(&t->wr[m][idx].tag, TLB_NONE, memory_order_relaxed);
+        }
 }
 
 static void drain_us_pending_tlbie(X64CpuState *st) {
@@ -1569,7 +1597,6 @@ static int x64_slow_ld(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t *ou
     }
 
     uint32_t ra_page = ra & ~0xFFFu;
-    uint32_t ea_page = ea & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
     uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
@@ -1605,9 +1632,7 @@ static int x64_slow_ld(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t *ou
         if (page_host) {
             uint64_t rgen = atomic_load_explicit(&tlb->sh.rd_gen, memory_order_acquire);
             if (rgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                uint32_t idx = (ea >> 12) & (X64_TLB_ENTRIES - 1);
-                tlb->rd[idx].delta = (intptr_t)page_host - (intptr_t)ea_page;
-                atomic_store_explicit(&tlb->rd[idx].tag, tlb_tag(ea) | rgen, memory_order_release);
+                tlb_fill(tlb, c, ea, 0, page_host, rgen);
             }
             *out = read_be_buf(page_host + (ra & 0xFFFu), bytes);
             return 0;
@@ -1649,7 +1674,6 @@ static int x64_slow_st(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t val
     }
 
     uint32_t ra_page = ra & ~0xFFFu;
-    uint32_t ea_page = ea & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
     uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
@@ -1691,9 +1715,7 @@ static int x64_slow_st(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t val
         if (page_host) {
             uint64_t wgen = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
             if (wgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                uint32_t idx = (ea >> 12) & (X64_TLB_ENTRIES - 1);
-                tlb->wr[idx].delta = (intptr_t)page_host - (intptr_t)ea_page;
-                atomic_store_explicit(&tlb->wr[idx].tag, tlb_tag(ea) | wgen, memory_order_release);
+                tlb_fill(tlb, c, ea, 1, page_host, wgen);
             }
             write_be_buf(page_host + (ra & 0xFFFu), bytes, val);
             return 0;
@@ -1726,7 +1748,6 @@ static int x64_slow_vec_ld(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
         }
     }
     uint32_t ra_page = ra & ~0xFFFu;
-    uint32_t ea_page = ea & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
     uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
@@ -1736,9 +1757,7 @@ static int x64_slow_vec_ld(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
         if (page_host) {
             uint64_t rgen = atomic_load_explicit(&tlb->sh.rd_gen, memory_order_acquire);
             if (rgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                uint32_t idx = (ea >> 12) & (X64_TLB_ENTRIES - 1);
-                tlb->rd[idx].delta = (intptr_t)page_host - (intptr_t)ea_page;
-                atomic_store_explicit(&tlb->rd[idx].tag, tlb_tag(ea) | rgen, memory_order_release);
+                tlb_fill(tlb, c, ea, 0, page_host, rgen);
             }
             memcpy(c->vr[d], page_host + (ra & 0xFFFu), 16);
             return 0;
@@ -1780,7 +1799,6 @@ static int x64_slow_vec_st(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
         }
     }
     uint32_t ra_page = ra & ~0xFFFu;
-    uint32_t ea_page = ea & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
     uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
@@ -1790,9 +1808,7 @@ static int x64_slow_vec_st(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
         if (page_host) {
             uint64_t wgen = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
             if (wgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                uint32_t idx = (ea >> 12) & (X64_TLB_ENTRIES - 1);
-                tlb->wr[idx].delta = (intptr_t)page_host - (intptr_t)ea_page;
-                atomic_store_explicit(&tlb->wr[idx].tag, tlb_tag(ea) | wgen, memory_order_release);
+                tlb_fill(tlb, c, ea, 1, page_host, wgen);
             }
             memcpy(page_host + (ra & 0xFFFu), c->vr[d], 16);
             return 0;
@@ -1844,7 +1860,6 @@ static int x64_slow_stwcx(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t val) {
         }
     }
     uint32_t ra_page = ra & ~0xFFFu;
-    uint32_t ea_page = ea & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
     uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
@@ -1859,9 +1874,7 @@ static int x64_slow_stwcx(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t val) {
     }
     uint64_t wgen = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
     if (wgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-        uint32_t idx = (ea >> 12) & (X64_TLB_ENTRIES - 1);
-        tlb->wr[idx].delta = (intptr_t)page_host - (intptr_t)ea_page;
-        atomic_store_explicit(&tlb->wr[idx].tag, tlb_tag(ea) | wgen, memory_order_release);
+        tlb_fill(tlb, c, ea, 1, page_host, wgen);
     }
     uint32_t exp_be = __builtin_bswap32(c->reserve_val);
     uint32_t val_be = __builtin_bswap32(val);
@@ -1882,10 +1895,10 @@ static int lswx_run(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
     else
     if ((ea & 0xFFFu) + (uint32_t)n <= 0x1000u) {
         if (tlb) {
-            uint32_t idx = (ea >> 12) & (X64_TLB_ENTRIES - 1);
+            X64TlbEntry *e = tlb_entry(tlb, c, ea, 0);
             uint64_t rgen = atomic_load_explicit(&tlb->sh.rd_gen, memory_order_acquire);
             uint64_t tag = tlb_tag(ea) | rgen;
-            if (!rgen || atomic_load_explicit(&tlb->rd[idx].tag, memory_order_acquire) != tag) {
+            if (!rgen || atomic_load_explicit(&e->tag, memory_order_acquire) != tag) {
                 tlb_miss_inc();
                 uint32_t ra = ea;
                 int wr = 1;
@@ -1907,14 +1920,12 @@ static int lswx_run(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
                         got = 1;
                         uint64_t rgen2 = atomic_load_explicit(&tlb->sh.rd_gen, memory_order_acquire);
                         if (rgen2 != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                            tlb->rd[idx].delta = (intptr_t)page_host - (intptr_t)(ea & ~0xFFFu);
-                            atomic_store_explicit(&tlb->rd[idx].tag, tlb_tag(ea) | rgen2,
-                                                  memory_order_release);
+                            tlb_fill(tlb, c, ea, 0, page_host, rgen2);
                         }
                     }
                 }
             } else {
-                memcpy(m, (const uint8_t *)(tlb->rd[idx].delta + (intptr_t)ea), (size_t)n);
+                memcpy(m, (const uint8_t *)(e->delta + (intptr_t)ea), (size_t)n);
                 got = 1;
             }
         } else {
@@ -1972,10 +1983,10 @@ static int stswx_run(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
     }
     if ((ea & 0xFFFu) + (uint32_t)n <= 0x1000u) {
         if (tlb) {
-            uint32_t idx = (ea >> 12) & (X64_TLB_ENTRIES - 1);
+            X64TlbEntry *e = tlb_entry(tlb, c, ea, 1);
             uint64_t wgen = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
             uint64_t tag = tlb_tag(ea) | wgen;
-            if (!wgen || atomic_load_explicit(&tlb->wr[idx].tag, memory_order_acquire) != tag) {
+            if (!wgen || atomic_load_explicit(&e->tag, memory_order_acquire) != tag) {
                 tlb_miss_inc();
                 uint32_t ra = ea;
                 int wr = 1;
@@ -1996,15 +2007,13 @@ static int stswx_run(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
                         memcpy(page_host + (ra & 0xFFFu), m, (size_t)n);
                         uint64_t wgen2 = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
                         if (wgen2 != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                            tlb->wr[idx].delta = (intptr_t)page_host - (intptr_t)(ea & ~0xFFFu);
-                            atomic_store_explicit(&tlb->wr[idx].tag, tlb_tag(ea) | wgen2,
-                                                  memory_order_release);
+                            tlb_fill(tlb, c, ea, 1, page_host, wgen2);
                         }
                         return 0;
                     }
                 }
             } else {
-                memcpy((uint8_t *)(tlb->wr[idx].delta + (intptr_t)ea), m, (size_t)n);
+                memcpy((uint8_t *)(e->delta + (intptr_t)ea), m, (size_t)n);
                 return 0;
             }
         } else {
@@ -2358,7 +2367,11 @@ static void record_mem_site(X64Ctx *ctx, const uint8_t *before, const uint8_t *a
 
 /* --- Per-block register cache --- */
 static void ctx_init(X64Ctx *ctx, X64Buf b, const CPU *c, uint32_t pc, uint32_t phys_page) {
-    memset(ctx, 0, sizeof *ctx);
+    /* Ptolemy-Ports: all but the two long tables, whose entries are cleared or filled when they are taken. Clearing them for each
+     * block took longer than translating it. */
+    memset(ctx, 0, offsetof(X64Ctx, stubs));
+    memset(&ctx->nstubs, 0, sizeof ctx->nstubs);
+    memset((char *)ctx + offsetof(X64Ctx, n_mem_sites), 0, sizeof *ctx - offsetof(X64Ctx, n_mem_sites));
     ctx->b = b;
     ctx->start_pc = pc;
     ctx->cur_pc = pc;
@@ -2367,6 +2380,7 @@ static void ctx_init(X64Ctx *ctx, X64Buf b, const CPU *c, uint32_t pc, uint32_t 
     ctx->pr = !!(c->msr & MSR_PR);
     ctx->ir = !!(c->msr & MSR_IR);
     ctx->dr = !!(c->msr & MSR_DR);
+    tlb_table = TLB_TABLE(c);
     ctx->sys = c->sys;
     ctx->has_vec = ppc_has_vec(c);
     ctx->is_7447a = ppc_7447a(c);
@@ -2492,9 +2506,9 @@ static size_t emit_host_page(X64Buf *b, int write, int bytes) {
     x64_or_rm64(b, X64_RSI, X64_R12, write ? SHARED_OFF(wr_gen) : SHARED_OFF(rd_gen));
     x64_rex(b, 1, X64_RSI, X64_RDX, X64_R12); /* cmp [r12 + rdx + rd or wr], rsi */
     x64_emit8(b, 0x39);
-    x64_modrm_sib(b, X64_RSI, X64_R12, X64_RDX, 0, write ? TLB_OFF(wr) : TLB_OFF(rd));
+    x64_modrm_sib(b, X64_RSI, X64_R12, X64_RDX, 0, write ? TLB_PLACE(wr) : TLB_PLACE(rd));
     size_t miss = x64_jcc_rel32(b, X64_CC_NE);
-    x64_mov_sib_rm64(b, X64_R11, X64_R12, X64_RDX, 0, (write ? TLB_OFF(wr) : TLB_OFF(rd)) + 8);
+    x64_mov_sib_rm64(b, X64_R11, X64_R12, X64_RDX, 0, (write ? TLB_PLACE(wr) : TLB_PLACE(rd)) + 8);
     return miss;
 }
 /* The slow path of an access; flat memory has none. */
@@ -4195,8 +4209,8 @@ static void emit_switch_mmu_and_jump(X64Ctx *ctx, int tgt_mode, uint32_t imm_tgt
         x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(spr) + 4 * SPR_SRR0);
         x64_and_ri32(b, X64_RAX, ~3);
     } else if (tgt_mode == 2) {
-        x64_mov_ri32(b, X64_RAX, 0xC00u);
-        x64_mov_ri32(b, X64_RDX, 0xFFF00C00u);
+        x64_mov_ri32(b, X64_RAX, imm_tgt);
+        x64_mov_ri32(b, X64_RDX, 0xFFF00000u | imm_tgt);
         x64_test_ri32(b, X64_RCX, MSR_IP);
         x64_cmovcc_rr32(b, X64_CC_NZ, X64_RAX, X64_RDX);
     } else {
@@ -4209,8 +4223,8 @@ static void emit_switch_mmu_and_jump(X64Ctx *ctx, int tgt_mode, uint32_t imm_tgt
             x64_patch_rel32(b, j_miss[k], b->p);
         if (tgt_mode == 2) {
             x64_mov_rm32(b, X64_RCX, X64_RBP, CPU_OFF(msr));
-            x64_mov_ri32(b, X64_RAX, 0xC00u);
-            x64_mov_ri32(b, X64_RDX, 0xFFF00C00u);
+            x64_mov_ri32(b, X64_RAX, imm_tgt);
+            x64_mov_ri32(b, X64_RDX, 0xFFF00000u | imm_tgt);
             x64_test_ri32(b, X64_RCX, MSR_IP);
             x64_cmovcc_rr32(b, X64_CC_NZ, X64_RAX, X64_RDX);
             x64_mov_mr32(b, X64_RBP, CPU_OFF(pc), X64_RAX);
@@ -4222,6 +4236,68 @@ static void emit_switch_mmu_and_jump(X64Ctx *ctx, int tgt_mode, uint32_t imm_tgt
             emit_exit_ind_cur(b, tgt_mode == 1, imm_tgt);
         }
     }
+}
+
+/* Ptolemy-Ports: the exception that an instruction makes itself, and the end of its block. Classic's switches between PowerPC and
+ * 68k are traps: 5 us each by the interpreter. */
+static int emit_exception(X64Ctx *ctx, uint32_t vector, uint32_t srr0, uint32_t why) {
+    X64Buf *b = &ctx->b;
+    if (ctx->sys != 2 || ctx->nstubs >= X64_MAX_STUBS)
+        return -1;
+    X64Stub *st = add_stub(ctx, STUB_INTERP_EXIT);
+    if (!st)
+        return -1;
+    x64_cmp_mi32(b, X64_RBP, CPU_OFF(icbi_n), 0);
+    st->jcc1 = x64_jcc_rel32(b, X64_CC_NE);
+    x64_mov_rm32(b, X64_RDX, X64_RBP, CPU_OFF(msr));
+    x64_test_ri32(b, X64_RDX, MSR_ILE);
+    st->has_jcc2 = 1;
+    st->jcc2 = x64_jcc_rel32(b, X64_CC_NZ);
+
+    rc_flush_all(ctx);
+    emit_ras_clear(b);
+    emit_icount_add(b, ++ctx->insns);
+    x64_mov_mi32(b, X64_RBP, CPU_OFF(reserve), 0);
+    x64_mov_mi32(b, X64_RBP, CPU_OFF(icbi_lea), 0);
+    x64_mov_mi32(b, X64_RBP, CPU_OFF(spr) + 4 * SPR_SRR0, srr0);
+    x64_mov_rm32(b, X64_RDX, X64_RBP, CPU_OFF(msr));
+    x64_mov_rr32(b, X64_RAX, X64_RDX);
+    x64_and_ri32(b, X64_RAX, (int32_t)(0xFF77u | (ctx->has_vec ? MSR_VEC : 0u)));
+    if (why)
+        x64_or_ri32(b, X64_RAX, (int32_t)why);
+    x64_mov_mr32(b, X64_RBP, CPU_OFF(spr) + 4 * SPR_SRR1, X64_RAX);
+    x64_mov_rr32(b, X64_RAX, X64_RDX);
+    x64_and_ri32(b, X64_RAX, (int32_t)(MSR_ME | MSR_IP));
+    x64_mov_mr32(b, X64_RBP, CPU_OFF(msr), X64_RAX);
+    emit_switch_mmu_and_jump(ctx, 2, vector);
+    return 1;
+}
+/* tw (rb) and twi (rb -1, imm). to: 16 less, 8 greater, 4 equal, 2 less without sign, 1 greater without sign. A trap with a
+ * condition, that Java puts everywhere, is left to the interpreter when it is taken: this costs a comparison. */
+static int emit_trap(X64Ctx *ctx, int to, int a, int rb, int32_t imm, uint32_t pc) {
+    static const uint8_t when[8] = {0, X64_CC_E, X64_CC_G, X64_CC_GE, X64_CC_L, X64_CC_LE, X64_CC_NE, 0};
+    static const uint8_t when_u[4] = {0, X64_CC_A, X64_CC_B, X64_CC_NE};
+    X64Buf *b = &ctx->b;
+    if (to == 31)
+        return emit_exception(ctx, 0x700, pc, 0x20000);
+    int cc = when[to >> 2], cc_u = when_u[to & 3];
+    if (to && (to >> 2 == 7 || (to & 7) == 7))
+        return -1;
+    if (cc | cc_u) {
+        int ra = rc_read(ctx, a);
+        if (rb >= 0)
+            x64_cmp_rr32(b, ra, rc_read(ctx, rb));
+        else
+            x64_cmp_ri32(b, ra, imm);
+        X64Stub *st = add_stub(ctx, STUB_INTERP_EXIT);
+        if (!st)
+            return -1;
+        st->jcc1 = x64_jcc_rel32(b, cc ? cc : cc_u);
+        if (cc && cc_u)
+            st->has_jcc2 = 1, st->jcc2 = x64_jcc_rel32(b, cc_u);
+    }
+    ctx->insns++;
+    return 0;
 }
 
 static int emit_string_word_imm(X64Ctx *ctx, int is_load, int d, int a, int breg) {
@@ -4594,39 +4670,17 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             x64_patch_rel32(b, j_not_cr, b->p);
         return 0;
     }
+    case 3: /* twi */
+        return emit_trap(ctx, d, a, -1, simm, pc);
     case 17: { /* sc */
-        if (ctx->sys != 2 || ctx->nstubs >= X64_MAX_STUBS)
+        if (ctx->sys != 2)
             return -1;
         uint32_t poff = pc & 0xFFFu;
         if (poff < 12 || (x64_be32(page_host + poff - 12) == 0x3860000cu &&
                           x64_be32(page_host + poff - 8) == 0x38800001u &&
                           x64_be32(page_host + poff - 4) == 0x3800002eu))
             return -1;
-        X64Stub *st = add_stub(ctx, STUB_INTERP_EXIT);
-        if (!st)
-            return -1;
-        x64_cmp_mi32(b, X64_RBP, CPU_OFF(icbi_n), 0);
-        st->jcc1 = x64_jcc_rel32(b, X64_CC_NE);
-        x64_mov_rm32(b, X64_RDX, X64_RBP, CPU_OFF(msr));
-        x64_test_ri32(b, X64_RDX, MSR_ILE);
-        st->has_jcc2 = 1;
-        st->jcc2 = x64_jcc_rel32(b, X64_CC_NZ);
-
-        rc_flush_all(ctx);
-        emit_ras_clear(b);
-        emit_icount_add(b, ctx->insns + 1);
-        x64_mov_mi32(b, X64_RBP, CPU_OFF(reserve), 0);
-        x64_mov_mi32(b, X64_RBP, CPU_OFF(icbi_lea), 0);
-        x64_mov_mi32(b, X64_RBP, CPU_OFF(spr) + 4 * SPR_SRR0, pc + 4);
-        x64_mov_rm32(b, X64_RDX, X64_RBP, CPU_OFF(msr));
-        x64_mov_rr32(b, X64_RAX, X64_RDX);
-        x64_and_ri32(b, X64_RAX, (int32_t)(0xFF77u | (ctx->has_vec ? MSR_VEC : 0u)));
-        x64_mov_mr32(b, X64_RBP, CPU_OFF(spr) + 4 * SPR_SRR1, X64_RAX);
-        x64_mov_rr32(b, X64_RAX, X64_RDX);
-        x64_and_ri32(b, X64_RAX, (int32_t)(MSR_ME | MSR_IP));
-        x64_mov_mr32(b, X64_RBP, CPU_OFF(msr), X64_RAX);
-        emit_switch_mmu_and_jump(ctx, 2, 0);
-        return 1;
+        return emit_exception(ctx, 0xC00, pc + 4, 0);
     }
     case 19: {
         int xo = (in >> 1) & 0x3FF;
@@ -4979,6 +5033,8 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
         int xo9 = (in >> 1) & 0x1FF;
         int oe = (in >> 10) & 1;
 
+        if (xo == 4) /* tw */
+            return emit_trap(ctx, d, a, breg, 0, pc);
         /* Compares */
         if (xo == 0 || xo == 32) {
             int f = d >> 2;
@@ -7251,8 +7307,8 @@ static int compile_pass(X64Ctx *ctx, const uint8_t *page_host, uint8_t **out_ent
         uint32_t in = x64_be32(page_host + (ctx->cur_pc & 0xFFFu));
         int rc = translate_one(ctx, in, page_host, maxblk - i);
         if (rc < 0) {
-            if (ctx->insns == 0)
-                return -1;
+            /* Ptolemy-Ports: also when it is the first one (insns 0): a block that only leaves it to the interpreter. Without
+             * one, each passage tried again to translate it: 5 us, twice in each passage of Classic between PowerPC and 68k. */
             rc_flush_all(ctx);
             emit_icount_add(&ctx->b, ctx->insns);
             x64_mov_mi32(&ctx->b, X64_RBP, CPU_OFF(pc), ctx->cur_pc);
@@ -7336,7 +7392,7 @@ static uint8_t *compile_block(CPU *c, uint32_t pc, uint32_t phys_page, uint32_t 
         atomic_store_explicit(&g_n_mem_sites, prev_sites + (size_t)ctx.n_mem_sites, memory_order_release);
     }
     code_buf.p = ctx.b.p;
-    uint32_t pbytes = ctx.insns * 4u;
+    uint32_t pbytes = (ctx.insns ? ctx.insns : 1u) * 4u; /* 0: the instruction left to the interpreter, if it changes */
     *out_dead = dead_exit;
     *out_ppc_bytes = (uint16_t)pbytes;
     *out_sum = x64_code_sum(page_host + (pc & 0xFFFu), pbytes);
