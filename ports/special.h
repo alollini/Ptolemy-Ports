@@ -3,6 +3,7 @@
  * number, too small), results with an exception enabled, the G4's estimates. The interpreter took 200 to 700 ns for each, and a
  * program whose sums have overflowed does nothing else (Xbench's two decimal tests); g4.c takes 20 to 40 ns. Included by
  * translator.c. */
+#include "smp.h"
 #include <emmintrin.h>
 #include "g4.h"
 void pp_g4_fres(void), pp_g4_frsqrte(void), pp_g4_lanes(void); /* for emit_call (fma.h): their own way of handing over */
@@ -65,6 +66,8 @@ int (*pt_jit_call)(CPU *c, uint32_t instruction);
  * of what it reads from a disk, not of an empty page that a program fills by itself: one that does not say it either, and gets
  * the page of a program that has just ended at the same address, ran the other's code, once in 250 (the lab's own loader). */
 static void pp_emptied(uint32_t page);
+static int pp_plain_step(CPU *c) { return interp_step(c); }
+static int pp_step_two(CPU *c); /* jit_x86_64.c: reservations between two CPUs */
 static int pp_step(CPU *c) {
     uint8_t code[60];
     uint32_t w;
@@ -75,7 +78,7 @@ static int pp_step(CPU *c) {
     if (!(c->msr & (MSR_DR | MSR_PR)) && c->sys == 2 && !ppc_peek_insn32(c, c->pc, &w) && (w & 0xFC0007FE) == 0x7C0007EC)
         pp_emptied(((w >> 16 & 31 ? c->gpr[w >> 16 & 31] : 0) + c->gpr[w >> 11 & 31]) >> 12);
     if (c->pc != pp_known || !pp_known)
-        return interp_step(c);
+        return pt_smp_cpus() > 1 ? pp_step_two(c) : interp_step(c);
     for (unsigned i = 0; i < 60; i += 4)
         if (ppc_peek_insn32(c, c->pc + i, &w))
             return interp_step(c);

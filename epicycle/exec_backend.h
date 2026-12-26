@@ -219,6 +219,7 @@ typedef struct {
     uint32_t ras_pc[16];
     uint64_t ras_host[16];
     uint32_t ras_idx;
+    uint32_t resv_seen; /* Ptolemy-Ports, two CPUs: pp_resv's count when lwarx read (jit_x86_64.c) */
 } X64SharedArea;
 
 typedef struct {

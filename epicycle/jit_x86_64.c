@@ -1850,7 +1850,51 @@ static void x64_us_mtdec(CPU *c, uint32_t val) {
     if (lock_smp) pt_smp_run_begin();
 }
 
+/* Ptolemy-Ports: what a reservation is with two CPUs. To store "only over the word that lwarx read" is not enough: Tiger's kernel
+ * and its programs take the first element of a list so, and the other CPU may have taken it and its follower meanwhile, and put it
+ * back: the same word, another list; the kernel then ended at address 0. So each stwcx. counts, 32 bytes by 32 (their place in the
+ * page: the same for every address of the page), and one that finds another count than its lwarx does not store. Odd: one is
+ * being done. A plain store by the other CPU is seen by the comparison of the word, as before. */
+static uint32_t pp_resv[128];
+#define PP_RESV(ea) (&pp_resv[(ea) >> 5 & 127])
+static int resv_take(X64Tlb *tlb, uint32_t ea) {
+    uint32_t seen = tlb->sh.resv_seen;
+    return __atomic_compare_exchange_n(PP_RESV(ea), &seen, seen + 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+}
+static void resv_done(uint32_t ea) {
+    __atomic_add_fetch(PP_RESV(ea), 1, __ATOMIC_RELEASE);
+}
+static int slow_stwcx(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t val);
 static int x64_slow_stwcx(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t val) {
+    if (ea & 3u || pt_smp_cpus() == 1)
+        return slow_stwcx(c, tlb, ea, val);
+    if (!resv_take(tlb, ea))
+        return 0;
+    int r = slow_stwcx(c, tlb, ea, val);
+    resv_done(ea);
+    return r;
+}
+/* the interpreter's */
+static int pp_step_two(CPU *c) {
+    uint32_t in, ea;
+    if (ppc_peek_insn32(c, c->pc, &in) || in >> 26 != 31 || ((in >> 1 & 1023) != 20 && (in >> 1 & 1023) != 150))
+        return pp_plain_step(c);
+    X64Tlb *tlb = get_cpu_state(c)->tlb;
+    ea = (in >> 16 & 31 ? c->gpr[in >> 16 & 31] : 0) + c->gpr[in >> 11 & 31];
+    if ((in >> 1 & 1023) == 20) {
+        int r = pp_plain_step(c);
+        tlb->sh.resv_seen = __atomic_load_n(PP_RESV(ea), __ATOMIC_ACQUIRE) & ~1u;
+        return r;
+    }
+    int mine = c->reserve && c->reserve_addr == ea && !c->irq;
+    if (mine && !(mine = resv_take(tlb, ea)))
+        c->reserve = 0;
+    int r = pp_plain_step(c);
+    if (mine)
+        resv_done(ea);
+    return r;
+}
+static int slow_stwcx(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t val) {
     tlb_miss_inc();
     if (ea & 3u)
         return -2;
@@ -2486,6 +2530,13 @@ static void emit_ea_disp(X64Ctx *ctx, int a, int32_t simm) {
     }
 }
 
+static void emit_resv_place(X64Buf *b, int ea) { /* RSI: PP_RESV(ea); takes RDX */
+    x64_mov_rr32(b, X64_RDX, ea);
+    x64_shr_ri32(b, X64_RDX, 5);
+    x64_and_ri32(b, X64_RDX, 127);
+    x64_mov_ri64(b, X64_RSI, (uint64_t)(uintptr_t)pp_resv);
+    x64_lea_sib64(b, X64_RSI, X64_RSI, X64_RDX, 2, 0);
+}
 static void emit_ea_idx(X64Ctx *ctx, int a, int breg) {
     int rb = rc_read(ctx, breg);
     if (a == 0) {
@@ -6265,6 +6316,12 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             x64_mov_mi32(b, X64_RBP, CPU_OFF(reserve), 1);
             x64_mov_mr32(b, X64_RBP, CPU_OFF(reserve_addr), X64_RAX);
             x64_mov_mr32(b, X64_RBP, CPU_OFF(reserve_val), rd);
+            if (pt_smp_cpus() > 1) {
+                emit_resv_place(b, X64_RAX);
+                x64_mov_rm32(b, X64_RDX, X64_RSI, 0);
+                x64_and_ri32(b, X64_RDX, ~1u);
+                x64_mov_mr32(b, X64_R12, SHARED_OFF(resv_seen), X64_RDX);
+            }
             ctx->insns++;
             return 0;
         }
@@ -6278,7 +6335,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             size_t j_nores1 = x64_jcc_rel32(b, X64_CC_E);
             x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(reserve_addr));
             x64_cmp_rr32(b, X64_RAX, X64_RDI);
-            size_t j_nores2 = x64_jcc_rel32(b, X64_CC_NE);
+            size_t j_nores2 = x64_jcc_rel32(b, X64_CC_NE), j_lost = 0;
 
             if (pt_smp_cpus() > 1) {
                 if (hvf_mode) {
@@ -6303,12 +6360,19 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                     x64_test_ri32(b, X64_RDI, 3);
                     st_align->jcc1 = x64_jcc_rel32(b, X64_CC_NZ);
                     st_tlb->jcc1 = emit_host_page(b, 1, 1);
+                    emit_resv_place(b, X64_RDI); /* resv_take */
+                    x64_mov_rm32(b, X64_RAX, X64_R12, SHARED_OFF(resv_seen));
+                    x64_lea_rm32(b, X64_RDX, X64_RAX, 1);
+                    x64_lock_cmpxchg_mr32(b, X64_RSI, 0, X64_RDX);
+                    j_lost = x64_jcc_rel32(b, X64_CC_NE);
                     x64_bswap32(b, X64_RCX);
                     x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(reserve_val));
                     x64_bswap32(b, X64_RAX);
                     x64_lock_cmpxchg_sib32(b, X64_R11, X64_RDI, 0, 0, X64_RCX);
                     x64_setcc_r8(b, X64_CC_E, X64_RAX);
                     x64_movzx_r32_r8(b, X64_RAX, X64_RAX);
+                    x64_add_ri32(b, X64_RDX, 1);
+                    x64_mov_mr32(b, X64_RSI, 0, X64_RDX);
                     st_tlb->resume = b->p;
                 }
             } else {
@@ -6319,6 +6383,8 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             size_t j_done = x64_jmp_rel32(b);
             x64_patch_rel32(b, j_nores1, b->p);
             x64_patch_rel32(b, j_nores2, b->p);
+            if (j_lost)
+                x64_patch_rel32(b, j_lost, b->p);
             x64_xor_rr32(b, X64_RAX, X64_RAX);
             x64_patch_rel32(b, j_done, b->p);
             x64_mov_mi32(b, X64_RBP, CPU_OFF(reserve), 0);
@@ -7650,6 +7716,7 @@ void jit_run(CPU *c) {
         st->blocks++;
         c->jit_exit = 0;
         int why;
+        uint32_t gen_ran = code_gen;
         uint64_t tv0 = prof ? mach_absolute_time() : 0;
         if (hvf_mode) {
             why = pt_x64_hvf_enter(c, (uint64_t)((int64_t)(uintptr_t)code + jit_hv_delta), hvf_budget);
@@ -7660,6 +7727,7 @@ void jit_run(CPU *c) {
                 drain_us_pending_tlbie(st);
             }
             why = enter_fn(c, st->tlb, code, X64_BUDGET);
+            gen_ran = code_gen; /* Ptolemy-Ports: before run_end, where the other processor may empty the code: no link into it then */
             if (pt_smp_cpus() > 1) {
                 drain_us_pending_tlbie(st);
                 atomic_store_explicit(&st->in_guest, 0, memory_order_seq_cst);
@@ -7673,7 +7741,6 @@ void jit_run(CPU *c) {
         switch (why) {
         case X64_EXIT_LINK_MISS: {
             uint8_t *disp_ptr = (uint8_t *)(uintptr_t)c->jit_link;
-            uint32_t gen_before = code_gen;
             uint64_t ts0 = prof ? mach_absolute_time() : 0;
             sync_cpu_state(c, st);
             if (prof)
@@ -7684,7 +7751,7 @@ void jit_run(CPU *c) {
                 st->compile_ticks += mach_absolute_time() - tl0;
             if (atomic_load(&global_flush_gen) != st->last_flush_gen)
                 sync_cpu_state(c, st);
-            if (tgt && disp_ptr && code_gen == gen_before) {
+            if (tgt && disp_ptr && code_gen == gen_ran) {
                 intptr_t rel = (intptr_t)(tgt - (disp_ptr + 4));
                 if (rel >= INT32_MIN && rel <= INT32_MAX) {
                     __atomic_store_n((int32_t *)disp_ptr, (int32_t)rel, __ATOMIC_RELEASE);
