@@ -27,7 +27,7 @@ ifneq (,$(findstring w64,$(TARGET)))
   EXE := .exe
   INC := -include compat/pp_compat.h -Icompat/win -Icompat $(INC)
   DEF += -D_FILE_OFFSET_BITS=64 -D__USE_MINGW_ANSI_STDIO=1
-  SRC += compat/win/pp_win.c win.rc hote_web/hw_windows.c
+  SRC += compat/win/pp_win.c compat/win/events.c win.rc hote_web/hw_windows.c
   LIB += -lws2_32 -liphlpapi -lwinhttp
 else ifneq (,$(findstring linux,$(TARGET)))
   INC := -include compat/pp_compat.h -Icompat $(INC)
@@ -45,7 +45,10 @@ $(B)/ptolemy-ports$(EXE): $(OBJ)
 $(B)/%.o: $(T)/%.c
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 $(OPT) $(CFLAGS) $(DEF) $(INC) -MMD -c $< -o $@
-$(B)/compat/win/pp_win.o $(B)/hote_web/hw_windows.o $(B)/hote_web/hw_curl.o: INC :=
+$(B)/compat/win/pp_win.o $(B)/compat/win/events.o $(B)/hote_web/hw_windows.o $(B)/hote_web/hw_curl.o: INC :=
+ifneq (,$(findstring w64,$(TARGET))) # Windows' own events
+$(B)/src/platform.o: DEF += $(foreach f,init destroy generation signal poll wait,-Dpt_event_$(f)=up_event_$(f))
+endif
 $(B)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 -Wall -Wextra $(OPT) $(CFLAGS) $(DEF) $(INC) $(SDL_CFLAGS) -MMD -c $< -o $@
