@@ -74,6 +74,7 @@ static void prof_thread(void);
 #define ppc_altivec(c, in) (pp_vector(c, in) || ppc_altivec(c, in))
 #define interp_step pp_step
 #define PP_LEAVE pp_leave
+#include "waits.h"
 /* Where the Mac is when its alarm rings, each block looks before it runs: a profile that costs nothing. For the counters below. */
 static struct {
     uint32_t pc, n, before; /* 64 bytes of code; bit 0: a program's, not the system's */

@@ -231,6 +231,7 @@ typedef struct {
      * icount, re-checks budget/IRQ and jumps to loop_top without flushing. */
     int loop_ok;
     int loop_seen;
+    int waits; /* Ptolemy-Ports: ports/waits.h */
     uint8_t *loop_top;
     uint8_t loop_guest[6];
     uint8_t loop_dirty[6];
@@ -2913,7 +2914,11 @@ static int emit_loop_backedge(X64Ctx *ctx, uint32_t done) {
             xmm_load_slot(b, ctx->loop_xmm_is_fpr, kVrPool[s], want);
     }
     emit_icount_add(b, done);
-    x64_sub_ri64(b, X64_R13, 1);
+    if (ctx->waits) { /* out after 128 turns; jit_run lets the others go first */
+        x64_emit8(b, 0xF3), x64_emit8(b, 0x90); /* pause */
+        x64_mov_mi32(b, X64_RBP, CPU_OFF(waits_at), ctx->start_pc);
+    }
+    x64_sub_ri64(b, X64_R13, ctx->waits ? X64_BUDGET / 128 : 1);
     st->jcc1 = x64_jcc_rel32(b, X64_CC_LE);
     x64_cmp_mi32(b, X64_RBP, CPU_OFF(irq), 0);
     st->has_jcc2 = 1;
@@ -7507,6 +7512,9 @@ static void sync_cpu_state(CPU *c, X64CpuState *st) {
 /* One translation pass over the block at ctx->start_pc into ctx->b; 0 = ok. */
 static int compile_pass(X64Ctx *ctx, const uint8_t *page_host, uint8_t **out_entry, uint8_t **out_dead) {
     uint32_t pc = ctx->start_pc;
+#ifdef PP_WAITS
+    ctx->waits = PP_WAITS(page_host, pc);
+#endif
     while (((uintptr_t)ctx->b.p & 15u) != 0)
         x64_nop(&ctx->b);
     uint8_t *entry = ctx->b.p;
@@ -7939,6 +7947,12 @@ void jit_run(CPU *c) {
         }
         case X64_EXIT_FAULT:
         case X64_EXIT_BUDGET:
+#ifdef PP_WAITS
+            if (c->waits_at == c->pc && !c->irq)
+                pp_let_others();
+            c->waits_at = 1;
+            break;
+#endif
         case X64_EXIT_SO:
         default:
             break;

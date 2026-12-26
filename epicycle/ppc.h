@@ -58,6 +58,7 @@ typedef struct CPU {
     uint64_t fs_lr;
     uint32_t fs_save;
     uint16_t fs_kind, fs_pad;
+    uint32_t waits_at; /* Ptolemy-Ports: the loop that only waits where this CPU was last (ports/waits.h) */
     double fpr[32];
     uint8_t *mem;
     uint64_t icount; // for the interpreter/statistics

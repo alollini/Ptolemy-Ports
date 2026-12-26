@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* See smp.h. The lock is first come, first served (a ticket), so a CPU with many short exits cannot starve the other
- * and a serial hand-over is unlock, lock. */
+/* See smp.h. */
 #include "smp.h"
 #include <pthread.h>
 #include <sched.h>
@@ -20,8 +19,8 @@ static void (*smp_boundary)(int);
 static pthread_mutex_t smp_m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t smp_turn = PTHREAD_COND_INITIALIZER;
 static uint64_t smp_look = 30000;
-static _Atomic uint64_t smp_next, smp_serving;
-static _Atomic int smp_asleep; /* threads that wait for smp_turn: only they need a wake-up */
+static _Atomic int smp_held, smp_first = -1; /* the lock; the CPU that goes before the others */
+static _Atomic int smp_asleep; /* a thread waits for smp_turn: only then is a wake-up needed */
 static uint64_t smp_now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -31,48 +30,61 @@ void pt_smp_look(uint64_t ns) {
     smp_look = ns;
 }
 
-/* Taken and given back at every exit of a vCPU, a hundred thousand times a second: two atomic additions when nobody waits, and
- * no call to the system unless the other CPU sleeps for it. */
+/* Ptolemy-Ports: taken and given back at every exit of a vCPU, a hundred thousand times a second: one atomic operation each when
+ * nobody waits, no call to the system unless a CPU sleeps for it. Whoever is there takes it: with a ticket each, the CPUs that run
+ * waited for the one whose turn it was and which the host had put aside; with one core less than G4s Tiger took minutes to start. One
+ * that has waited 10 ms goes before the others, and in turns (serial) at once. */
+static int smp_try(void) {
+    int first = atomic_load(&smp_first), nobody = 0;
+    return (first < 0 || first == smp_me) && !atomic_load(&smp_held) && atomic_compare_exchange_strong(&smp_held, &nobody, 1);
+}
 static void smp_lock(void) {
-    uint64_t t = atomic_fetch_add(&smp_next, 1);
-    if (t == atomic_load(&smp_serving))
+    if (smp_try())
         return;
     atomic_fetch_add(&smp_waiting, 1);
-    if (!smp_serial && smp_look)
-        for (uint64_t began = smp_now(), n = 1; t != atomic_load(&smp_serving) && (n++ % 32 || smp_now() - began < smp_look);) {
+    uint64_t began = smp_now();
+    int mine = 0, none = -1;
+    for (;;) {
+        if (!mine && (smp_serial || smp_now() - began > 10000000))
+            none = -1, mine = atomic_compare_exchange_strong(&smp_first, &none, smp_me);
+        if (!smp_serial && smp_look)
+            for (uint64_t from = smp_now(), n = 1; n++ % 32 || smp_now() - from < smp_look;) {
+                if (smp_try())
+                    goto taken;
 #if defined(__aarch64__)
-            __asm__ volatile("isb");
+                __asm__ volatile("isb");
 #elif defined(__x86_64__)
-            __asm__ volatile("pause");
+                __asm__ volatile("pause");
 #endif
-        }
-    if (t != atomic_load(&smp_serving)) {
-        pthread_mutex_lock(&smp_m);
-        atomic_fetch_add(&smp_asleep, 1); /* before the last look at the turn; smp_unlock() looks here after it gave the turn */
-        while (t != atomic_load(&smp_serving)) {
-            if (!smp_serial) {
-                pthread_cond_wait(&smp_turn, &smp_m);
-                continue;
             }
-            /* serial: the holder runs guest code with the lock, and a guest loop may wait for this very CPU. Every
-             * millisecond the holder is asked to its checkpoint, where it hands over. */
-            struct timespec ts;
-            clock_gettime(CLOCK_REALTIME, &ts);
-            if ((ts.tv_nsec += 1000000) >= 1000000000)
-                ts.tv_nsec -= 1000000000, ts.tv_sec++;
-            if (pthread_cond_timedwait(&smp_turn, &smp_m, &ts))
-                for (int i = 0; i < smp_n; i++)
-                    if (i != smp_me)
-                        smp_boundary(i);
+        pthread_mutex_lock(&smp_m);
+        atomic_store(&smp_asleep, 1); /* before the last look; smp_unlock() looks here after it gave the lock back */
+        if (smp_try()) {
+            pthread_mutex_unlock(&smp_m);
+            break;
         }
-        atomic_fetch_sub(&smp_asleep, 1);
+        /* serial: the holder runs guest code with the lock, and a guest loop may wait for this very CPU. Every
+         * millisecond the holder is asked to its checkpoint, where it hands over. */
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        if ((ts.tv_nsec += smp_serial ? 1000000 : 10000000) >= 1000000000)
+            ts.tv_nsec -= 1000000000, ts.tv_sec++;
+        if (pthread_cond_timedwait(&smp_turn, &smp_m, &ts) && smp_serial)
+            for (int i = 0; i < smp_n; i++)
+                if (i != smp_me)
+                    smp_boundary(i);
         pthread_mutex_unlock(&smp_m);
+        if (smp_try())
+            break;
     }
+taken:
+    if (mine)
+        atomic_store(&smp_first, -1);
     atomic_fetch_sub(&smp_waiting, 1);
 }
 static void smp_unlock(void) {
-    atomic_fetch_add(&smp_serving, 1);
-    if (atomic_load(&smp_asleep)) {
+    atomic_store(&smp_held, 0);
+    if (atomic_load(&smp_asleep) && atomic_exchange(&smp_asleep, 0)) {
         pthread_mutex_lock(&smp_m);
         pthread_cond_broadcast(&smp_turn);
         pthread_mutex_unlock(&smp_m);
