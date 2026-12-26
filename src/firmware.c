@@ -43,20 +43,29 @@ extern char **environ;
 
 #include "smp.h"
 #include "exec_backend.h"
-static PtClock clock_model;
-/* The second G4 (PT_CPUS=2, machine()): its CPU structure, the event that ends its sleep, its decrementer (clock1; the
- * timebase is one, clock_model's). It stays in reset until the kernel pulses its line on KeyLargo (smp_gpio). CPU 0 keeps
- * the devices: only its interrupt check services them. Everything here is under the CPUs' lock (epicycle/smp.h). */
-static CPU *cpu0, *cpu1;
-static PtEvent wake1;
-static PtClock clock1;
-static _Atomic int cpu1_go, machine_stop, tb_want = 1;
-static _Atomic uint64_t alarm1_ns = UINT64_MAX; /* CPU 1's earliest deadline in host time */
+/* The other G4s (PT_CPUS=2 to 4, machine()): each one's CPU structure (NULL: not in this machine), the event that ends its
+ * sleep, its decrementer (clock_of[n]; the timebase is one, clock_model's), its earliest deadline in host time. Each stays in
+ * reset until the kernel pulses its line on KeyLargo (smp_gpio). CPU 0 keeps the devices: only its interrupt check services
+ * them. Everything here is under the CPUs' lock (epicycle/smp.h). */
+static CPU *cpu_of[PT_SMP_MAX];
+static PtEvent wake_of[PT_SMP_MAX];
+static PtClock clock_of[PT_SMP_MAX];
+static _Atomic int cpu_go[PT_SMP_MAX], machine_stop, tb_want = 1;
+static _Atomic uint64_t alarm_of[PT_SMP_MAX];
+#define cpu0 cpu_of[0]
+#define clock_model clock_of[0]
+#define alarm_ns alarm_of[0]
+#define EACH_OTHER_CPU(n) for (int n = 1; n < PT_SMP_MAX && cpu_of[n]; n++)
+static int cpu_number(const CPU *c) {
+    int n = PT_SMP_MAX - 1;
+    while (n && cpu_of[n] != c)
+        n--;
+    return n;
+}
 static int tb_on = 1;
 static uint64_t tb_held; /* the timebase while KeyLargo holds it (tb_on = 0) */
 static PtPic pic;
 static PtFwCfg fw;
-static PtEvent wake;
 static PtEvent alarm_event;
 static PtBus bus;
 static uint64_t guest_ram_bytes = 2ull << 30; /* 2 GiB, the PowerBook5,8 maximum; --ram-mb sets another size */
@@ -219,7 +228,7 @@ static int media_change(const char *path, int slot) {
                 }
             }
         }
-        if (!e && !(m->block = slot ? pt_block_open(raw, 0, &wake) : pt_block_open_optical(raw, &wake)))
+        if (!e && !(m->block = slot ? pt_block_open(raw, 0, &wake_of[0]) : pt_block_open_optical(raw, &wake_of[0])))
             e = errno ? errno : EIO;
         if (handed >= 0)
             close(handed);
@@ -438,8 +447,8 @@ static int ram_before(void *opaque, uint32_t at, size_t n, int write) {
     if (write) {
         CPU *c = opaque;
         __atomic_store_n(&c->reserve, 0, __ATOMIC_RELAXED);
-        if (cpu1)
-            __atomic_store_n(&cpu1->reserve, 0, __ATOMIC_RELAXED);
+        EACH_OTHER_CPU(n)
+            __atomic_store_n(&cpu_of[n]->reserve, 0, __ATOMIC_RELAXED);
 #ifdef PT_ENABLE_970
         if (c->is970 && ppc970_owner_write(c->bus970, at, n))
             return EIO;
@@ -487,7 +496,6 @@ static uint8_t config[32][256], cfgmask[32][256];
 static uint32_t cfg_index[3];
 static uint8_t scc_reg[2], scc_wr[2][16], scc_txip[2]; /* index 1 = channel A */
 static _Atomic int stop_timer;
-static _Atomic uint64_t alarm_ns;
 static uint64_t end_ns;
 static FILE *trace;
 /* PT_TRACE_RANGE=lo-hi[,lo-hi...] (hex, up to 4) keeps only those physical addresses;
@@ -532,7 +540,7 @@ static void scc_irq(void) {
 }
 static _Atomic int stand_stop, pause_request;
 static _Atomic unsigned speed_percent = 100;
-static PtCpuPace pace[2];
+static PtCpuPace pace[PT_SMP_MAX];
 static int window_mode;
 static PtVtime vtime; /* the machine's virtual uptime */
 /* PT_AUDIO_STATS=1: where the CPU owner's service gaps come from (longest MMIO and hypercall, ticker lateness) */
@@ -841,14 +849,13 @@ static void schedule_alarm(void) {
     deadline = pt_vtime_host(&vtime, deadline); /* the one virtual -> host conversion */
     uint64_t prev0 = atomic_exchange(&alarm_ns, deadline);
     int wake_ticker = (deadline < prev0);
-    if (cpu1) {
-        delay = pt_clock_deadline(&clock1);
-        uint64_t second = delay == UINT64_MAX ? UINT64_MAX : clock1.last_ns + delay;
-        if (pace[1].deadline && pace[1].deadline < second)
-            second = pace[1].deadline;
-        second = second == UINT64_MAX ? UINT64_MAX : pt_vtime_host(&vtime, second);
-        uint64_t prev1 = atomic_exchange(&alarm1_ns, second);
-        wake_ticker |= (second < prev1);
+    EACH_OTHER_CPU(n) {
+        delay = pt_clock_deadline(&clock_of[n]);
+        uint64_t its = delay == UINT64_MAX ? UINT64_MAX : clock_of[n].last_ns + delay;
+        if (pace[n].deadline && pace[n].deadline < its)
+            its = pace[n].deadline;
+        its = its == UINT64_MAX ? UINT64_MAX : pt_vtime_host(&vtime, its);
+        wake_ticker |= its < atomic_exchange(&alarm_of[n], its);
     }
     if (wake_ticker)
         pt_event_signal(&alarm_event);
@@ -856,14 +863,14 @@ static void schedule_alarm(void) {
 static void kick(void *opaque) {
     CPU *c = opaque;
     atomic_store_explicit(&c->irq, 1, memory_order_release);
-    pt_event_signal(c == cpu1 ? &wake1 : &wake);
+    pt_event_signal(&wake_of[cpu_number(c)]);
 }
-/* Two CPUs: MacRISC2CPU registers each of them without nap (supports_nap = !flush-on-lock, and it sets flush-on-lock
+/* Several CPUs: MacRISC2CPU registers each of them without nap (supports_nap = !flush-on-lock, and it sets flush-on-lock
  * whenever /cpus has more than one child - disassembly of AppleMacRISC2PE 10.5), and XNU's table gives the 7447A no doze.
  * machine_idle then returns at once and both idle loops spin: so does a real dual G4, whose bus a napping CPU would
  * not snoop. Nothing here needs that, and a spinning idle loop is a host core at full power. The kernel's own switch is
  * the boot argument fn=1 (ppc_init.c, forcenap; the same in xnu-792 and xnu-1228): the engine keeps it as the last word
- * of the firmware's boot-args while the machine has two CPUs and takes its own word away when it has one. A user's own
+ * of the firmware's boot-args while the machine has several CPUs and takes its own word away when it has one. A user's own
  * fn= is left as it is. PT_SMP_NAP=0: no word - the idle of the real machine. */
 static void nap_boot_arg(int on) {
     char args[1024] = "";
@@ -883,8 +890,7 @@ static void nap_boot_arg(int on) {
     }
 }
 static void smp_boundary(int n) { /* epicycle/smp.c: that CPU leaves its block at its next interrupt check */
-    CPU *target = n ? cpu1 : cpu0;
-    atomic_store_explicit(&target->irq, 1, memory_order_release);
+    atomic_store_explicit(&cpu_of[n]->irq, 1, memory_order_release);
 }
 int sys_call(CPU *c) {
     ppc_exception(c, 0xc00, c->pc, 0);
@@ -912,39 +918,40 @@ static void sync_fast_clock(CPU *c) {
     c->tb_m = tb_on ? (uint64_t)(((unsigned __int128)t.numer << 32) / (40ull * t.denom)) : 0; /* held: a constant */
     c->tb_a = (tb_on ? pt_clock_tb(&clock_model) : tb_held) -
               (uint64_t)(((unsigned __int128)pt_hv_cntvct() * c->tb_m) >> 32);
-    c->dec_w = pt_clock_dec(c == cpu1 ? &clock1 : &clock_model);
+    c->dec_w = pt_clock_dec(&clock_of[cpu_number(c)]);
     c->dec_tbw = fast_tb(c);
 }
-/* The machine has one timebase: the second CPU reads it with the first CPU's coefficients. Coefficients of its own
+/* The machine has one timebase: the other CPUs read it with the first CPU's coefficients. Coefficients of its own
  * come from a second reading of the host counter, later than the first by the time between the two calls, and put its
  * timebase behind the first CPU's by as much - a time stamp passed from one CPU to the other could then be ahead of
  * the receiver's clock. (Both vCPUs have the same counter: their vtimer offsets only move together, hvf.c.) */
-static void same_timebase(void) {
-    cpu1->dec_tbw += cpu0->tb_a - cpu1->tb_a; /* its decrementer was read at this timebase: the same moment, renamed */
-    cpu1->tb_a = cpu0->tb_a;
-    cpu1->tb_m = cpu0->tb_m;
+static void same_timebase(CPU *c) {
+    c->dec_tbw += cpu0->tb_a - c->tb_a; /* its decrementer was read at this timebase: the same moment, renamed */
+    c->tb_a = cpu0->tb_a;
+    c->tb_m = cpu0->tb_m;
 }
 /* A clock moves to now. A CPU that moves the other CPU's clock past its decrementer takes away the deadline the ticker
  * would have woken that CPU for (the next one is a full turn of the decrementer later): it tells that CPU itself.
- * clock_model is the first CPU's, clock1 the second's. */
+ * clock_of[n] is CPU n's. */
 static void clock_move(PtClock *k, uint64_t now) {
     int was = k->dec_pending;
     pt_clock_update(k, now);
-    if (!was && k->dec_pending && (k == &clock1) != (pt_smp_self() == 1))
-        kick(k == &clock1 ? cpu1 : cpu0);
+    int n = (int)(k - clock_of);
+    if (!was && k->dec_pending && n != pt_smp_self())
+        kick(cpu_of[n]);
 }
-/* The timebase changed (a write, KeyLargo's gate): both CPUs' JIT code reads it through their coefficients, in the
+/* The timebase changed (a write, KeyLargo's gate): all the CPUs' JIT code reads it through their coefficients, in the
  * middle of blocks. At a block boundary of the caller. */
 static void sync_fast_clocks(void) {
     pt_smp_stop_world();
     sync_fast_clock(cpu0);
-    if (cpu1) {
-        sync_fast_clock(cpu1);
-        same_timebase();
+    EACH_OTHER_CPU(n) {
+        sync_fast_clock(cpu_of[n]);
+        same_timebase(cpu_of[n]);
     }
     pt_smp_start_world();
 }
-/* KeyLargo's timebase-enable line (GPIO 0x73: 4 stops both CPUs' timebases, 0 lets them run; MacRISC2CPU::
+/* KeyLargo's timebase-enable line (GPIO 0x73: 4 stops the CPUs' timebases, 0 lets them run; MacRISC2CPU::
  * enableCPUTimeBase). XNU's cpu_sync_timebase stops it, reads it on the first CPU, writes that value on the second and
  * lets it run: with one timebase here the write changes nothing, and the gate keeps the time from running meanwhile.
  * The decrementers do not stop with it (the gate closes for microseconds, once per start of the second CPU). */
@@ -962,12 +969,15 @@ static void timebase_gate(void) {
     tb_on = want;
     sync_fast_clocks();
 }
-/* A write to KeyLargo's GPIO block with two CPUs (MacRISC2CPU, by disassembly of AppleMacRISC2PE 10.5): 0x5c is the
- * second CPU's soft reset - startCPU writes 4 (the line driven low), then 0 - and 0x73 the timebase gate. This is in
- * the middle of the writer's block: the gate is acted on at its next interrupt check. */
+/* A write to KeyLargo's GPIO block with several CPUs (MacRISC2CPU, by disassembly of AppleMacRISC2PE 10.5): 0x5c is the
+ * second CPU's soft reset - startCPU writes 4 (the line driven low), then 0 - and 0x73 the timebase gate. No Mac had more
+ * than two G4s, but the driver asks each cpu node which line is its own ("soft-reset"): the firmware says 0x5d and 0x5e
+ * for a third and a fourth, two lines that nothing uses here. This is in the middle of the writer's block: the gate is
+ * acted on at its next interrupt check. */
 static void smp_gpio(CPU *c, uint32_t offset, uint8_t v) {
-    if (offset == 0x5c && !(v & 4) && !atomic_exchange(&cpu1_go, 1))
-        pt_event_signal(&wake1);
+    EACH_OTHER_CPU(n)
+        if (offset == 0x5bu + (unsigned)n && !(v & 4) && !atomic_exchange(&cpu_go[n], 1))
+            pt_event_signal(&wake_of[n]);
     if (offset == 0x73) {
         atomic_store(&tb_want, !(v & 4));
         atomic_store_explicit(&c->irq, 1, memory_order_release);
@@ -976,11 +986,11 @@ static void smp_gpio(CPU *c, uint32_t offset, uint8_t v) {
 /* Engine side of mfspr/mtspr for the timer registers (DEC, TBL/TBU): keeps the clock model and the fast timebase in
  * step. */
 static uint32_t spr(CPU *c, int n, int wr, uint32_t v) {
-    PtClock *k = c == cpu1 ? &clock1 : &clock_model; /* each CPU's decrementer; the timebase is clock_model's */
+    PtClock *k = &clock_of[cpu_number(c)]; /* each CPU's decrementer; the timebase is clock_model's */
     uint64_t now = now_ns();
     clock_move(&clock_model, now);
-    if (cpu1)
-        clock_move(&clock1, now);
+    EACH_OTHER_CPU(i)
+        clock_move(&clock_of[i], now);
     if (n == 22) {
         if (wr) {
             pt_clock_write_dec(k, v);
@@ -999,7 +1009,7 @@ static uint32_t spr(CPU *c, int n, int wr, uint32_t v) {
         sync_fast_clocks();
     } else if (wr) {
         pt_clock_write_tb(&clock_model, n == 269 || n == 285, v);
-        if (cpu1)
+        if (cpu_of[1])
             sync_fast_clocks();
         else
             sync_fast_clock(c);
@@ -1017,10 +1027,10 @@ static void guest_pause(void) {
     uint32_t stopped = devices_enabled ? atomic_exchange(&peripherals.pcm.stopped, 1)
                                        : 0; /* the host FIFO's drain is no underrun */
     while (atomic_load(&pause_request) && !atomic_load(&stand_stop)) {
-        uint64_t g = pt_event_generation(&wake);
+        uint64_t g = pt_event_generation(&wake_of[0]);
         if (!atomic_load(&pause_request) || atomic_load(&stand_stop))
             break;
-        pt_event_wait(&wake, g, 250000000); /* signals change the request without a wake */
+        pt_event_wait(&wake_of[0], g, 250000000); /* signals change the request without a wake */
     }
     if (devices_enabled)
         atomic_store(&peripherals.pcm.stopped, stopped);
@@ -1202,22 +1212,25 @@ static uint32_t irq(CPU *c, uint32_t ack) {
         nvram_at = nvram_error ? UINT64_MAX : now + 250000000;
     }
     schedule_alarm();
-    if (c->halted && cpu1 && !atomic_exchange(&machine_stop, 1))
-        kick(cpu1); /* the machine stops: the second CPU with it */
+    if (c->halted && !atomic_exchange(&machine_stop, 1))
+        EACH_OTHER_CPU(n)
+            kick(cpu_of[n]); /* the machine stops: the other CPUs with it */
     uint32_t r = (clock_model.dec_pending ? PEND_DEC : 0) | (pt_pic_output(&pic) ? PEND_EXT : 0);
     return r;
 }
-/* The second CPU's interrupt check: its decrementer and its interrupt output. The devices are CPU 0's (irq). */
-static uint32_t irq1(CPU *c, uint32_t ack) {
+/* The other CPUs' interrupt check: its decrementer and its interrupt output. The devices are CPU 0's (irq). */
+static uint32_t irq_of(CPU *c, int n, uint32_t ack) {
+    if (!n)
+        return irq(c, ack);
     timebase_gate();
     uint64_t now = now_ns();
-    pt_clock_update(&clock1, now);
+    pt_clock_update(&clock_of[n], now);
     if (ack & PEND_DEC)
-        clock1.dec_pending = 0;
+        clock_of[n].dec_pending = 0;
     if (atomic_load(&machine_stop) || atomic_load(&stand_stop) || now >= end_ns)
         c->halted = 1;
     schedule_alarm();
-    return (clock1.dec_pending ? PEND_DEC : 0) | (pt_pic_output_cpu(&pic, 1) ? PEND_EXT : 0);
+    return (clock_of[n].dec_pending ? PEND_DEC : 0) | (pt_pic_output_cpu(&pic, (unsigned)n) ? PEND_EXT : 0);
 }
 /* The window only publishes the target and wakes the owners. The timer
  * already interrupts tight translated loops at the earliest deadline. */
@@ -1226,25 +1239,25 @@ static unsigned cpu_speed(unsigned percent) {
         return atomic_load(&speed_percent);
     if (atomic_exchange(&speed_percent, percent) != percent) {
         kick(cpu0);
-        if (cpu1)
-            kick(cpu1);
+        EACH_OTHER_CPU(n)
+            kick(cpu_of[n]);
     }
     return percent;
 }
 static uint32_t paced_irq(CPU *c, uint32_t ack) {
-    int second = c == cpu1;
-    PtCpuPace *p = &pace[second];
-    PtEvent *e = second ? &wake1 : &wake;
+    int n = cpu_number(c);
+    PtCpuPace *p = &pace[n];
+    PtEvent *e = &wake_of[n];
     for (;;) {
         unsigned percent = atomic_load(&speed_percent);
         if (ack || percent == 100) {
             if (percent == 100 && p->percent)
                 *p = (PtCpuPace){0};
-            return second ? irq1(c, ack) : irq(c, ack);
+            return irq_of(c, n, ack);
         }
         uint64_t g = pt_event_generation(e);
         uint64_t resume = pt_cpu_pace(p, percent, now_ns());
-        uint32_t pending = second ? irq1(c, 0) : irq(c, 0);
+        uint32_t pending = irq_of(c, n, 0);
         if (!resume || c->halted)
             return pending;
         uint64_t now = now_ns();
@@ -1259,34 +1272,36 @@ static uint32_t paced_irq(CPU *c, uint32_t ack) {
     }
 }
 static void idle(CPU *c) {
-    pace[c == cpu1] = (PtCpuPace){0}; /* do not charge an idle guest */
-    PtEvent *e = c == cpu1 ? &wake1 : &wake;
+    int n = cpu_number(c);
+    pace[n] = (PtCpuPace){0}; /* do not charge an idle guest */
+    PtEvent *e = &wake_of[n];
     uint64_t g = pt_event_generation(e);
-    uint32_t pending = c == cpu1 ? irq1(c, 0) : irq(c, 0);
+    uint32_t pending = irq_of(c, n, 0);
     if (!(pending && (c->msr & MSR_EE)) && !c->halted) {
-        pt_smp_sleep_begin(); /* the other CPU has the engine meanwhile */
+        pt_smp_sleep_begin(); /* the others have the engine meanwhile */
         pt_event_wait(e, g, UINT64_MAX);
         pt_smp_sleep_end();
     }
 }
-/* The second CPU's thread: held in reset until the kernel releases it, then a system reset in real mode at 0x100,
+/* Another CPU's thread: held in reset until the kernel releases it, then a system reset in real mode at 0x100,
  * where XNU's handler finds its start routine (osfmk/ppc/lowmem_vectors.s, ResetHandler). */
-static void *cpu1_thread(void *p) {
+static void *cpu_thread(void *p) {
     CPU *c = p;
-    pt_hv_cpu_thread(1);
+    int n = cpu_number(c);
+    pt_hv_cpu_thread(n);
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     for (;;) {
-        uint64_t g = pt_event_generation(&wake1);
-        if (atomic_load(&cpu1_go) || atomic_load(&machine_stop))
+        uint64_t g = pt_event_generation(&wake_of[n]);
+        if (atomic_load(&cpu_go[n]) || atomic_load(&machine_stop))
             break;
-        pt_event_wait(&wake1, g, UINT64_MAX);
+        pt_event_wait(&wake_of[n], g, UINT64_MAX);
     }
-    pt_smp_attach(1);
+    pt_smp_attach(n);
     if (!atomic_load(&machine_stop)) {
-        fprintf(stderr, "ptolemy: second CPU released from reset\n");
+        fprintf(stderr, "ptolemy: CPU %d released from reset\n", n + 1);
         jit_run(c);
         if (!atomic_load(&machine_stop)) { /* it stopped by itself (an engine error): the machine stops */
-            fprintf(stderr, "ptolemy: second CPU stopped at pc=%08x, code %d\n", c->pc, c->exit_code);
+            fprintf(stderr, "ptolemy: CPU %d stopped at pc=%08x, code %d\n", n + 1, c->pc, c->exit_code);
             atomic_store(&stand_stop, 1);
             kick(cpu0);
         }
@@ -1302,12 +1317,16 @@ static void *ticker(void *p) {
         if (atomic_load(&stop_timer))
             break;
         uint64_t deadline = atomic_load(&alarm_ns), now = host_ns(); /* host domain (schedule_alarm converted) */
-        uint64_t second = atomic_load(&alarm1_ns);
+        uint64_t first = UINT64_MAX; /* of the other CPUs' deadlines */
         int due = 0;
-        if (second != UINT64_MAX && now >= second) { /* only CPU 1 */
-            if (atomic_compare_exchange_strong(&alarm1_ns, &second, UINT64_MAX))
-                kick(cpu1);
-            due = 1;
+        EACH_OTHER_CPU(n) {
+            uint64_t its = atomic_load(&alarm_of[n]);
+            if (its != UINT64_MAX && now >= its) { /* only this CPU */
+                if (atomic_compare_exchange_strong(&alarm_of[n], &its, UINT64_MAX))
+                    kick(cpu_of[n]);
+                due = 1;
+            } else if (its < first)
+                first = its;
         }
         if (deadline != UINT64_MAX && now >= deadline) {
             /* Disarm before waking: a concurrent CPU rearm must not be lost. */
@@ -1317,8 +1336,8 @@ static void *ticker(void *p) {
                     atomic_store(&alarm_late, now - deadline);
             }
         } else if (!due) {
-            if (second < deadline)
-                deadline = second;
+            if (first < deadline)
+                deadline = first;
             pt_event_wait(&alarm_event, g, deadline == UINT64_MAX ? UINT64_MAX : deadline - now);
         }
     }
@@ -1880,8 +1899,8 @@ static void vsa_lfb3d_update(const uint32_t *cfg, const char *off) {
         fatal("Voodoo5 3D LFB protection");
     vsa_lfb3d_at = at;
     cpu0->env_guard = board_guard;
-    if (cpu1)
-        cpu1->env_guard = board_guard;
+    EACH_OTHER_CPU(n)
+        cpu_of[n]->env_guard = board_guard;
     fprintf(stderr, "voodoo5: BAR0's 3D LFB %08x, 16 MiB, is memory of the guest for raw writes\n", at);
 }
 /* BAR1 of function 0 moved, or its decoding changed (a configuration write): the view follows. No view while a trace
@@ -1922,8 +1941,8 @@ static void vsa_view_update(void) {
      * menu and F/A-18 whole with it (b6-025a CR/TR, b6-027a UTR/FR). PT_VSA_VIEW=ro: reads only, as before. */
     vsa_chip[0].view.read_only = off && !strcmp(off, "ro");
     cpu0->env_guard = board_guard;
-    if (cpu1)
-        cpu1->env_guard = board_guard;
+    EACH_OTHER_CPU(n)
+        cpu_of[n]->env_guard = board_guard;
     fprintf(stderr, "voodoo5: BAR1 %08x, %u MiB, is memory of the guest\n", at, bytes >> 20);
 }
 /* A CPU access to the Voodoo 5's PCI window: decoded to chip, BAR and offset; an 8-byte move goes as two words. */
@@ -2209,8 +2228,8 @@ static int board_access(void *base, uint32_t offset, uint8_t *b, unsigned n, int
     }
     int known = 1;
     uint64_t value = wr ? pt_read_be(b, n) : 0;
-    if (cpu1 && wr && n == 1 && (uintptr_t)base == 0x80000000u && (offset == 0x5c || offset == 0x73))
-        smp_gpio(pt_smp_self() ? cpu1 : cpu0, offset, b[0]); /* and on to the GPIO model, as any write */
+    if (cpu_of[1] && wr && n == 1 && (uintptr_t)base == 0x80000000u && ((offset >= 0x5c && offset <= 0x5e) || offset == 0x73))
+        smp_gpio(cpu_of[pt_smp_self()], offset, b[0]); /* and on to the GPIO model, as any write */
     if (a == 0xf0000510 && n == 2) {
         if (wr)
             pt_fw_select(&fw, value);
@@ -2361,8 +2380,8 @@ static void radeon_vram_guard(void *opaque, int (*fault)(void *, uint64_t, uint6
     vram_fault = fault;
     vram_fault_device = device;
     c->env_guard = fault || vsa_view_bytes || vsa_lfb3d_at ? board_guard : NULL;
-    if (cpu1)
-        cpu1->env_guard = c->env_guard;
+    EACH_OTHER_CPU(n)
+        cpu_of[n]->env_guard = c->env_guard;
 }
 /* A Radeon write reached guest RAM (CP write-back, 2D into GART). The CPU keeps its lwarx reservation as an
  * EA, so it is dropped conservatively on any device write: a spurious stwcx. failure is architecturally allowed. */
@@ -2382,8 +2401,8 @@ static void radeon_ram_written(void *opaque, uint64_t pa, size_t n) {
     }
 #endif
     __atomic_store_n(&c->reserve, 0, __ATOMIC_RELAXED);
-    if (cpu1)
-        __atomic_store_n(&cpu1->reserve, 0, __ATOMIC_RELAXED);
+    EACH_OTHER_CPU(i)
+        __atomic_store_n(&cpu_of[i]->reserve, 0, __ATOMIC_RELAXED);
 }
 #ifdef PT_ENABLE_970
 /* 970 bring-up: tells Optics before a CPU access to guest RAM that the GPU may also use. */
@@ -2567,7 +2586,7 @@ static void mmio(CPU *c, uint32_t a, uint8_t *b, int n, int wr) {
     /* Status/data reads can acknowledge IRQ or complete PIO. Defer service to
      * the CPU scheduling boundary; never recurse into devices from MMIO. */
     if ((devices_enabled && peripherals.service_requested) || (wr && a >= 0xfff04000 && a < 0xfff08000 && nvram.store)) {
-        if (c == cpu1)
+        if (c != cpu0)
             kick(cpu0); /* the devices are the first CPU's, and it may sleep past the millisecond */
         else
             atomic_store_explicit(&c->irq, 1, memory_order_release);
@@ -3041,23 +3060,25 @@ static const char agp_os9[] =
         "10000000 encode-int \" AGP_Address_Block\" property device-end ";
 static int machine(void) {
     print_config();
-    /* PT_CPUS=2: a second G4 (7400, 7447A; the JIT only). PT_SMP_SERIAL=1: the two take turns, nothing runs in
-     * parallel (to tell a defect of the second CPU's bring-up from one of concurrency). */
-    int two = getenv("PT_CPUS") && atoi(getenv("PT_CPUS")) == 2 && cpu_model && !cpu970 && !interpreter;
+    /* PT_CPUS=2, 3 or 4: as many G4s (7400, 7447A; the JIT only). PT_SMP_SERIAL=1: they take turns, nothing runs in
+     * parallel (to tell a defect of another CPU's bring-up from one of concurrency). */
+    int wanted = getenv("PT_CPUS") && cpu_model && !cpu970 && !interpreter ? atoi(getenv("PT_CPUS")) : 1;
+    int ncpus = wanted < 1 ? 1 : wanted > PT_SMP_MAX ? PT_SMP_MAX : wanted;
     const char *paced = getenv("PT_CPU_SPEED"); /* the machine's CPU Speed from its settings (the product), 1..99 */
     if (paced && atoi(paced) >= 1 && atoi(paced) < 100) {
         atomic_store(&speed_percent, (unsigned)atoi(paced));
         fprintf(stderr, "ptolemy: CPU speed %d%% from the machine's settings\n", atoi(paced));
     }
-    pt_smp_init(1 + two, pt_env_flag("PT_SMP_SERIAL"), smp_boundary);
+    pt_smp_init(ncpus, pt_env_flag("PT_SMP_SERIAL"), smp_boundary);
 #if PT_EXEC_HAS_X86_64_JIT
     pt_hv_set_disabled(no_hvf || interpreter);
 #endif
     CPU *c = cpu0 = pt_hv_init(1);
-    if (two) {
-        cpu1 = pt_hv_add_cpu();
-        pt_event_init(&wake1);
-        pt_event_poll(&wake1, idle_poll_ns());
+    for (int n = 1; n < ncpus; n++) {
+        cpu_of[n] = pt_hv_add_cpu();
+        atomic_init(&alarm_of[n], UINT64_MAX);
+        pt_event_init(&wake_of[n]);
+        pt_event_poll(&wake_of[n], idle_poll_ns());
         pt_smp_look(idle_poll_ns() ? 30000 : 0);
     }
     uint8_t *ram = mmap(0, 1ull << 32, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -3187,13 +3208,13 @@ static int machine(void) {
             fatal("--of");
         }
     }
-    nap_boot_arg(cpu1 && !(getenv("PT_SMP_NAP") && !atoi(getenv("PT_SMP_NAP"))));
+    nap_boot_arg(ncpus > 1 && !(getenv("PT_SMP_NAP") && !atoi(getenv("PT_SMP_NAP"))));
     fprintf(stderr, "RAM: %u MiB; profile: %s\n", ram_mb, product_boot ? "PowerBook5,8" : "firmware console");
     pci_init();
     pt_pic_init(&pic);
     pt_fw_init(&fw, guest_ram_bytes);
-    if (cpu1)
-        fw.data[0][5][0] = 2; /* FW_CFG_NB_CPUS: the firmware adds the second node under /cpus */
+    if (ncpus > 1)
+        fw.data[0][5][0] = (uint8_t)ncpus; /* FW_CFG_NB_CPUS: the firmware adds the other nodes under /cpus */
     bus_init();
     if (cpu970) {
         fw.data[0][6][0] = 3;
@@ -3216,19 +3237,19 @@ static int machine(void) {
         add_voodoo_region();
     if (vsa_enabled)
         add_vsa_regions(); /* last: it takes what the other devices leave of the PCI window */
-    pt_event_init(&wake);
-    pt_event_poll(&wake, two ? idle_poll_ns() : 0);
+    pt_event_init(&wake_of[0]);
+    pt_event_poll(&wake_of[0], ncpus > 1 ? idle_poll_ns() : 0);
     pt_event_init(&alarm_event);
     if (network_enabled) {
         uint8_t mac[6];
         int error = 0;
         PtNetIo transport;
         if (network_user_enabled) {
-            network_user = pt_user_net_open(&wake, &c->irq, mac, &error);
+            network_user = pt_user_net_open(&wake_of[0], &c->irq, mac, &error);
             transport = pt_user_net_io(network_user);
         } else {
-            network_host = network_socket ? pt_net_host_socket(network_socket, &wake, &c->irq, mac, &error)
-                                          : pt_net_host_open(&wake, &c->irq, mac, &error);
+            network_host = network_socket ? pt_net_host_socket(network_socket, &wake_of[0], &c->irq, mac, &error)
+                                          : pt_net_host_open(&wake_of[0], &c->irq, mac, &error);
             transport = pt_net_host_io(network_host);
         }
         if (!network_host && !network_user) {
@@ -3260,7 +3281,7 @@ static int machine(void) {
     unsigned boot_w = bm ? bm->width : 1024, boot_h = bm ? bm->height : 768; /* = fw_cfg (pt_fw_init) */
     if (radeon_enabled) {
         PtRadeonConfig r = {.ram = {ram, guest_ram_bytes, NULL},
-                            .wake = &wake,
+                            .wake = &wake_of[0],
                             .kick = &c->irq,
                             .irq = radeon_irq,
                             .width = boot_w,
@@ -3285,7 +3306,7 @@ static int machine(void) {
     }
     if (devices_enabled) {
         ram_hooks.opaque = c;
-        int e = pt_devices_init(&peripherals, (PtRam){ram, guest_ram_bytes, &ram_hooks}, &bus, &pic, &wake, &c->irq,
+        int e = pt_devices_init(&peripherals, (PtRam){ram, guest_ram_bytes, &ram_hooks}, &bus, &pic, &wake_of[0], &c->irq,
                                 disk, audio, now_ns(), (uint32_t)time(NULL));
         if (e) {
             errno = e;
@@ -3302,7 +3323,7 @@ static int machine(void) {
                 fprintf(stderr, "--disk and --disk-readonly are exclusive\n");
                 exit(2);
             }
-            PtBlock *b = pt_block_open(disk_rw, overlay ? PT_BLOCK_OVERLAY : 1, &wake);
+            PtBlock *b = pt_block_open(disk_rw, overlay ? PT_BLOCK_OVERLAY : 1, &wake_of[0]);
             if (!b)
                 fatal("writable disk");
             if ((e = pt_devices_disk(&peripherals, b, &c->irq))) {
@@ -3311,7 +3332,7 @@ static int machine(void) {
             }
         }
         if (usb_disk) {
-            PtBlock *b = pt_block_open(usb_disk, overlay ? PT_BLOCK_OVERLAY : 1, &wake), *old = NULL;
+            PtBlock *b = pt_block_open(usb_disk, overlay ? PT_BLOCK_OVERLAY : 1, &wake_of[0]), *old = NULL;
             if (!b)
                 fatal("USB disk clone");
             if (usb_save && (e = pt_block_set_save(b, usb_save))) {
@@ -3328,7 +3349,7 @@ static int machine(void) {
                 pt_block_close(old);
         }
         if (cd_path) {
-            PtBlock *cd = pt_block_open_optical(cd_path, &wake);
+            PtBlock *cd = pt_block_open_optical(cd_path, &wake_of[0]);
             if (!cd)
                 fatal("optical backend");
             pt_block_set_kick(cd, &c->irq);
@@ -3341,12 +3362,13 @@ static int machine(void) {
         }
     }
     pt_clock_init(&clock_model, now_ns());
-    clock1 = clock_model;
+    EACH_OTHER_CPU(n)
+        clock_of[n] = clock_model;
     sync_fast_clock(c);
     end_ns = seconds ? now_ns() + (uint64_t)seconds * 1000000000 : UINT64_MAX;
     pt_pic_set_notify(&pic, kick, c);
-    if (cpu1)
-        pt_pic_add_cpu(&pic, kick, cpu1);
+    EACH_OTHER_CPU(n)
+        pt_pic_add_cpu(&pic, kick, cpu_of[n]);
     atomic_init(&alarm_ns, pt_vtime_host(&vtime, end_ns));
     {
         struct sigaction sa = {0};
@@ -3408,27 +3430,28 @@ static int machine(void) {
     }
     if (agent || radeon_enabled)
         c->env_hypercall = private_call;
-    pthread_t thread, second;
-    if (cpu1) { /* as the first after its reset, but for where it starts and whose interrupt check it has */
-        cpu1->mem = c->mem;
-        cpu1->sys = 2;
-        cpu1->pc = 0x100;
-        cpu1->spr[287] = c->spr[287];
-        cpu1->spr[1017] = c->spr[1017];
-        cpu1->spr[1023] = 1; /* PIR */
-        memcpy(cpu1->cr, c->cr, sizeof c->cr);
-        memcpy(cpu1->preg, c->preg, sizeof c->preg);
-        cpu1->npreg = c->npreg;
-        cpu1->env_mmio = mmio;
-        cpu1->env_spr = spr;
-        cpu1->env_irq = paced_irq;
-        cpu1->env_idle = idle;
-        cpu1->env_hypercall = c->env_hypercall;
-        cpu1->env_guard = c->env_guard;
-        sync_fast_clock(cpu1);
-        same_timebase();
-        if (pthread_create(&second, 0, cpu1_thread, cpu1))
-            fatal("second CPU thread");
+    pthread_t thread, others[PT_SMP_MAX];
+    EACH_OTHER_CPU(n) { /* as the first after its reset, but for where it starts and whose interrupt check it has */
+        CPU *o = cpu_of[n];
+        o->mem = c->mem;
+        o->sys = 2;
+        o->pc = 0x100;
+        o->spr[287] = c->spr[287];
+        o->spr[1017] = c->spr[1017];
+        o->spr[1023] = (uint32_t)n; /* PIR */
+        memcpy(o->cr, c->cr, sizeof c->cr);
+        memcpy(o->preg, c->preg, sizeof c->preg);
+        o->npreg = c->npreg;
+        o->env_mmio = mmio;
+        o->env_spr = spr;
+        o->env_irq = paced_irq;
+        o->env_idle = idle;
+        o->env_hypercall = c->env_hypercall;
+        o->env_guard = c->env_guard;
+        sync_fast_clock(o);
+        same_timebase(o);
+        if (pthread_create(&others[n], 0, cpu_thread, o))
+            fatal("another CPU's thread");
     }
     if (pthread_create(&thread, 0, ticker, c))
         fatal("timer thread");
@@ -3445,11 +3468,13 @@ static int machine(void) {
         }
     else
         jit_run(c);
-    if (cpu1) { /* however this CPU stopped: the second one too, before anything is taken apart */
+    if (ncpus > 1) { /* however this CPU stopped: the others too, before anything is taken apart */
         atomic_store(&machine_stop, 1);
-        kick(cpu1);
+        EACH_OTHER_CPU(n)
+            kick(cpu_of[n]);
         pt_smp_sleep_begin();
-        pthread_join(second, 0);
+        EACH_OTHER_CPU(n)
+            pthread_join(others[n], 0);
     }
     atomic_store(&stop_timer, 1);
     pt_event_signal(&alarm_event);
@@ -3654,7 +3679,7 @@ static int machine(void) {
             fatal("trace close");
     }
     pt_pic_destroy(&pic);
-    pt_event_destroy(&wake);
+    pt_event_destroy(&wake_of[0]);
     pt_event_destroy(&alarm_event);
     return c->exit_code;
 }

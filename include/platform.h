@@ -17,7 +17,7 @@ static inline int pt_env_flag(const char *name) {
  * A line represents an asserted interrupt, not the electrical pin voltage. */
 enum {
     PT_NSRC = 64,
-    PT_NCPU = 2,
+    PT_NCPU = 4,
     PT_MASK = 0x80000000u,
     PT_ACTIVE = 0x40000000u,
     PT_LEVEL = 0x00400000u,
@@ -41,7 +41,7 @@ void pt_pic_destroy(PtPic *);
 /* Install while quiescent. Called AFTER unlocking, on either output transition;
  * it is a wakeup hint, not a sampled level. Receiver re-reads the PIC. */
 void pt_pic_set_notify(PtPic *, void (*)(void *), void *); /* CPU 0 */
-/* A second CPU: its registers at 0x21000, its own output and notification, and the four IPI channels. */
+/* One more CPU, four at most: its registers at 0x20000 + 0x1000 each, its own output and notification, and the four IPI channels. */
 void pt_pic_add_cpu(PtPic *, void (*)(void *), void *);
 void pt_pic_line(PtPic *, unsigned src, unsigned producer, int asserted);
 uint32_t pt_pic_read(PtPic *, uint32_t offset);

@@ -143,9 +143,10 @@ void pt_pic_set_notify(PtPic *p, void (*fn)(void *), void *context) {
     p->notify_opaque[0] = context;
 }
 void pt_pic_add_cpu(PtPic *p, void (*fn)(void *), void *context) {
-    p->cpus = 2;
-    p->notify[1] = fn;
-    p->notify_opaque[1] = context;
+    if (p->cpus >= PT_NCPU)
+        return;
+    p->notify[p->cpus] = fn;
+    p->notify_opaque[p->cpus++] = context;
 }
 /* A device raises or lowers its interrupt line on the OpenPIC; the CPU's external interrupt follows the highest-
  * priority pending source. */

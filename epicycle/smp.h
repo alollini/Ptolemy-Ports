@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Two guest CPUs on two host threads: who may run what, when.
+/* Several guest CPUs, each on its host thread: who may run what, when.
  *
  * One engine lock. A CPU's thread holds it whenever it is outside its vCPU's run: translating, handling an exit,
  * running a device model, walking page tables. It gives the lock up to run guest code and to sleep. So the engine's
@@ -17,7 +17,11 @@
 #ifndef PT_SMP_H
 #define PT_SMP_H
 #include <stdint.h>
-enum { PT_SMP_MAX = 2 };
+#ifdef __x86_64__
+enum { PT_SMP_MAX = 4 }; /* what a KeyLargo's interrupt controller can call: four IPI channels */
+#else
+enum { PT_SMP_MAX = 2 }; /* hvf.c lays its regions out for two */
+#endif
 /* boundary(cpu): make that CPU leave its block at the next interrupt check (any thread). */
 void pt_smp_init(int cpus, int serial, void (*boundary)(int cpu));
 /* How long a CPU looks for the lock before it sleeps for it (30 us at first; 0: it sleeps at once). The holder is

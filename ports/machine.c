@@ -107,7 +107,7 @@ static void pp_signal(PtEvent *e);
 /* The G4's alarm: the next time that it, or a device, needs its attention. Upstream has a thread that sleeps until then and
  * wakes the G4's; and it is itself woken each time the alarm is set. That is three wake-ups for one, on two cores, a thousand
  * times a second with a Mac at rest. Here the G4's thread sleeps until its own alarm; while it works, the system's timer
- * interrupts it, where it is. That thread stays, asleep, for the end. With two G4s each has its own; one may set the other's. */
+ * interrupts it, where it is. That thread stays, asleep, for the end. Each G4 has its own; one may set another's. */
 static int own_alarm(void) { /* PP_ALARM=0: upstream's, to compare */
     static int on = -1;
     return on < 0 ? on = !getenv("PP_ALARM") || atoi(getenv("PP_ALARM")) : on;
@@ -117,13 +117,12 @@ static struct {
     _Atomic int there, rung, asleep; /* rung: since it was set */
     _Atomic uint64_t set_for;        /* what the timer, or the sleeper, waits for; UINT64_MAX: nothing; 0: it has rung, and must be set
                                         even for the same time */
-} own[2];
-#define ALARM(k) ((k) ? &alarm1_ns : &alarm_ns)
+} own[PT_SMP_MAX];
 static void rings(int k, int signal) {
     own[k].rung = signal;
     own[k].set_for = 0;
-    atomic_store(ALARM(k), UINT64_MAX);
-    atomic_store_explicit(k ? &cpu1->irq : &cpu0->irq, 1, memory_order_release);
+    atomic_store(&alarm_of[k], UINT64_MAX);
+    atomic_store_explicit(&cpu_of[k]->irq, 1, memory_order_release);
 }
 static void on_ring(int signal, siginfo_t *i, void *x) {
     (void)signal, (void)x;
@@ -152,33 +151,33 @@ static void pp_signal(PtEvent *e) {
     }
     int me = pt_smp_self(), end = atomic_load(&stop_timer);
     timer_here(me);
-    for (int k = 0; k < 2; k++)
+    for (int k = 0; k < PT_SMP_MAX; k++)
         if (own[k].there) {
-            uint64_t at = end ? UINT64_MAX : atomic_load(ALARM(k));
+            uint64_t at = end ? UINT64_MAX : atomic_load(&alarm_of[k]);
             if (k == me)
                 own[k].rung = 0;
             if (!own[k].asleep)
                 set_timer(k, at);
             else if (at < own[k].set_for) /* its sleep is too long now */
-                pt_event_signal(k ? &wake1 : &wake);
+                pt_event_signal(&wake_of[k]);
         }
     if (end)
         pt_event_signal(e);
 }
 static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
-    int k = e == &wake1;
-    if ((!k && e != &wake) || !own_alarm())
+    int k = (int)(e - wake_of);
+    if (e < wake_of || e >= wake_of + PT_SMP_MAX || !own_alarm())
         return pt_event_wait(e, seen, ns);
     timer_here(k);
     if (ns == UINT64_MAX)
         set_timer(k, UINT64_MAX);
     own[k].asleep = ns == UINT64_MAX; /* before the look at the alarm: who changes it looks here after */
-    uint64_t at = atomic_load(ALARM(k)), now = host_ns(), left = at == UINT64_MAX ? at : at > now ? at - now : 0;
+    uint64_t at = atomic_load(&alarm_of[k]), now = host_ns(), left = at == UINT64_MAX ? at : at > now ? at - now : 0;
     if (ns != UINT64_MAX) /* slowed down, or in pause */
         return pt_event_wait(e, seen, left < ns ? left : ns);
     own[k].set_for = at;
     /* it has rung after idle() looked, maybe just before "at" was read, which is then "never": in this order, or it sleeps for ever */
-    int woken = own[k].rung || atomic_load(ALARM(k)) < at ? 1 : pt_event_wait(e, seen, left);
+    int woken = own[k].rung || atomic_load(&alarm_of[k]) < at ? 1 : pt_event_wait(e, seen, left);
     own[k].asleep = 0;
     rings(k, 0); /* whatever woke it, the alarm is set anew */
     return woken;
@@ -200,9 +199,9 @@ static int counted(void) {
 }
 static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns) {
     static _Thread_local int named;
-    if (!named)
-        named = 1, pp_thread(e == &wake ? "G4 1" : "G4 2");
-    uint64_t began = e == &wake && counted() ? host_ns() : 0;
+    if (!named && e >= wake_of && e < wake_of + PT_SMP_MAX)
+        named = 1, pp_thread((const char *[]){"G4 1", "G4 2", "G4 3", "G4 4"}[e - wake_of]);
+    uint64_t began = e == &wake_of[0] && counted() ? host_ns() : 0;
     int woken = pp_wait(e, seen, ns);
     if (began)
         naps++, asleep_ns += host_ns() - began;
@@ -240,8 +239,8 @@ static void plain_map(void *cpu, uint8_t *memory, size_t n, int enable) {
     its.direct_map(cpu, memory, n, enable);
     if (enable) /* the interpreter's way to it, that upstream leaves to the card */
         c->preg[3] = (PRegion){vram_mapped, n, memory, 0}, c->npreg = 4;
-    if (cpu1)
-        memcpy(cpu1->preg, c->preg, sizeof c->preg), cpu1->npreg = c->npreg;
+    EACH_OTHER_CPU(k)
+        memcpy(cpu_of[k]->preg, c->preg, sizeof c->preg), cpu_of[k]->npreg = c->npreg;
     atomic_store(&plain, enable ? memory : NULL);
 }
 static int plain_protect(void *cpu, uint64_t at, uint64_t n, unsigned rights) {
@@ -366,7 +365,7 @@ static void pp_service(PtDevices *d, uint64_t now) {
     static uint64_t line, last, gap; /* the longest time without us: more than a few ms, and the Mac's clock stands still */
     gap = last && now - last > gap ? now - last : gap, last = now;
     services++;
-    if (!cpu1) /* two G4s: Linux's affair */
+    if (!cpu_of[1]) /* several G4s: Linux's affair */
         pp_cores();
 #ifndef PP_M4
     if (d->audio && !atomic_load_explicit(&d->pcm.stopped, memory_order_relaxed))
@@ -403,7 +402,7 @@ static void pp_service(PtDevices *d, uint64_t now) {
 int pp_media(const char *path, int slot, int write) { /* usbdisk.h. Mac OS X offers to erase a disk that it cannot read */
     if (slot == 2) {
         PtMedia *m = calloc(1, sizeof *m), *none = NULL;
-        if (!m || (path && !(m->block = pt_block_open(path, write, &wake)))) {
+        if (!m || (path && !(m->block = pt_block_open(path, write, &wake_of[0])))) {
             free(m);
             return errno ? errno : EIO;
         }
@@ -436,6 +435,6 @@ void pp_pause(int on) { /* usbdisk.h */
     atomic_store(&pause_request, on);
     if (cpu0)
         atomic_store(&cpu0->irq, 1);
-    pt_event_signal(&wake);
+    pt_event_signal(&wake_of[0]);
 }
 int pp_stopping(void) { return atomic_load(&stand_stop); }

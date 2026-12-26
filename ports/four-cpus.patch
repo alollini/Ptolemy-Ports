@@ -1,0 +1,33 @@
+--- a/arch/ppc/qemu/init.c
++++ b/arch/ppc/qemu/init.c
+@@ -433,14 +433,16 @@
+  * with reg 1 (its unit address) and a state that is not "running": Mac OS X takes the "running" node for the boot CPU
+  * and starts the others itself (MacRISC2CPU). This firmware never runs on the second CPU. */
+ static void
+-cpu_g4_second(const struct cpudef *cpu)
++cpu_g4_second(const struct cpudef *cpu, int number)
+ {
+     cpu_generic_init(cpu);
+ 
+-    PUSH(1);
++    PUSH(number);
+     fword("encode-int");
+     push_str("reg");
+     fword("property");
++    if (number > 1) /* no Mac had them: Apple's driver takes 0x5b and 0x5c for the first two, and asks for the others */
++        set_int_property(get_cur_dev(), "soft-reset", 0x5b + number);
+ 
+     push_str("stopped");
+     fword("encode-string");
+@@ -1243,8 +1245,9 @@
+     ofmem_register(find_dev("/memory"), find_dev(buf));
+     node_methods_init(buf);
+     /* After the lookups by name above: they are the first CPU's. */
+-    if (cpu->initfn == cpu_g4_init && fw_cfg_read_i32(FW_CFG_NB_CPUS) == 2)
+-        cpu_g4_second(cpu);
++    if (cpu->initfn == cpu_g4_init)
++        for (int n = 1; n < (int)fw_cfg_read_i32(FW_CFG_NB_CPUS); n++)
++            cpu_g4_second(cpu, n);
+ 
+ #ifdef CONFIG_RTAS
+     /* OldWorld Macs don't have an /rtas node. */
