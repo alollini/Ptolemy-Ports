@@ -5,7 +5,6 @@
 #include "net.h"
 #include "pt_video.h"
 #include "pt_vsa100_gpu.h"
-#include "web.h"
 #include <errno.h>
 
 /* The Voodoo 5's triangles: drawn by the CPU's reference path until there is a renderer for them. */
@@ -13,8 +12,6 @@ int pt_vsa100_metal(PtVsaGpuBackend *b) {
     (void)b;
     return 0;
 }
-/* The gateway that fetches HTTPS pages for old browsers: port 0, none. */
-uint16_t pt_web_start(void) { return 0; }
 /* The Mac's camera. */
 PtUvcSource pt_camera_macos_source(void) {
     PtUvcSource none = {0};

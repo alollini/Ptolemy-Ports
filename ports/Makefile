@@ -16,7 +16,7 @@ SRC := $(filter-out %_macos.c %/g5_bridge.c %/firmware.c %/net_user.c %/block.c,
        $(filter-out %/cpu_guard.c %/cpu_access.c,$(wildcard $(T)/src/optics/*.c)) $(T)/src/optics/cpu_access.c $(T)/src/optics/cpu_guard.c \
        $(wildcard $(T)/src/optics/foundation/*.c) \
        $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c) \
-       main.c machine.c cores.c threads.c translator.c fma-bits.c g4.c block.c history.c net.c nfs.c tools.c host.c host_sdl.c nohv.c settings.cpp companion.cpp computer.cpp usbdisk.cpp sss/imgui_unity.cpp \
+       main.c machine.c cores.c threads.c translator.c fma-bits.c g4.c block.c history.c net.c nfs.c tools.c host.c web.c host_sdl.c nohv.c settings.cpp companion.cpp computer.cpp usbdisk.cpp sss/imgui_unity.cpp \
        gl/context.cpp gl/renderer.cpp gl/shader.cpp
 
 DEF := -DPT_NO_MAIN -DPP_G4
@@ -27,13 +27,14 @@ ifneq (,$(findstring w64,$(TARGET)))
   EXE := .exe
   INC := -include compat/pp_compat.h -Icompat/win -Icompat $(INC)
   DEF += -D_FILE_OFFSET_BITS=64 -D__USE_MINGW_ANSI_STDIO=1
-  SRC += compat/win/pp_win.c win.rc
-  LIB += -lws2_32 -liphlpapi
+  SRC += compat/win/pp_win.c win.rc hote_web/hw_windows.c
+  LIB += -lws2_32 -liphlpapi -lwinhttp
 else ifneq (,$(findstring linux,$(TARGET)))
   INC := -include compat/pp_compat.h -Icompat $(INC)
+  SRC += hote_web/hw_curl.c
 else
   DEF += -D_DARWIN_C_SOURCE
-  SRC += mac.m
+  SRC += mac.m hote_web/hw_mac.m
   LIB += -framework Cocoa
 endif
 
@@ -44,7 +45,7 @@ $(B)/ptolemy-ports$(EXE): $(OBJ)
 $(B)/%.o: $(T)/%.c
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 $(OPT) $(CFLAGS) $(DEF) $(INC) -MMD -c $< -o $@
-$(B)/compat/win/pp_win.o: INC :=
+$(B)/compat/win/pp_win.o $(B)/hote_web/hw_windows.o $(B)/hote_web/hw_curl.o: INC :=
 $(B)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 -Wall -Wextra $(OPT) $(CFLAGS) $(DEF) $(INC) $(SDL_CFLAGS) -MMD -c $< -o $@
