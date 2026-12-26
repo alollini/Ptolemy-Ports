@@ -632,8 +632,9 @@ late interrupt gives exactly these holes, and the mouse, which makes the X
 server draw, ends them. To check in the log of p7: "the card's interrupts",
 the lines "stall:". If the interrupts are few: radeon.msi=0 at Linux's start
 would be the cure of the cause (Alex's choice, not ours).
-CLASSIC'S START (lab, 9.2.2 whole): one G4 8.6 to 9.7 s; two G4s, p6 32.4,
-with the light lock 21, and without forgetting L1 and L2 14.3. Alex's Mac Pro
+CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
+32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
+the card, p6 39.3, p7 17.8. Alex's Mac Pro
 with p6 and two G4s: about 55 s.
   Prebinding: Shuriken's updates broke it (libxml2, libgcc_s are not
                          prebound, so nothing above them is). But dyld is
