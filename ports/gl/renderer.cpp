@@ -992,7 +992,6 @@ PtR2Ticket PtR2Renderer::commit(NSError_p *e)
 	own->end_query();
 	own->pending = false;
 	own->fences.push_back(gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
-	pp_gl_pulse();
 	gl.Flush();
 	while (own->fences.size() > 6) { // the guest is told at once that its batch is done: but not a hundred frames ahead of the card
 		gl.ClientWaitSync(own->fences.front(), 0, NSEC_PER_SEC);

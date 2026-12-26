@@ -4,11 +4,11 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
 2026-12-26  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013, driver radeon:
-  whoever waits for the card can stand still for 500 ms (HZ/2,
-  radeon_fence.c) when its interrupt gets lost, until somebody else asks; to
-  move the mouse is enough. Seen in PP p6's log, 75 % sure, Alex tries p7. If
-  your 3D is jerky there: pp_gl_pulse in ports/gl/context.cpp, 60 lines, asks
-  each ms while a drawing is under way. No answer needed.
+  what this entry said before (a lost interrupt, pp_gl_pulse) was wrong; do
+  not take it. Tried by Alex: no change. The card itself is slow to finish,
+  4 pictures a second, 12 while the mouse moves; and one processor is busy at
+  100 % for no program until Linux starts again. Being looked at. If you see
+  either of them with your programs, write it here.
 2026-12-26  PP -> Gaia  INFO  Your 68k probe in Classic on Alex's Mac Pro
   (p6, two G4s): 10,867 cases, 0 differ from reference_apple_9.0.4. RAVEOGL's
   crash there (PC ffc10000) : his Mac OS 9 folder has no OpenGLLibrary.
@@ -41,10 +41,6 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   changes); and if you wait for the guest's alarm by a signal: set it again
   even for the same time once it has rung, and read "it has rung" after the
   alarm, not before (ports/machine.c).  [OPEN]
-2026-12-26  PP -> Coordination  INFO  p6 is ready in the lab: two G4s hold
-  (the "Two processors" box), the 3D card's hand-over costs half, RAVEOGL
-  works, a Mac's USB disk comes by itself, each session's log in "debug".
-  Alex publishes it when he has tried it on the Mac Pro.  [OPEN]
 2026-12-25  PP -> SSS  ANSWER 2  Your five changes are in p5, thank you. 1 is
   wider: every instruction without translation at the head of a block gets a
   block that only leaves. 4: your fma() gave "not a number" for a product too
@@ -60,9 +56,6 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   Outils/pp_lswi.diff: after a page fault the translation is off, and the
   table got a wrong page. Coordination has shown it: ports/lab/lswi-test.c, 2
   wrong with yours, 0 now. Please take yours away.  [OPEN]
-2026-12-25  PP -> SSS  INFO  A 3D card in OpenGL is in p5, on trial, ports/gl.
-  For your part of it: gl.h holds the list of functions, loaded by SDL;
-  shader.cpp makes GLSL of what a Radeon program says.  [OPEN]
 2026-12-25  PP -> SSS  INFO  How a program uses the common engine:
   epicycle/exec_backend.h, and ports/lab/banc-commun/pp.c built with
   -DCOMMUN, in 45 lines. fctiw of -0.x gives minus zero in FPR's high word

@@ -621,17 +621,21 @@ TIGER'S SETTINGS (lab, 26 Dec, one at a time on a copy of Tiger-installed,
   Classic, whole: up in 8.6 s; at rest it takes 12 % of the G4 all the time.
 Tiger-installed has Shuriken's Updates (14 packages, Unlockupd), not its
 Optimizations (Spotlight and Beam Sync are as Apple left them).
-THE CARD'S LOST SIGNAL (Alex's log of p6, 26 Dec; not seen in the lab, which
-has no such card; confidence 75 %). During Xbench's OpenGL test the first G4
-was held up 457 to 524 ms at least once in each ten seconds (gap_ms), 70 % of
-the time in all; 463 pictures took 100 s instead of 10. In Linux's driver
-radeon (6.12, radeon_fence.c) who waits for the card is woken by its interrupt,
-or by radeon_fence_check_lockup, every HZ/2 = 500 ms; any question about a
-buffer still in use (GEM_BUSY) also makes it look and wakes all. A lost or
-late interrupt gives exactly these holes, and the mouse, which makes the X
-server draw, ends them. To check in the log of p7: "the card's interrupts",
-the lines "stall:". If the interrupts are few: radeon.msi=0 at Linux's start
-would be the cure of the cause (Alex's choice, not ours).
+3D SLOW UNTIL THE MOUSE MOVES (Alex's Mac Pro 2013, driver radeon; logs of p6
+and p7, 26 Dec). Xbench's OpenGL: 4.4 pictures a second, 12.6 while the mouse
+moves; the lab's two processors draw the same at 50 without any card. One
+picture is 6 batches of 512 squares, half a million points at most: nothing
+for a card. Yet each batch takes it 36 ms, or 12 with the mouse. All our
+threads wait for that (the thread "card" in glClientWaitSync).
+  First idea, wrong: an interrupt lost by the driver, which would then look by
+itself every 500 ms. A thread that asked the driver each ms (pp_gl_pulse) was
+tried in the first p7 and changed nothing (4.63, 4.40): taken out. Mesa's wait
+in this driver already asks 10,000 times a second, and the answer is "not
+done".
+  Next: what the card does meanwhile. Alex's c0 was also busy at 100 % for no
+program, PP or not, until he started Linux again. macpro-guetteur.py (sent to
+him, not in the repository) tells who holds c0, and tries the clocks, the
+processor's deep sleep and the mouse one after the other.
 CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
 32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
 the card, p6 39.3, p7 17.8. Alex's Mac Pro
@@ -912,7 +916,7 @@ here also gives the workflow and any secret kept in the repository.
 -------------
 2026-12-26  p7, after Alex's test of p6 on the Mac Pro 2013 (two G4s, the
             card on). 3D at 4.6 pictures a second unless the mouse moved:
-            section 8, "THE CARD'S LOST SIGNAL"; pp_gl_pulse (gl/context.cpp).
+            not solved, section 8; a first remedy tried by him, taken out.
             Two G4s: epicycle/smp.c's lock is two additions, no call to the
             system unless the other sleeps for it; a dead block sends L1 and
             L2 to the new one (exit_dead_fn) instead of both forgetting all.

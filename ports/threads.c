@@ -95,7 +95,7 @@ void pp_threads(void) {
     card = c, since = now_ms();
 }
 /* When the first G4 has not been seen for a while: what each thread is doing, as Linux knows it - running (R) or not, where in Linux
- * it waits, and for what call (the number of x86-64's, and its second argument: which ioctl). */
+ * it waits, and for what call (the number of x86-64's, and its second argument: which ioctl); not those that wait for each other. */
 static void *watch(void *p) {
     pp_thread("watch");
     uint64_t told = 0;
@@ -115,6 +115,8 @@ static void *watch(void *p) {
             if (end)
                 state = end[2];
             sscanf(ABOUT(id[i], "syscall"), "%llu %llx %llx", &call, &first, &second);
+            if (state == 'S' && call == SYS_futex) /* waits for another thread: that one is the news */
+                continue;
             at += snprintf(line + at, sizeof line - (size_t)at, " %s %c %.40s %llu/%llx;", ABOUT(id[i], "comm"), state, ABOUT(id[i], "wchan"), call, second);
         }
         fprintf(stderr, "%s\n", line);
