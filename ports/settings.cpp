@@ -63,6 +63,11 @@ static std::string Problems(bool, bool *fatal, bool)
 		std::string v = now[i < 0 ? i + 2 ? "cdrom" : "disk" : all[FOLDERS + 2 * i][0]];
 		if (!v.empty() && stat(v.c_str(), &st))
 			p += "Not found: " + v + "\n";
+		else if (i == -2 && pp_qemu_disk(v.c_str())) {
+			*fatal = true;
+			p += "This disk is in QEMU's own format (qcow2). Make a raw copy of it once, with QEMU's tool, and choose the copy:\n"
+			     "qemu-img convert -O raw \"" + v + "\" \"" + v + ".img\"\n";
+		}
 	}
 	if (now["disk"].empty() && now["cdrom"].empty()) {
 		*fatal = true;

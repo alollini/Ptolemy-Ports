@@ -14,6 +14,7 @@ const char *pp_modkeys(void); /* host_sdl.c: what "modkeys" is on this keyboard 
 int pp_settings_window(const char *notice, int during);
 int pp_settings_needed(void); /* it comes by itself before the start: the first launch, its box, no disk */
 SDL_Rect pp_largest_screen(void); /* this computer's; width: a multiple of eight */
+int pp_qemu_disk(const char *path); /* main.c: a qcow2, which only QEMU's tool turns into a disk image */
 #ifdef __cplusplus
 }
 #endif

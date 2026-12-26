@@ -620,6 +620,24 @@ static void event(const SDL_Event *e, int *again) {
 /* ---- the window's life ------------------------------------------------------------------------------------------ */
 
 static char own_title[128];
+/* The window's title: what is told, or the program's name; and when the Mac's screen is larger than the room here, how much smaller
+ * it is shown (1360 x 768 in a window was taken for 1280 x 720: issue 8). */
+static void set_title(const char *told) {
+    static char now[256];
+    static char *said;
+    char t[256];
+    int w = 0, h = 0;
+    if (told != own_title)
+        SDL_free(said), said = told ? SDL_strdup(told) : NULL;
+    SDL_GetWindowSizeInPixels(win, &w, &h);
+    unsigned share = tex_w ? ((unsigned)w * 100 + tex_w / 2) / tex_w : 100;
+    if (said || share >= 99 || SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)
+        snprintf(t, sizeof t, "%s", said ? said : own_title);
+    else
+        snprintf(t, sizeof t, "%s (%u x %u, shown at %u %%)", own_title, (unsigned)tex_w, (unsigned)tex_h, share);
+    if (strcmp(t, now))
+        SDL_SetWindowTitle(win, strcpy(now, t));
+}
 static void box(const char *text, int question) {
     const char *command = strstr(text, "\n$ ");
     char *shown = SDL_strdup(text), *line = shown, *space = NULL; /* some systems' boxes do not fold long lines */
@@ -761,7 +779,7 @@ int pt_stand_window_main(PtStandWindow *w) {
                 if (e.user.code)
                     box(e.user.data1, e.user.code == 2);
                 else
-                    SDL_SetWindowTitle(win, e.user.data1 ? e.user.data1 : own_title);
+                    set_title(e.user.data1);
                 SDL_free(e.user.data1);
             }
             else if (e.type == ended + 2)
@@ -786,7 +804,7 @@ int pt_stand_window_main(PtStandWindow *w) {
                 event(&e, &again);
         }
         if (run)
-            present(again), sound_as_needed();
+            present(again), set_title(own_title), sound_as_needed();
         if (SDL_GetTicks() - size_since > 20000)
             stays_w = tex_w, stays_h = tex_h;
         again = 0;

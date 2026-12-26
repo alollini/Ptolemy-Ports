@@ -265,6 +265,16 @@ static void share(void) {
     static char now[PP_NFS_VOLUMES][PATH_MAX + 8];
     char beside[PATH_MAX + 8], want[PATH_MAX + 8];
     snprintf(beside, sizeof beside, "%sbeside/", folder);
+    if (*pp_setting(shared(0, ""), "")) { /* on Windows it is beside the program: someone asked what it was (issue 10) */
+        char what[PATH_MAX + 40];
+        struct stat st;
+        mkdir(beside, 0700);
+        snprintf(what, sizeof what, "%sWHAT IS THIS.txt", beside);
+        FILE *f = stat(what, &st) ? fopen(what, "w") : NULL;
+        if (f)
+            fputs("What Mac OS X keeps about the files of your shared folders (types, labels,\nicons, places of the windows), when it must not go in the folders themselves.\n"
+                  "Your files are not here. Without this folder, only those details are lost.\n", f), fclose(f);
+    }
     snprintf(want, sizeof want, "%s ; %s ; %u MB", strcmp(pp_setting("jit", "true"), "false") ? "JIT" : "interpreter", pp_setting("cpu", "7447a"), ram_mb());
     pp_computer(pp_nfs_about, want);
     for (int i = 0; i < PP_NFS_VOLUMES; i++) {
@@ -280,9 +290,22 @@ static void share(void) {
         pp_tools_mount();
     }
 }
+int pp_qemu_disk(const char *path) { /* settings.h */
+    char first[4] = "";
+    FILE *f = fopen(path, "rb");
+    if (f)
+        (void)!fread(first, 1, 4, f), fclose(f);
+    return !memcmp(first, "QFI\xfb", 4);
+}
 /* PT_MEDIA_DISK, PT_MEDIA_OPTICAL (which is 0), or PT_MEDIA_ATTACH after telling the user why not (quiet: without). */
 static int kind_of(const char *path, int quiet) {
     struct stat st;
+    if (pp_qemu_disk(path)) {
+        if (!quiet)
+            say("This disk is in QEMU's own format (qcow2). Make a raw copy of it once, with QEMU's tool, and drop the copy here:\n\n"
+                "qemu-img convert -O raw disk.qcow2 disk.img");
+        return PT_MEDIA_ATTACH;
+    }
     int kind = !stat(path, &st) && S_ISDIR(st.st_mode) ? is_folder(path) ? PT_MEDIA_ATTACH : PT_MEDIA_DISK : pt_block_media(path);
     if (kind == PT_MEDIA_DISK || kind == PT_MEDIA_OPTICAL || quiet)
         return kind == PT_MEDIA_DISK || kind == PT_MEDIA_OPTICAL ? kind : PT_MEDIA_ATTACH;
