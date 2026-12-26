@@ -1,8 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # publish.sh FOLDER - the last step of the workflow: the release of the version in ports/version.h, with the downloads of
-# the systems on which the machine started (Apple silicon: built, GitHub's machines have no hypervisor). As ShapeShiftShaver's: a
-# release is never replaced; the one before stays too (Alex, 26 Dec), and those named in docs/releases-keep.txt; all git tags stay.
+# the systems on which the machine started (Apple silicon: built, GitHub's machines have no hypervisor), and the settings for
+# Tiger. As ShapeShiftShaver's: a release is never replaced; the one before stays too (Alex, 26 Dec), and those named in
+# docs/releases-keep.txt; all git tags stay.
 set -euo pipefail
 OUT=$(cd "$1" && pwd); cd "$(dirname "$0")/.."
 V=$(sed -n 's/.*PP_VERSION "\(.*\)".*/\1/p' ports/version.h); NOTES=$(mktemp); FILES=()
@@ -17,6 +18,9 @@ add Windows "$WINDOWS" '*windows*.zip'
 add "Intel Macs" "$MACOS" '*macOS-intel.zip'
 add "Apple silicon Macs" "$M4" '*macOS-apple-silicon.zip'
 [ ${#FILES[@]} -gt 0 ] || { echo "nothing started: nothing to publish"; exit 1; }
+# for Tiger itself (Alex, 26 Dec): ports/tiger's settings, a double click in Tiger; the zip keeps its permission to run
+T=$(mktemp -d); install -m 755 ports/tiger/10.4.13-alollini.command "$T/10.4.13 alollini.command"
+(cd "$T" && zip -q -X "$OUT/Tiger-10.4.13-alollini.zip" "10.4.13 alollini.command"); FILES+=("$OUT/Tiger-10.4.13-alollini.zip")
 ls -l "${FILES[@]}"
 # GitHub refuses (403) a release on a commit that is no longer the last one when the workflow changed since
 HEAD=$(git ls-remote origin refs/heads/main | cut -f1)
