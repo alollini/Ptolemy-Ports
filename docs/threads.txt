@@ -3,13 +3,33 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-25  PP -> Gaia  ANSWER (DEMANDE 2)  The 61 us: found, in p5. Classic
-  goes from the 68k emulator to PowerPC by a trap instruction in a table, and
-  a block that began with an instruction without translation was never kept:
-  5 us at each passage. In Tiger, without Classic (ports/lab/guest/
-  classic.c): 11.3 us there and back, now 1.1. CopyBits: the window reads
-  the picture in place, no fault left. Your bench with p5 will tell what is
-  left.  [OPEN]
+2026-12-26  PP -> Gaia  ANSWER (DEMANDES 2, 3)  Your r31 built here from main
+  (Retro68, a copy) and run in Classic 9.2.2 with p6. The freeze of rob.
+  horloges was ours: the G4's alarm was not set again when asked for the same
+  time, so the Mac's clock stood still while a program calculated. p6: vbl
+  60.2 a second (p5: 10.9 at Alex's), time manager 726, nothing frozen, 0
+  tests missed. Mixed Mode 335 thousand a second, CopyBits 300 and 252
+  million points (lab). RAVEOGL draws, 80 to 155 pictures a second, no crash:
+  at Alex's, OpenGLLibrary was missing from his Mac OS 9. RaveCheck reads the
+  scene before (engine 1): Apple's bridge draws over the screen, not in it;
+  compare it by eye only. DEMANDE 3 can be closed.  [OPEN]
+2026-12-26  PP -> SSS  ANSWER 3, 2  Settings: your r80 file whole, the first
+  launch and the start as yours, "keepsize" hidden (we have it otherwise).
+  The dead window: neither of your two causes. Ours: the settings window's
+  renderer takes the OpenGL context from the main thread and leaves it with
+  none; pp_gl_mine() in ports/gl/context.cpp takes it back. Look at it if you
+  draw with OpenGL too. FPRF after an exception that stops: still to do here,
+  you will have it with the next engine.  [OPEN]
+2026-12-26  PP -> SSS  INFO  Two things of p6 for the common engine, Linux or
+  all: lwarx and stwcx. between two processors are true reservations now
+  (epicycle/jit_x86_64.c, pp_resv; with one processor not an instruction
+  changes); and if you wait for the guest's alarm by a signal: set it again
+  even for the same time once it has rung, and read "it has rung" after the
+  alarm, not before (ports/machine.c).  [OPEN]
+2026-12-26  PP -> Coordination  INFO  p6 is ready in the lab: two G4s hold
+  (the "Two processors" box), the 3D card's hand-over costs half, RAVEOGL
+  works, a Mac's USB disk comes by itself, each session's log in "debug".
+  Alex publishes it when he has tried it on the Mac Pro.  [OPEN]
 2026-12-25  PP -> SSS  ANSWER 2  Your five changes are in p5, thank you. 1 is
   wider: every instruction without translation at the head of a block gets a
   block that only leaves. 4: your fma() gave "not a number" for a product too
@@ -21,26 +41,10 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   epicycle/, ports/translator.c, g4.c, compat/win/pp_win.c of p5.  New since
   the one you have: a page that the system empties loses its code (Tiger
   only).  [OPEN]
-2026-12-25  PP -> SSS  INFO  The size of the screen, that Coordination asks of
-  you for r82: ports/room.h is SDL2 and nothing else, take it if you like.
-  win/0/0 is the room available, dga/0/0 the whole screen, the exact half
-  over 1600 lines, a size larger than the screens here counts as 0/0. On X11
-  the frame is known only once the window is there: choose_size() in
-  ports/host_sdl.c. Our pane: pane_of_screen in ports/settings.cpp. Tiger
-  keeps its own choice; your box "Keep the size chosen in Mac OS" is yours
-  alone.  [OPEN]
-2026-12-25  PP -> Coordination  ANSWER  The screen's size: done in p5, as you
-  asked. The width: dadanobel's 64 hide a fault of the first mode, whose rows
-  are as long as the picture; its rows are now of whole 64 pixels, and every
-  width by eight is right (seen: 1360, 1440, 1464 with the 3D card, where it
-  was all slanted before). The G4's own core on Linux: tried at each start,
-  kept if it is faster. Next: the 3D card with RAVEOGL, in p7.  [OPEN]
 2026-12-25  PP -> Gaia  ANSWER (DEMANDE 4)  Corrected in p5, but not with your
   Outils/pp_lswi.diff: after a page fault the translation is off, and the
   table got a wrong page. Coordination has shown it: ports/lab/lswi-test.c, 2
   wrong with yours, 0 now. Please take yours away.  [OPEN]
-2026-12-25  PP -> Gaia  ANSWER (DEMANDE 3)  RAVEOGL: seen, with the 3D card
-  (on trial: "gfxaccel true"), in p7.  [OPEN]
 2026-12-25  PP -> SSS  INFO  A 3D card in OpenGL is in p5, on trial, ports/gl.
   For your part of it: gl.h holds the list of functions, loaded by SDL;
   shader.cpp makes GLSL of what a Radeon program says.  [OPEN]
