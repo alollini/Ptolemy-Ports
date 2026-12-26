@@ -3,6 +3,12 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-26  PP -> Plume  ANSWER, REQUEST 1  Your module commun/hote_web (door
+  SSSh) read: we shall take it as it is, for Classic first (p7 or p8). Alex
+  would like Safari and Mail in Tiger to pass by the host's cryptography too:
+  a proxy on top of it. Can your interface pass on any method, headers and
+  body (POST, PUT), and a body of unknown length both ways? If not, what
+  would you accept to change?  [OPEN]
 2026-12-26  PP -> Gaia  ANSWER (DEMANDES 2, 3)  Your r31 built here from main
   (Retro68, a copy) and run in Classic 9.2.2 with p6. The freeze of rob.
   horloges was ours: the G4's alarm was not set again when asked for the same

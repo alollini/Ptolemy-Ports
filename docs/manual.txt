@@ -405,7 +405,8 @@ compat/          macOS's names that upstream's C uses, for the others;
 compat/win/      POSIX for Windows; pp_win.c alone sees windows.h
 Makefile         one for all
 openbios-ppc     the machine's firmware, made by rom.sh from
-                 firmware/openbios; to the byte that of Ptolemy 1.0
+                 firmware/openbios; since p7 it asks the disk every 20 us,
+                 not every ms (without that: to the byte Ptolemy 1.0's)
 *-test.c, smoke.sh, tests.sh, package.sh, windows.sh, publish.sh,
 sign-tag.sh, package/, icon/, lab/
                  each says what it does in its first lines
@@ -602,6 +603,26 @@ seconds, each number since the line before:
   sync_ms, interp_ms: where the time went.
 At the end of the session: the sums, and the twenty instructions most often
 left to the interpreter (op, xo as in the PowerPC books).
+
+TIGER'S SETTINGS (lab, 26 Dec, one at a time on a copy of Tiger-installed,
+3 starts each; without a change: desktop 14.8 s, 5.7 s of processor in the
+30 s after it, 28 ms a second at rest, 80 MB in 340 files copied in 3.5 s):
+  Spotlight off          14.7 s   4.5 s   21 ms   3.2 s   KEEP: a fifth less
+                         work after the start, a quarter less at rest
+  Beam Sync off          14.9     5.7     31      3.4     nothing (our card
+                         makes nobody wait for a beam)
+  Dashboard off          16.1     4.5     27      3.3     nothing: it only
+                         works once opened
+  delayed_ack 0, larger  16.3     5.2     26      4.3     worse
+  buffers, more vnodes
+  Classic without its hardware extensions (ATI, NVIDIA, USB, FireWire...):
+                         no processor time gained: leave the folder alone.
+  Classic, whole: up in 8.6 s; at rest it takes 12 % of the G4 all the time.
+Tiger-installed has Shuriken's Updates (14 packages, Unlockupd), not its
+Optimizations (Spotlight and Beam Sync are as Apple left them).
+WHERE THE START GOES: 97 % processor, the disk is no longer the brake. A
+fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
+12.3 s (p7). Two G4s do not start Tiger faster (13.9 s against 12.1).
 
 
 9. KNOWN TRAPS
@@ -815,6 +836,26 @@ here also gives the workflow and any secret kept in the repository.
 
 12. OPEN QUESTIONS
 ------------------
+- An update for Tiger in PP ("10.4.13 alollini", Alex, 26 Dec), plan:
+  a. What the processor does badly, the host does (PP's side, in memory,
+     nothing changed on the disk, every program gains): the FFT of libvDSP
+     (49 % of Focus Fixer) first, then big copies, JPEG, zlib. Same bits or
+     say so.
+  b. The network's cryptography (Tiger stops at TLS 1.0): Plume's module
+     commun/hote_web (door SSSh, MIT, libcurl / WinHTTP / the Mac's own) for
+     our programs; on top of it a proxy for Safari and Mail, with a root
+     certificate made on each computer, its key never in Tiger. As Aqua
+     Proxy and Squid do. Certificates are always verified, by the host.
+     Safari's engine is of 2010: modern pages stay broken in it; PlumeWeb's
+     way (the host reads the page) is the one for them.
+  c. A package in Ptolemy Tools with our files only: settings (below), root
+     certificate, time zones. Apple's updates are Apple's: it says which one
+     is missing (Shuriken's Updates folder has them), never holds them.
+     Shuriken's authors: named, and asked by Alex before anything of theirs.
+  d. The name goes in ProductUserVisibleVersion of SystemVersion.plist
+     (About This Mac); ProductVersion stays 10.4.11, which programs read.
+     Tried: sw_vers still says 10.4.11.
+  Not a quad G5: see the facts of section 8.
 - The translator in the lab: refused once by the lab's automatic check,
   then done with Alex's yes (23 Dec).
 - Not tried: Photoshop 7 with its filters, 10.2, 10.3, 10.5, Mac OS 9, a
@@ -835,6 +876,8 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-26  p7 begins (branch p7-work): Tiger starts 2.6 s sooner; its
+            settings measured; plan of an update for Tiger.
 2026-12-26  p6, after Alex's test of p5 on the Mac Pro 2013: two freezes;
             two processors; the 3D card's hand-over; the USB disk by itself;
             the log in "debug"; the pointer between pixels; the settings
