@@ -417,13 +417,19 @@ int main(int argc, char **argv) {
     }
     m4_engine();
 #endif
-    static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], log[PATH_MAX + 16], ram[16];
+    static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], tools_disc[PATH_MAX], log[PATH_MAX + 16], ram[16];
     snprintf(log, sizeof log, "%slog.txt", folder);
     log_to_debug(log); /* that of a session that was killed */
+#ifdef _WIN32 /* started from its icon, the program has no standard error, and Windows' C library then calls it a terminal: no log until p7 */
+    if (!freopen(log, "w", stderr))
+        (void)!freopen("NUL", "w", stderr); /* a folder that cannot be written */
+#else
     if (!isatty(2) && !freopen(log, "w", stderr))
         return 1;
+#endif
     setvbuf(stderr, NULL, _IOLBF, 4096);
     snprintf(rom, sizeof rom, "%sopenbios-ppc", base);
+    snprintf(tools_disc, sizeof tools_disc, "%sPtolemyTools.dmg", base);
     snprintf(nvram, sizeof nvram, "%snvram.bin", folder);
     snprintf(tools, sizeof tools, "%stools.%d", folder, (int)getpid());
     snprintf(ram, sizeof ram, "%u", ram_mb());
@@ -457,7 +463,7 @@ int main(int argc, char **argv) {
     clean();
 #endif
     if (strlen(tools) < 100) /* a socket's name is short: 104 bytes at most on macOS */
-        ADD("--agent-socket"), ADD(tools), pp_tools_start(tools);
+        ADD("--agent-socket"), ADD(tools), pp_tools_start(tools, yes("bootcd") || !*pp_setting("disk", "") || !strcmp(pp_setting("toolsdisc", "true"), "false") ? "" : tools_disc);
     share();
     pp_usb_start(pp_setting("usbdisk", ""));
     ADD("--of"), ADD("auto-boot?=true");

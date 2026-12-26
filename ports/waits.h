@@ -4,6 +4,7 @@
  * line behind the one that waits, and a turn of a few instructions took the host's whole slice, 4 ms; Tiger with two G4s on two cores,
  * one of them busy with another program, had not started after two minutes. The translated loop leaves after a hundred turns or so (a
  * few microseconds) and its thread lets the others go first. Included by translator.c. */
+#include <sched.h>
 static int pp_waits(const uint8_t *page, uint32_t pc) {
     uint32_t first_read = 0, written = 0, fields_read = 0, fields = 0, reads = 0; /* registers, fields of CR: read before written here */
     for (uint32_t at = pc & 4095, n = 0; n < 16 && at < 4096; n++, at += 4) {

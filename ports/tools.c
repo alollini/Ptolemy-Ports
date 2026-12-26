@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 static char channel[104], *queue[32];
+static const char *disc = "";
 static unsigned first, last; /* files that wait: first to last - 1 */
 static int look = 1;         /* at the volumes: there may be others by now */
 static char mounted[PP_NFS_VOLUMES][256]; /* their names in the guest */
@@ -196,6 +197,25 @@ int pp_clipboard(const SDL_Event *e, SDL_Window *win) {
     }
     return 0;
 }
+/* A Mac without the Tools has no shared folder, no clipboard, no dropped files, and nothing says why: their disc comes on its
+ * desktop by itself, two and a half minutes after the start or at the first dropped file, and leaves when they answer. */
+static void offer_disc(int there, int now) {
+    static int state, tries; /* 1: it is there; 2: enough */
+    static Uint32 from;
+    char answer[1024];
+    const char *lab = getenv("PP_TOOLS_AFTER"); /* seconds */
+    from = from ? from : SDL_GetTicks() | 1;
+    if (there && state == 1 && pp_media_state(2) == PP_MEDIA_THERE && tries++ < 3) /* just installed, its Terminal holds it: until the next start */
+        ask(1, (const char *[]){"/usr/sbin/diskutil", "eject", "/Volumes/ptolemytools"}, 3, 30, answer);
+    else if (there)
+        state = 2;
+    else if (!state && *disc && (now || SDL_GetTicks() - from > (lab ? (Uint32)atoi(lab) : 150u) * 1000) && pp_media_state(2) == PP_MEDIA_NONE &&
+             !pp_media(disc, 2, 0)) {
+        state = 1;
+        fprintf(stderr, "Ptolemy Tools do not answer: their disc is on the Mac's desktop\n");
+        pp_tell("For shared folders and the clipboard: open the disc ptolemytools on the Mac's desktop, then install.command", 0);
+    }
+}
 static int follow(void *unused) {
     char answer[1024];
     for (int there = 0, wait = 5, told = 0;;) {
@@ -213,6 +233,7 @@ static int follow(void *unused) {
         if (text)
             clip = NULL; /* without the guest it waits */
         SDL_UnlockMutex(lock);
+        offer_disc(there, file != NULL);
         if (pp_history_due()) {
             if (now)
                 ask(1, (const char *[]){"/bin/sync"}, 1, 30, answer);
@@ -240,7 +261,7 @@ static int follow(void *unused) {
             continue;
         }
         if (file) {
-            pp_tell("Files can be copied when Mac OS X is running with Ptolemy Tools.", 1);
+            pp_tell("Files can be copied when Mac OS X is running with Ptolemy Tools. Their disc, ptolemytools, comes on the Mac's desktop: open it, then install.command.", 1);
             SDL_LockMutex(lock);
             for (; first != last; first++)
                 free(queue[first % 32]);
@@ -253,9 +274,10 @@ static int follow(void *unused) {
     }
     return unused != NULL;
 }
-void pp_tools_start(const char *path) {
+void pp_tools_start(const char *path, const char *tools_disc) {
     if (strlen(path) >= sizeof channel)
         return;
+    disc = tools_disc;
     strcpy(channel, path);
     clip_event = SDL_RegisterEvents(1);
     lock = SDL_CreateMutex(), news = SDL_CreateCond();

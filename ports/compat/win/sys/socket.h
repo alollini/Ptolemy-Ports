@@ -19,6 +19,7 @@
 #define SO_RCVTIMEO 0x1006
 #define SHUT_WR 1
 #define MSG_DONTWAIT 0 /* the engine's sockets never wait: fcntl(O_NONBLOCK) */
+#define MSG_NOSIGNAL 0
 #define POLLERR 1
 #define POLLHUP 2
 #define POLLNVAL 4

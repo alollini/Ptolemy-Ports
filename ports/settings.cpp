@@ -17,7 +17,7 @@
 static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"extfsall", "false"},
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
-	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"}, {"webgate", "true"},
+	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"}, {"webgate", "true"}, {"toolsdisc", "true"},
 	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"cpus", "1"}, {"jit", "true"}, {"jitcounters", "false"}, {"settingsatstart", ""}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
@@ -145,6 +145,8 @@ void pane_of_disks(void)
 	}
 	text("Mac OS X shows each one on its desktop, under its own name: files go both ways. "
 	     "It needs Ptolemy Tools in Mac OS X, and its Ethernet set to DHCP.");
+	check("Bring Ptolemy Tools when the Mac has none", "toolsdisc", false, "At the next start");
+	text("Their disc, ptolemytools, then comes on the Mac's desktop two and a half minutes after the start: open it, then install.command. Once, for each Mac disk.");
 }
 static pp_state states[100];
 static int number_of_states = -1;		// looked for when the pane is first shown

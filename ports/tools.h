@@ -4,7 +4,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-void pp_tools_start(const char *channel); /* the engine's --agent-socket */
+void pp_tools_start(const char *channel, const char *disc); /* the engine's --agent-socket; the Tools' own disc, for a Mac without them */
 void pp_tools_mount(void);                /* the shared folders have changed: on the desktop, now and at each login */
 int pp_tools_send(const char *file);      /* a copy of this file goes to the desktop; 0: it cannot in this version */
 union SDL_Event;

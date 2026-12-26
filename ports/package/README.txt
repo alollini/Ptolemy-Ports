@@ -39,8 +39,11 @@ SHARED FOLDERS
   them on the Mac's window. "For Dropbox": Mac OS's own files go in it only
   when something would be lost without them. "For work": all of them.
   They need Ptolemy Tools in the Mac, and its Ethernet in DHCP (System
-  Preferences, Network). Without the Tools: in the Finder, Go, Connect to
-  Server, nfs://192.0.2.1/ and the folder's name.
+  Preferences, Network). A Mac without the Tools gets their disc on its
+  desktop, two and a half minutes after the start: open ptolemytools, then
+  install.command. Once for each Mac disk; the folders then come by
+  themselves, the clipboard too. Without the Tools: in the Finder, Go,
+  Connect to Server, nfs://192.0.2.1/ and the folder's name.
 
   A file dropped on the Mac's window is copied to its desktop, and opened
   if it is an archive or a disk image (Ptolemy Tools).

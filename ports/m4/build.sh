@@ -39,6 +39,7 @@ APP="$O/$NAME/$NAME.app"; A="$APP/Contents"; mkdir -p "$A/MacOS" "$A/Resources" 
 sed -e "s/@VERSION@/$V/;s/@NUMBER@/${V#p}/" -e 's/<string>Ptolemy-Ports</<string>Ptolemy-Ports Apple silicon</;s/alollini.ptolemy-ports</alollini.ptolemy-ports-arm</' \
 	-e 's/<string>10.13</<string>15.0</' ports/package/Info.plist > "$A/Info.plist"
 cp $O/program "$A/MacOS/ptolemy-ports"; cp ports/openbios-ppc ports/icon/ptolemy-ports.icns "$A/Resources/"
+gzip -dc ports/PtolemyTools.dmg.gz > "$A/Resources/PtolemyTools.dmg"
 ditto --arch arm64 "$SDL" "$A/Frameworks/SDL2.framework"; rm -rf "$A/Frameworks/SDL2.framework/Versions/A/Headers" "$A/Frameworks/SDL2.framework/Headers"
 cp LICENSE "$O/$NAME/LICENSE.txt"; sed "s/@VERSION@/$V/" ports/m4/README.txt > "$O/$NAME/README.txt"
 codesign --force --sign - "$A/Frameworks/SDL2.framework"
