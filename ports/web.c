@@ -383,6 +383,13 @@ static void serve(Link *l) {
                                                          : "This site does not answer.");
         goto out;
     }
+    const char *to = l->status / 100 == 3 ? value_of(l->head, "Location") : NULL;
+    size_t hn = strlen(host), pn = strlen(path);
+    if (to && !post && !strncasecmp(to, "http://", 7) && !strncasecmp(to + 7, host, hn) && !strncmp(to + 7 + hn, path, pn) && strchr("\r\n", to[7 + hn + pn])) {
+        hw_sys_annuler(l->no); /* a site that sends HTTPS back to the same page without it: it would turn round for ever */
+        pass(l->fd, host, "80", whole, n);
+        goto out;
+    }
     const char *type = value_of(l->head, "Content-Type"), *length = value_of(l->head, "Content-Length");
     int rewrite = q.method[0] != 'H' && to_rewrite(type, path);
     if (!rewrite && !send_head(l, length && !value_of(l->head, "Content-Encoding") ? atoll(length) : -1))

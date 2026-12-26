@@ -17,7 +17,7 @@
 static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"extfsall", "false"},
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
-	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"},
+	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"}, {"webgate", "true"},
 	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"cpus", "1"}, {"jit", "true"}, {"jitcounters", "false"}, {"settingsatstart", ""}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
@@ -287,6 +287,12 @@ void pane_of_network(void)
 	if (ImGui::Checkbox("The Mac uses this computer's connection", &on))
 		now["ether"] = on ? "slirp" : "none";
 	text("In Mac OS X: System Preferences, Network, the Ethernet port, Configure: Using DHCP.");
+	if (on) {
+		check("This computer opens today's secure sites for Safari", "webgate", false, "At the next start");
+		text("Safari 4 knows none of the keys that sites ask for today. Type the address with http:// and this computer makes the secure "
+			"connection itself, and checks the site's certificate. A page of today can still look broken: it was not made for a browser of 2009. "
+			"PowerFox and TenFourFox do all of this themselves: nothing changes for them.");
+	}
 }
 void pane_of_machine(void)
 {
@@ -299,11 +305,11 @@ void pane_of_machine(void)
 	label("Processor:");
 	combo_text("##cpu", "cpu", cpus, 4, em(14), NULL);
 	if (now["cpu"] != "750") {
-		bool two = now["cpus"] == "2";
-		if (ImGui::Checkbox("Two processors", &two))
-			now["cpus"] = two ? "2" : "1";
-		text("A double G4: two programs at once, or Photoshop's filters, up to twice as fast. It takes two cores of this computer when "
-			"both work, and a little more electricity at rest.");
+		static const Choice many[] = {{"1", "One"}, {"2", "Two"}, {"4", "Four"}};
+		label("How many:");
+		combo_text("##cpus", "cpus", many, 3, em(8), NULL);
+		text("Two: two programs at once, Classic beside Mac OS X, or one of Photoshop's filters, up to twice as fast. Four: only for a program that "
+			"shares its work among four. Each takes a core of this computer when it works, and a little electricity at rest.");
 	}
 	ImGui::SeparatorText("Program");
 	check("Translate the processor's code", "jit", false, "Off: one instruction after the other, 50 times slower, to compare when something goes wrong");
