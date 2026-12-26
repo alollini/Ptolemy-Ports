@@ -19,7 +19,7 @@ for f in main nfs tools history; do clang $C -c ports/$f.c -o $O/$f.o; OURS="$OU
 for f in settings companion computer usbdisk sss/imgui_unity; do
 	clang++ -std=c++17 -O2 -w -DPP_M4 $S -c ports/$f.cpp -o $O/$(basename $f).o; OURS="$OURS $O/$(basename $f).o"
 done
-clang -fobjc-arc -O2 -Wall -Wextra -c ports/m4/m4.m -o $O/m4.o; OURS="$OURS $O/m4.o"
+clang -fobjc-arc -O2 -Wall -Wextra $S -c ports/m4/m4.m -o $O/m4.o; OURS="$OURS $O/m4.o"
 
 # The list of recent images is in Ptolemy's own preferences: here in ours.
 sed 's/org\.ptolemy\.experimental/io.github.alollini.ptolemy-ports-m4/' include/guest_window_macos.h > $O/include/guest_window_macos.h
@@ -31,6 +31,7 @@ sed -e 's/ -Werror//g' -e 's/-Iinclude/-Ibuild\/m4\/include -Iinclude/g' \
 [ "$(grep -c pp_unit $O/engine.sh)" = 2 ] && [ "$(grep -c 'ports/machine.c $PP_OURS' $O/engine.sh)" = 2 ] ||
 	{ echo "tools/build-optics.sh is another one by now: look at this script"; exit 1; }
 sed -i '' 's#^cd "$(dirname "$0")/.."#cd "'"$PWD"'"#' $O/engine.sh
+ln -sfn "$(dirname "$SDL")" build/Frameworks # the script starts the program that it has made, to see it refuse a G5
 PP_OURS="$OURS -F$(dirname "$SDL") -framework SDL2 -Wl,-rpath,@executable_path/../Frameworks" \
 	OPTICS_NO_TESTS=1 O=$O/optics OUT=$O/program sh $O/engine.sh
 
