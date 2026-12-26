@@ -267,7 +267,7 @@ void pt_x64_hvf_kick(const CPU *c);
 
 const X64MemSite *pt_x64_jit_find_mem_site(uint64_t rip);
 uint32_t pt_x64_jit_code_gen(void);
-void pt_x64_jit_fp_helper(CPU *c, uint32_t in);
+void pt_x64_jit_fp_helper(CPU *c, uint64_t in);
 uint64_t pt_x64_jit_sgl2dbl(uint32_t w);
 uint32_t pt_x64_jit_dbl2sgl(const CPU *c, uint64_t b);
 int pt_x64_jit_vmx_helper(CPU *c, uint32_t in);

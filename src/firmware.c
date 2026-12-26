@@ -1394,7 +1394,7 @@ static void radeon_shot(void) {
                     uint32_t c = cursor[cy * cw + cx], alpha = c >> 24;
                     for (unsigned k = 0; k < 3; k++)
                         rgb[k] = c == 0x00ffffffu
-                                         ? 255 - rgb[k]
+                                         ? 255u - rgb[k]
                                          : (rgb[k] * (255 - alpha) + ((c >> (16 - 8 * k)) & 255) * alpha) / 255;
                 }
                 if (gamma_on)

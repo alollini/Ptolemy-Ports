@@ -164,6 +164,7 @@ typedef struct {
     uint32_t tgt_pc;
     uint32_t icount_done;
     uint32_t insn;
+    uint64_t fp_said; /* for x64_fp_helper_after */
     int bytes;
     int sign_ext;
     int byte_rev;
@@ -196,6 +197,9 @@ typedef struct {
     int fp_checked;
     int vec_checked;
     uint8_t fp_enables_ok;
+    uint8_t fp_unsaid_d; /* the instruction before that left its FPRF to the next one: its register + 1, where it is, its code */
+    uint32_t fp_unsaid_pc;
+    const uint8_t *fp_unsaid_code;
     uint8_t xmm_is_fpr;
     int pr;
     int ir;
@@ -2140,6 +2144,25 @@ int pt_x64_jit_stswx(CPU *c, uint32_t ea, uint32_t d) {
 static _Atomic uint64_t st_fp_helper, st_fp_sgl2dbl, st_fp_dbl2sgl;
 static _Atomic uint64_t st_fp_helper_op[64];
 
+/* Ptolemy-Ports: the translator does not note FPRF where the next arithmetic instruction of the block writes it anyway. That one does
+ * not when an enabled exception stops it (FPSCR[VE], [ZE]): FPRF is then that of the result before it, which a register still
+ * holds. in: the instruction; above it, that register + 1 (0: nothing was left out), how many instructions back, 1 for a single, and
+ * this one's place. fs_pad: the place of the last instruction done here, which has said its own. (ShapeShiftShaver's REQUEST 2.) */
+static void x64_fp_helper(CPU *c, uint32_t in);
+static void x64_fp_helper_after(CPU *c, uint64_t in) {
+    unsigned d = in >> 32 & 63, back = in >> 38 & 15;
+    if (d && (c->fs_kind || c->fs_pad != (uint16_t)((in >> 48) - back))) {
+        uint64_t v;
+        memcpy(&v, &c->fpr[d - 1], 8); /* never a NaN: this helper has said it */
+        int minus = v >> 63;
+        v &= INT64_MAX;
+        c->fpscr = (c->fpscr & ~UINT32_C(0x1F000)) | (!v ? (minus ? 0x12000 : 0x02000) : v >> 52 == 0x7FF ? (minus ? 0x09000 : 0x05000)
+                 : v >> 52 < (in >> 42 & 1 ? 897 : 1) ? (minus ? 0x18000 : 0x14000) : (minus ? 0x08000 : 0x04000));
+        c->fs_kind = 0;
+    }
+    x64_fp_helper(c, (uint32_t)in);
+    c->fs_pad = (uint16_t)(in >> 48);
+}
 static void x64_fp_helper(CPU *c, uint32_t in) {
     atomic_fetch_add_explicit(&st_fp_helper, 1, memory_order_relaxed);
     unsigned idx = ((in >> 26) == 59 ? 32u : 0u) | ((in >> 1) & 31u);
@@ -2152,8 +2175,8 @@ int pt_x64_jit_vmx_helper(CPU *c, uint32_t in) {
     return ppc_altivec(c, in);
 }
 
-void pt_x64_jit_fp_helper(CPU *c, uint32_t in) {
-    x64_fp_helper(c, in);
+void pt_x64_jit_fp_helper(CPU *c, uint64_t in) {
+    x64_fp_helper_after(c, in);
 }
 
 uint64_t pt_x64_jit_sgl2dbl(uint32_t w) {
@@ -2634,6 +2657,22 @@ static void emit_reload_snapshot(X64Buf *b, const uint8_t guest[6]) {
             x64_mov_rm32(b, kPool[s], X64_RBP, CPU_OFF(gpr) + 4 * guest[s]);
 }
 
+static int fp_moves_only(uint32_t in) { /* fmr, fneg, fabs, fnabs, fsel without the dot: they do not look at FPSCR */
+    unsigned xo = in >> 1 & 0x3FF;
+    return in >> 26 == 63 && !(in & 1) && (xo == 72 || xo == 40 || xo == 264 || xo == 136 || (xo & 31) == 23);
+}
+static uint64_t fp_said(const X64Ctx *ctx) {
+    uint64_t here = (uint64_t)(uint16_t)(ctx->cur_pc >> 2) << 48;
+    uint32_t back = (ctx->cur_pc - ctx->fp_unsaid_pc) >> 2;
+    if (!ctx->fp_unsaid_d || !back || back > 8)
+        return here;
+    for (uint32_t k = 1; k < back; k++) {
+        uint32_t in = x64_be32(ctx->fp_unsaid_code + 4 * k);
+        if ((in >> 26 == 59 || in >> 26 == 63) && !fp_moves_only(in))
+            return here;
+    }
+    return here | (uint64_t)(x64_be32(ctx->fp_unsaid_code) >> 26 == 59) << 42 | (uint64_t)back << 38 | (uint64_t)ctx->fp_unsaid_d << 32;
+}
 static X64Stub *add_stub(X64Ctx *ctx, int kind) {
     if (ctx->nstubs >= X64_MAX_STUBS)
         return NULL;
@@ -2642,6 +2681,7 @@ static X64Stub *add_stub(X64Ctx *ctx, int kind) {
     st->kind = kind;
     st->cur_pc = ctx->cur_pc;
     st->icount_done = ctx->insns;
+    st->fp_said = fp_said(ctx);
     rc_snapshot_take(ctx, st->snap_guest, st->snap_dirty);
     vr_snapshot_take(ctx, st->snap_vr_guest, st->snap_vr_dirty);
     st->snap_xmm_is_fpr = ctx->xmm_is_fpr;
@@ -3587,15 +3627,23 @@ static void emit_stubs(X64Ctx *ctx) {
                 x64_patch_rel32(b, jf[k], slow_bridge);
             emit_flush_snapshot(b, st->snap_guest, st->snap_dirty);
             emit_vr_flush_snapshot(b, st->snap_vr_guest, st->snap_vr_dirty, st->snap_xmm_is_fpr);
-            x64_mov_ri32(b, X64_RSI, st->insn);
+            x64_mov_ri64(b, X64_RSI, st->fp_said | st->insn);
             if (hvf_mode) {
                 x64_mov_ri32(b, X64_R11, X64_VMCALL_FP_HELPER);
                 x64_vmcall(b);
             } else {
                 x64_mov_rr64(b, X64_RDI, X64_RBP);
-                x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fp_helper);
+                x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fp_helper_after);
                 x64_call_r64(b, X64_R11);
             }
+            /* Ptolemy-Ports: an exception enabled: the block ends here, for the rest of it counts on none (a register that this
+             * instruction, stopped, has not written would be taken for a single; FEX would not follow XX) */
+            x64_test_mi32(b, X64_RBP, CPU_OFF(fpscr), 0xF8);
+            size_t j_none = x64_jcc_rel32(b, X64_CC_Z);
+            emit_icount_add(b, st->icount_done + 1);
+            x64_mov_ri32(b, X64_RAX, st->cur_pc + 4);
+            emit_exit_l1_rax(b);
+            x64_patch_rel32(b, j_none, b->p);
             emit_reload_snapshot(b, st->snap_guest);
             emit_vr_reload_snapshot(b, st->snap_vr_guest, st->snap_xmm_is_fpr);
             for (int k = 0; k < n_jok; k++)
@@ -3733,13 +3781,13 @@ static void emit_stubs(X64Ctx *ctx) {
         } else if (st->kind == STUB_FP_HELPER_SIDE) {
             emit_flush_snapshot(b, st->snap_guest, st->snap_dirty);
             emit_vr_flush_snapshot(b, st->snap_vr_guest, st->snap_vr_dirty, st->snap_xmm_is_fpr);
-            x64_mov_ri32(b, X64_RSI, st->insn);
+            x64_mov_ri64(b, X64_RSI, st->fp_said | st->insn);
             if (hvf_mode) {
                 x64_mov_ri32(b, X64_R11, X64_VMCALL_FP_HELPER);
                 x64_vmcall(b);
             } else {
                 x64_mov_rr64(b, X64_RDI, X64_RBP);
-                x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fp_helper);
+                x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fp_helper_after);
                 x64_call_r64(b, X64_R11);
             }
             emit_reload_snapshot(b, st->snap_guest);
@@ -3854,13 +3902,13 @@ static int is_supported_fp_insn(uint32_t in) {
 static void emit_call_fp_helper(X64Ctx *ctx, uint32_t in) {
     X64Buf *b = &ctx->b;
     rc_flush_all(ctx);
-    x64_mov_ri32(b, X64_RSI, in);
+    x64_mov_ri64(b, X64_RSI, fp_said(ctx) | in);
     if (hvf_mode) {
         x64_mov_ri32(b, X64_R11, X64_VMCALL_FP_HELPER);
         x64_vmcall(b);
     } else {
         x64_mov_rr64(b, X64_RDI, X64_RBP);
-        x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fp_helper);
+        x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fp_helper_after);
         x64_call_r64(b, X64_R11);
     }
     /* Reload live cached slots since R8-R10 and XMM6..XMM15 are caller-saved across C calls */
@@ -3869,6 +3917,7 @@ static void emit_call_fp_helper(X64Ctx *ctx, uint32_t in) {
             x64_mov_rm32(b, kPool[s], X64_RBP, CPU_OFF(gpr) + 4 * ctx->slot_guest[s]);
     emit_vr_reload_snapshot(b, ctx->vr_slot_guest, ctx->xmm_is_fpr);
     ctx->fp_enables_ok = 0;
+    ctx->fpr_single &= ~(1u << (in >> 21 & 31)), ctx->fpr_computed &= ~(1u << (in >> 21 & 31));
 }
 
 static void emit_fp_settle_inline(X64Buf *b) {
@@ -4047,7 +4096,7 @@ static void emit_fp_arith_op(X64Buf *b, int sgl, int xo5, int xa, int xb, int xc
  * 1 = guaranteed fast-path FP op that unconditionally overwrites FR|FI|FPRF (skip fs_x & fs_kind),
  * 2 = fctiw/fctiwz (inline 5-bit FPRF directly and clear fs_kind = 0 so fctiw skips settling),
  * 0 = default (record fs_x + fs_kind). */
-static int fp_next_fs_mode(const X64Ctx *ctx, const uint8_t *page_host, int rem) {
+static int fp_next_fs_mode(const X64Ctx *ctx, const uint8_t *page_host, int rem, int d) {
     if (rem <= 1 || ctx->nstubs + 2 >= X64_MAX_STUBS)
         return 0;
     int max_ahead = rem - 1;
@@ -4074,7 +4123,7 @@ static int fp_next_fs_mode(const X64Ctx *ctx, const uint8_t *page_host, int rem)
                 return 1;
             if (nxo == 14 || nxo == 15)
                 return 2;
-            if (!(nin & 1) && (nxo == 72 || nxo == 40 || nxo == 264 || nxo == 136 || nxo5 == 23))
+            if (fp_moves_only(nin) && (int)(nin >> 21 & 31) != d) /* d: x64_fp_helper_after may want it */
                 continue; /* pure FP move/fsel with Rc=0 does not inspect FPSCR */
             return 0;
         }
@@ -4116,7 +4165,7 @@ static int emit_fp_arith_fast(X64Ctx *ctx, uint32_t in, const uint8_t *page_host
     int use_b = (xo5 != 25);
     int use_c = (xo5 == 25 || is_fma);
     int is_neg = (xo5 == 30 || xo5 == 31);
-    int next_mode = fp_next_fs_mode(ctx, page_host, rem);
+    int next_mode = fp_next_fs_mode(ctx, page_host, rem, d);
 
     int xa = fpr_read(ctx, a);
     int xb = use_b ? fpr_read(ctx, breg) : -1;
@@ -4134,6 +4183,8 @@ static int emit_fp_arith_fast(X64Ctx *ctx, uint32_t in, const uint8_t *page_host
     st->fp_xc = (int8_t)xc;
     st->fp_xd = (int8_t)xd;
     st->fp_next_mode = (uint8_t)next_mode;
+    ctx->fp_unsaid_d = next_mode == 1 ? (uint8_t)(d + 1) : 0, ctx->fp_unsaid_pc = ctx->cur_pc;
+    ctx->fp_unsaid_code = page_host + (ctx->cur_pc & 0xFFFu);
 
     int had_enables_check = !ctx->fp_enables_ok;
     st->fp_had_en_chk = (uint8_t)had_enables_check;

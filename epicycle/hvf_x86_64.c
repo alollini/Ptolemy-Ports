@@ -1840,7 +1840,7 @@ int pt_x64_hvf_enter(CPU *c, uint64_t entry_gva, int64_t budget) {
             if (id_r11 == X64_VMCALL_FP_HELPER) {
                 uint64_t insn = 0;
                 hv_vcpu_read_register(vs->vcpu, HV_X86_RSI, &insn);
-                pt_x64_jit_fp_helper(c, (uint32_t)insn);
+                pt_x64_jit_fp_helper(c, insn);
                 vm_cat = PROF_VMCALL_FP_HELPER;
             } else if (id_r11 == X64_VMCALL_SGL2DBL) {
                 uint64_t w = 0;
@@ -1920,7 +1920,7 @@ int pt_x64_hvf_enter(CPU *c, uint64_t entry_gva, int64_t budget) {
             case X64_VMCALL_FP_HELPER: {
                 uint64_t insn = 0;
                 hv_vcpu_read_register(vs->vcpu, HV_X86_RSI, &insn);
-                pt_x64_jit_fp_helper(c, (uint32_t)insn);
+                pt_x64_jit_fp_helper(c, insn);
                 hv_vcpu_write_register(vs->vcpu, HV_X86_RIP, rip + ilen);
                 vm_cat = PROF_VMCALL_FP_HELPER;
                 break;

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* single-test.c - arithmetic in single precision with operands that are not singles, by the translator and by the interpreter (which has
  * a real G4's results): the same register and the same FPSCR. The compilers of the time make a float of each whole number so (fsubs
- * with 2^52). Built as trap-test.c; prints what differs, and how often the slow way was taken for whole numbers: never. */
+ * with 2^52). Then two to five operations in a row, singles and doubles, each on what the others left, with any exception enabled: one
+ * that is stopped writes neither its register nor FPRF. Built as trap-test.c; prints what differs. */
 #include "exec_backend.h"
 #include "ppc.h"
 #include <stdio.h>
@@ -29,6 +30,18 @@ static uint64_t operand(int kind) {
     default: return x.u;
     }
 }
+static void run(CPU *after, int by, uint32_t code, uint32_t fpscr, const uint64_t *x, size_t n) {
+    memset(&cpu, 0, sizeof cpu);
+    cpu.mem = ram, cpu.preg[0] = (PRegion){0, RAM, ram, 0}, cpu.npreg = 1, cpu.sys = 2, cpu.spr[287] = 0x80030102u, cpu.env_spr = stop;
+    cpu.msr = MSR_FP | MSR_ME, cpu.pc = code, cpu.fpscr = fpscr;
+    memcpy(cpu.fpr, x, n);
+    if (by)
+        jit_run(&cpu);
+    else
+        while (!cpu.halted)
+            interp_step(&cpu);
+    *after = cpu;
+}
 int main(void) {
     ram = mmap(0, RAM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     pt_jit_count = 0;
@@ -44,25 +57,39 @@ int main(void) {
         for (int i = 0; i < 4; i++) wbe32(ram + code + 4 * i, text[i]);
         uint64_t x[3] = {operand(by_kind), by_kind < 2 && (rnd() & 7) ? by_kind ? UINT64_C(0x4330000000000000) : UINT64_C(0x4330000080000000) : operand((int)(rnd() % 7)), operand((int)(rnd() % 7))};
         CPU after[2];
-        for (int by = 0; by < 2; by++) {
-            memset(&cpu, 0, sizeof cpu);
-            cpu.mem = ram, cpu.preg[0] = (PRegion){0, RAM, ram, 0}, cpu.npreg = 1, cpu.sys = 2, cpu.spr[287] = 0x80030102u, cpu.env_spr = stop;
-            cpu.msr = MSR_FP | MSR_ME, cpu.pc = code, cpu.fpscr = state[st];
-            memcpy(cpu.fpr, x, sizeof x);
-            cpu.fpr[3] = cpu.fpr[4] = 0;
-            if (by)
-                jit_run(&cpu);
-            else
-                while (!cpu.halted)
-                    interp_step(&cpu);
-            after[by] = cpu;
-        }
+        for (int by = 0; by < 2; by++)
+            run(&after[by], by, code, state[st], x, sizeof x);
         uint64_t r[2], f[2];
         memcpy(&r[0], &after[0].fpr[3], 8), memcpy(&r[1], &after[1].fpr[3], 8), memcpy(&f[0], &after[0].fpr[4], 8), memcpy(&f[1], &after[1].fpr[4], 8);
         if ((r[0] != r[1] || (uint32_t)f[0] != (uint32_t)f[1] || cr_get(&after[0]) != cr_get(&after[1])) && wrong++ < 12)
             printf("WRONG: op %d%s, fpscr %08x: %016llx %016llx %016llx: %016llx %08x, by the interpreter %016llx %08x\n", ops[o], rc ? "." : "", state[st],
                    (unsigned long long)x[0], (unsigned long long)x[1], (unsigned long long)x[2], (unsigned long long)r[1], (uint32_t)f[1], (unsigned long long)r[0], (uint32_t)f[0]);
     }
-    printf("%d differ, of 400000\n", wrong);
+    static const uint16_t moves[] = {72, 40, 264, 136};
+    for (uint32_t k = 0; k < 2000; k++) {
+        uint32_t at = CODE + 0x10000 + 64 * k, n = 2 + rnd() % 4;
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t regs = (uint32_t)(rnd() & 3) << 21 | (uint32_t)(rnd() & 3) << 16 | (uint32_t)(rnd() & 3) << 11 | (uint32_t)(rnd() & 3) << 6, o = ops[rnd() & 7];
+            if (o < 22) regs &= ~(31u << 6);
+            if (o == 25) regs &= ~(31u << 11);
+            wbe32(ram + at + 4 * i, rnd() % 6 ? (rnd() & 1 ? 59u : 63u) << 26 | regs | o << 1 | !(rnd() & 3) : 63u << 26 | (regs & ~0x1F07C0u) | (uint32_t)moves[rnd() & 3] << 1);
+        }
+        wbe32(ram + at + 4 * n, 63u << 26 | 4 << 21 | 583 << 1), wbe32(ram + at + 4 * n + 4, STOP), wbe32(ram + at + 4 * n + 8, 0x48000000);
+    }
+    for (int k = 0; k < 400000; k++) {
+        uint32_t at = CODE + 0x10000 + 64 * (uint32_t)(rnd() % 2000), f = (uint32_t)rnd() & (k & 1 ? 0x9E0000FBu : 0x82000080u);
+        f |= f >> 25 & f >> 3 & 31 ? 1u << 30 : 0; /* FEX, as mtfsf makes it */
+        uint64_t x[4];
+        for (int i = 0; i < 4; i++) x[i] = operand((int)(rnd() % 7));
+        CPU after[2];
+        for (int by = 0; by < 2; by++) run(&after[by], by, at, f, x, sizeof x);
+        if ((memcmp(after[0].fpr, after[1].fpr, 5 * 8) || cr_get(&after[0]) != cr_get(&after[1])) && wrong++ < 12) {
+            printf("WRONG: fpscr %08x:", f);
+            for (uint32_t i = 0; be32(ram + at + 4 * i) != STOP; i++) printf(" %08x", be32(ram + at + 4 * i));
+            for (int i = 0; i < 5; i++) { uint64_t v[2]; memcpy(v, &after[1].fpr[i], 8), memcpy(v + 1, &after[0].fpr[i], 8); printf("; f%d %016llx, by the interpreter %016llx", i, (unsigned long long)v[0], (unsigned long long)v[1]); }
+            printf("\n");
+        }
+    }
+    printf("%d differ, of 800000\n", wrong);
     return wrong != 0;
 }
