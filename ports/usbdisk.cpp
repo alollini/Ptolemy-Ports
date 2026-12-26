@@ -66,11 +66,12 @@ static void leave(void)			// flushed and closed
 
 // With no disk in the settings: one of a Mac (HFS, HFS+) that is plugged in on USB. udev has looked at it already, and anyone may read
 // what it found. macOS has such disks of its own: there, only the setting.
+#ifdef __linux__
 struct mac_disk { std::string dev, id, name; };
+static bool is_there(const std::string &which) { return !usb_find(which).empty(); }
 static mac_disk find_mac_disk(void)
 {
 	mac_disk m;
-#ifdef __linux__
 	static const std::string root = getenv("PP_USB_ROOT") ? getenv("PP_USB_ROOT") : "";	// the lab's
 	DIR *d = opendir((root + "/sys/class/block").c_str());
 	while (struct dirent *e = d ? readdir(d) : NULL) {
@@ -107,7 +108,6 @@ static mac_disk find_mac_disk(void)
 	}
 	if (d)
 		closedir(d);
-#endif
 	return m;
 }
 static void look(void)
@@ -129,10 +129,14 @@ static void look(void)
 		"Give it to the Mac? The Mac then reads and writes it itself, now and each time that it is plugged in; this computer "
 		"does not use it meanwhile. Eject it in the Mac before you unplug it.";
 	std::lock_guard<std::mutex> g(choosing);
-	plugged = m.name.empty() || !usb_find(m.name).size() ? m.id : m.name;
+	plugged = m.name.empty() || !is_there(m.name) ? m.id : m.name;
 	if (!pp_tell(text.c_str(), 2))
 		seen.clear();					// no window yet
 }
+#else
+static bool is_there(const std::string &) { return true; }
+static void look(void) {}
+#endif
 void pp_usb_answer(int answer)			// host_sdl.c: 1 it goes to the Mac, 2 never ask again
 {
 	std::unique_lock<std::mutex> g(choosing);
@@ -152,7 +156,7 @@ static int follow(void *)
 			looking = chosen.empty();
 			disk = looking || chosen == "none" ? NULL : usb_disk_new(chosen.c_str() + only_read);
 		}
-		if (looking && disk && held < 0 && usb_find(disk->spec).empty())
+		if (looking && disk && held < 0 && !is_there(disk->spec))
 			disk = NULL;				// unplugged: any other may come
 		if (looking && !disk)
 			look();
