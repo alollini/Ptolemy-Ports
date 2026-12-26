@@ -215,6 +215,14 @@ int main(void) {
     call(100003, 3, 2), file(f), w(0), w(0), w(0), w(1), w(0), w(5), w(0), w(2), w(1000000000), w(0), w(0); /* 5 bytes, 2001 */
     CHECK(!ask(0) && !stat(path_here, &s) && s.st_size == 5 && s.st_mtime == 1000000000);
 
+#ifndef __APPLE__
+    snprintf(path_here, sizeof path_here, "%s/lisse\xCC\x81", here_is); /* a file whose accents are apart here: it came from a Mac */
+    CHECK((n = (uint32_t)open(path_here, O_WRONLY | O_CREAT, 0600)) != UINT32_MAX && !close((int)n));
+    CHECK(!find(top, "lisse\xCC\x81") && make(top, "lisse\xCC\x81", 0) == 17);
+    call(100003, 3, 12), file(top), name("lisse\xCC\x81");
+    CHECK(!ask(0) && stat(path_here, &s));
+#endif
+
     CHECK(!make(top, "folder", 1)), d = there;
     for (n = 0; n < 300; n++) {
         snprintf(list, sizeof list, "file %u", n);

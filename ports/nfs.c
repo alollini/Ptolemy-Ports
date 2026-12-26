@@ -388,7 +388,27 @@ static uint32_t get_file(void) {
     return n == 8 && word(p) == MINE ? word(p + 4) : UINT32_MAX;
 }
 static void put_file(uint32_t n) { put(8), put(MINE), put(n); }
-static int get_name(char *to, uint32_t from) { /* 0: a name that no file can have */
+#ifdef __APPLE__
+#define as_here(up, to, name) (void)0
+#else
+static void as_here(uint32_t up, char *to, const char *name) { /* a file that came from a Mac (Dropbox, unar) can have its accents apart here too */
+    char mac[4 * 256];
+    const char *p = up < nodes && strcmp(to, name) ? path(up, to) : "";
+    if (!*p || !access(p, F_OK))
+        return;
+    DIR *d = opendir(path(up, NULL));
+    for (struct dirent *e; d && (e = readdir(d));) {
+        name_for_mac(mac, e->d_name);
+        if (strcmp(mac, name))
+            continue;
+        strcpy(to, e->d_name);
+        break;
+    }
+    if (d)
+        closedir(d);
+}
+#endif
+static int get_name(char *to, uint32_t from, uint32_t up) { /* 0: a name that no file can have; up: its folder */
     char name[1024];
     uint32_t n;
     const uint8_t *p = get_bytes(&n, sizeof name - 1);
@@ -396,7 +416,10 @@ static int get_name(char *to, uint32_t from) { /* 0: a name that no file can hav
     memcpy(name, p + from, n);
     name[n] = 0;
     name_for_here(to, name);
-    return n && strlen(name) == n && !strchr(name, '/');
+    if (!n || strlen(name) != n || strchr(name, '/'))
+        return 0;
+    as_here(up, to, name);
+    return 1;
 }
 static void put_time(struct timespec t) { put((uint32_t)t.tv_sec), put((uint32_t)t.tv_nsec); }
 static int put_attributes(uint32_t n) {
@@ -581,7 +604,7 @@ static uint32_t work(uint32_t procedure) {
         put_changed(h);
         return 0;
     case 3: /* look up a name */
-        if (!get_name(name, 0))
+        if (!get_name(name, 0, h))
             return 22;
         if (!strcmp(name, "."))
             n = h;
@@ -638,7 +661,7 @@ static uint32_t work(uint32_t procedure) {
         return 0;
     case 8: /* new file: 0 or the one there is, 1 only a new one, 2 the same with a number for the caller to know it by */
     case 9: /* new folder */
-        if (!get_name(name, 0))
+        if (!get_name(name, 0, h))
             return 22;
         how = procedure == 8 ? get() : 1;
         c = (struct change){-1, -1, {{0, UTIME_OMIT}, {0, UTIME_OMIT}}};
@@ -658,7 +681,7 @@ static uint32_t work(uint32_t procedure) {
         return 0;
     case 12: /* remove a file */
     case 13: /* remove a folder */
-        if (!get_name(name, 0))
+        if (!get_name(name, 0, h))
             return 22;
         p = path(h, name);
         if (procedure == 12 && outside && is_view(h, name) && !access(written(h, name + 2, 0), F_OK))
@@ -675,9 +698,9 @@ static uint32_t work(uint32_t procedure) {
         put_changed(h);
         return 0;
     case 14: /* rename */
-        n = !get_name(name, 0);
+        n = !get_name(name, 0, h);
         how = get_file();
-        if (n || !get_name(to, 0))
+        if (n || !get_name(to, 0, how))
             return 22;
         if (how >= nodes || !node[how].name)
             return STALE;
@@ -758,7 +781,7 @@ static int answer(void) {
     else if (program == 100005 && procedure == 1) { /* mount: a volume by its name, or the first there is */
         char name[LONG], there[LONG];
         uint32_t v = 0;
-        get_name(name, 1);
+        get_name(name, 1, UINT32_MAX);
         while (v < VOLUMES && (name_for_here(there, volume[v].name), !*volume[v].name || strcmp(name, there)))
             v++;
         for (n = 0; v == VOLUMES && n < VOLUMES; n++)
