@@ -223,6 +223,7 @@ static void emit_call(X64Buf *b, void (*fn)(void)) { /* Linux' way of handing ov
     x64_emit8(b, 0xFF);
     x64_emit8(b, 0xD3);
 }
+#define PP_SUM_EXACT(b) (emit_call(b, sum_exact), x64_test_rr32(b, X64_RDX, X64_RDX)) /* xmm0 = xmm2 + xmm1: then "zero" if nothing is lost */
 static size_t emit_first_inexact(X64Buf *b, int xo5, int xa, int xb, int xc, int32_t sign64, int32_t jit_tmp) {
     size_t other = x64_jcc_rel32(b, X64_CC_NZ);
     int sum = xo5 == 20 || xo5 == 21, quotient = xo5 == 18, product = xo5 == 25;

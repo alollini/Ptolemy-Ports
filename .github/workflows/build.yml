@@ -1,7 +1,7 @@
 # Ptolemy-Ports: the only workflow. Started by hand ("Run workflow", Alex alone): a push builds nothing.
 # One Linux machine makes the Linux and Windows programs, an Intel Mac makes the Mac one; then each starts on its own
 # system (ports/smoke.sh). With "publish" ticked, those that started become the release named in ports/version.h.
-# "m4" makes a trial for Apple silicon instead, never a release.
+# "m4" makes the program for Apple silicon alone, without a release.
 name: build
 
 on:
@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       m4:
-        description: 'Only the trial for the Mac mini M4 (for Alex, never published)'
+        description: 'Only the program for Apple silicon (nothing is published)'
         type: boolean
         default: false
 
@@ -122,7 +122,7 @@ jobs:
           retention-days: 3
 
   m4: # Ptolemy itself for Apple silicon, with our folders and disks: ports/m4/build.sh
-    if: ${{ inputs.m4 && !inputs.sign }}
+    if: ${{ !inputs.sign }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -133,7 +133,7 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
           ditto /tmp/sdl/SDL2.framework /tmp/SDL2.framework
           hdiutil detach /tmp/sdl
-      - name: Ptolemy for the M4
+      - name: Apple silicon
         run: ports/m4/build.sh /tmp/SDL2.framework out
       - uses: actions/upload-artifact@v7
         with:
@@ -142,7 +142,7 @@ jobs:
           retention-days: 3
 
   release:
-    needs: [linux-windows, windows-start, macos]
+    needs: [linux-windows, windows-start, macos, m4] # one that fails keeps no other from being published
     if: ${{ !cancelled() && inputs.publish && !inputs.sign && !inputs.m4 }}
     runs-on: ubuntu-24.04
     permissions:
@@ -161,6 +161,7 @@ jobs:
           LINUX: ${{ needs.linux-windows.result }}
           WINDOWS: ${{ needs.windows-start.result }}
           MACOS: ${{ needs.macos.result }}
+          M4: ${{ needs.m4.result }}
         run: ports/publish.sh out
       - name: Answer the issues that this version is about
         if: ${{ needs.windows-start.result == 'success' }} # they speak of the Windows program

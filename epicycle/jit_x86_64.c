@@ -3427,7 +3427,7 @@ static void emit_stubs(X64Ctx *ctx) {
                     x64_movq_rx(b, X64_RDX, X64_XMM0);
                     x64_mov_rr32(b, X64_RSI, X64_RDX);
                     x64_and_ri32(b, X64_RSI, 0x1FFFFFFF);
-                    jf[n_jf++] = x64_jcc_rel32(b, X64_CC_Z);
+                    size_t j_whole = x64_jcc_rel32(b, X64_CC_Z);
                     x64_cmp_ri32(b, X64_RSI, 0x10000000);
                     jf[n_jf++] = x64_jcc_rel32(b, X64_CC_E);
                     x64_mov_rr64(b, X64_RCX, X64_RDX);
@@ -3465,6 +3465,44 @@ static void emit_stubs(X64Ctx *ctx) {
                     if (rc)
                         emit_fp_rc1(b);
                     jok_list[n_jok++] = x64_jmp_rel32(b);
+#ifdef PP_SUM_EXACT
+                    if (xo5 == 20 || xo5 == 21) {
+                        /* Ptolemy-Ports: the double's last bits are 0: a single, if the sum lost nothing. So does each whole number
+                         * become a float in the compilers of the time (fsubs with 2^52): 350 million in one filter of Photoshop. */
+                        x64_patch_rel32(b, j_whole, b->p);
+                        x64_movaps_xx(b, X64_XMM1, xb);
+                        x64_movaps_xx(b, X64_XMM2, xa);
+                        if (xo5 == 20)
+                            x64_xorpd_xm(b, X64_XMM1, X64_R12, SHARED_OFF(vmx) + (int32_t)offsetof(X64VmxConsts, sign64));
+                        PP_SUM_EXACT(b);
+                        jf[n_jf++] = x64_jcc_rel32(b, X64_CC_NZ);
+                        x64_movq_rx(b, X64_RCX, X64_XMM0);
+                        x64_mov_ri32(b, X64_R11, 0x02000); /* zero */
+                        x64_mov_ri32(b, X64_RDX, 0x12000);
+                        x64_mov_rr64(b, X64_RSI, X64_RCX);
+                        x64_shl_ri64(b, X64_RSI, 1);
+                        size_t j_zero = x64_jcc_rel32(b, X64_CC_Z);
+                        x64_shr_ri64(b, X64_RSI, 53);
+                        x64_sub_ri32(b, X64_RSI, 897);
+                        x64_cmp_ri32(b, X64_RSI, 1150 - 897);
+                        jf[n_jf++] = x64_jcc_rel32(b, X64_CC_A);
+                        x64_mov_ri32(b, X64_R11, 0x04000);
+                        x64_mov_ri32(b, X64_RDX, 0x08000);
+                        x64_patch_rel32(b, j_zero, b->p);
+                        x64_test_rr64(b, X64_RCX, X64_RCX);
+                        x64_cmovcc_rr32(b, X64_CC_S, X64_R11, X64_RDX);
+                        x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(fpscr));
+                        x64_and_ri32(b, X64_RAX, ~0x0007F000);
+                        x64_or_rr32(b, X64_RAX, X64_R11);
+                        x64_mov_mr32(b, X64_RBP, CPU_OFF(fpscr), X64_RAX);
+                        x64_mov_mi32(b, X64_RBP, CPU_OFF(fs_kind), 0);
+                        x64_movaps_xx(b, xd, X64_XMM0);
+                        if (rc)
+                            emit_fp_rc1(b);
+                        jok_list[n_jok++] = x64_jmp_rel32(b);
+                    } else
+#endif
+                        jf[n_jf++] = j_whole;
                 }
             } else {
                 x64_patch_rel32(b, st->fp_j_hot_range, b->p);

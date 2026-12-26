@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Ptolemy-Ports: the trial for Apple silicon (build.sh): the window is upstream's, in Cocoa; here is what host_sdl.c does elsewhere,
+/* Ptolemy-Ports: the program for Apple silicon (build.sh): the window is upstream's, in Cocoa; here is what host_sdl.c does elsewhere,
  * as far as it is needed. SDL only shows the settings, before the start: its hold on the application would take the Quit command. */
 #import <Cocoa/Cocoa.h>
 #include "../m4.h"
@@ -11,7 +11,7 @@ static void show(const char *text) {
     NSRange at = [all rangeOfString:@"\n$ "];
     NSString *command = at.length ? [[all substringFromIndex:at.location + 3] componentsSeparatedByString:@"\n"][0] : nil;
     NSAlert *box = [[NSAlert alloc] init];
-    box.messageText = @"Ptolemy-Ports M4";
+    box.messageText = @"Ptolemy-Ports";
     box.informativeText = all;
     if (command)
         [box addButtonWithTitle:@"Copy the command"];

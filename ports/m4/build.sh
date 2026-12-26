@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# build.sh SDL2.framework FOLDER - on an Apple silicon Mac with Xcode: the trial for Alex's Mac mini M4, never a release.
+# build.sh SDL2.framework FOLDER - on an Apple silicon Mac with Xcode: the program for Apple silicon.
 # It is Ptolemy itself, dadanobel's engine and window (Metal, the Mac's own hypervisor), with what Ptolemy-Ports adds before and
 # beside it: the settings, the shared folders, the USB disk, the history. A name, settings and preferences of its own: it reads and
 # writes nothing of Ptolemy's. The engine is made by upstream's own script, tools/build-optics.sh, with ports/machine.c, block.c
@@ -8,7 +8,7 @@
 set -euo pipefail
 SDL=$(cd "$1" && pwd); mkdir -p "$2"; OUT=$(cd "$2" && pwd)
 cd "$(dirname "$0")/../.."; O=build/m4; rm -rf $O; mkdir -p $O/include
-NAME="Ptolemy-Ports M4"; V=$(sed -n 's/.*PP_VERSION "\(.*\)".*/\1/p' ports/version.h)
+V=$(sed -n 's/.*PP_VERSION "\(.*\)".*/\1/p' ports/version.h); NAME="Ptolemy-Ports $V Apple silicon"
 export MACOSX_DEPLOYMENT_TARGET=15.0
 [ "$(uname -m)" = arm64 ] || { echo "an Apple silicon Mac is needed"; exit 1; }
 
@@ -22,7 +22,7 @@ done
 clang -fobjc-arc -O2 -Wall -Wextra $S -c ports/m4/m4.m -o $O/m4.o; OURS="$OURS $O/m4.o"
 
 # The list of recent images is in Ptolemy's own preferences: here in ours.
-sed 's/org\.ptolemy\.experimental/io.github.alollini.ptolemy-ports-m4/' include/guest_window_macos.h > $O/include/guest_window_macos.h
+sed 's/org\.ptolemy\.experimental/io.github.alollini.ptolemy-ports-arm/' include/guest_window_macos.h > $O/include/guest_window_macos.h
 sed -e 's/ -Werror//g' -e 's/-Iinclude/-Ibuild\/m4\/include -Iinclude/g' \
 	-e 's#-c "src/$unit.c" -o "$D/$unit.o" -pthread#-c "$(pp_unit $unit)" -o "$D/$unit.o" -pthread#' \
 	-e 's#^set -eu$#set -eu; pp_unit() { case $1 in block) echo ports/block.c ;; net_user) echo ports/net.c ;; *) echo "src/$1.c" ;; esac; }#' \
@@ -36,12 +36,12 @@ PP_OURS="$OURS -F$(dirname "$SDL") -framework SDL2 -Wl,-rpath,@executable_path/.
 	OPTICS_NO_TESTS=1 O=$O/optics OUT=$O/program sh $O/engine.sh
 
 APP="$O/$NAME/$NAME.app"; A="$APP/Contents"; mkdir -p "$A/MacOS" "$A/Resources" "$A/Frameworks"
-sed -e "s/@VERSION@/$V/;s/@NUMBER@/${V#p}/" -e 's/<string>Ptolemy-Ports</<string>Ptolemy-Ports M4</;s/alollini.ptolemy-ports</alollini.ptolemy-ports-m4</' \
+sed -e "s/@VERSION@/$V/;s/@NUMBER@/${V#p}/" -e 's/<string>Ptolemy-Ports</<string>Ptolemy-Ports Apple silicon</;s/alollini.ptolemy-ports</alollini.ptolemy-ports-arm</' \
 	-e 's/<string>10.13</<string>15.0</' ports/package/Info.plist > "$A/Info.plist"
 cp $O/program "$A/MacOS/ptolemy-ports"; cp ports/openbios-ppc ports/icon/ptolemy-ports.icns "$A/Resources/"
 ditto --arch arm64 "$SDL" "$A/Frameworks/SDL2.framework"; rm -rf "$A/Frameworks/SDL2.framework/Versions/A/Headers" "$A/Frameworks/SDL2.framework/Headers"
-cp LICENSE "$O/$NAME/LICENSE.txt"; cp ports/m4/LISEZ-MOI.txt "$O/$NAME/"
+cp LICENSE "$O/$NAME/LICENSE.txt"; sed "s/@VERSION@/$V/" ports/m4/README.txt > "$O/$NAME/README.txt"
 codesign --force --sign - "$A/Frameworks/SDL2.framework"
 codesign --force --sign - --entitlements epicycle/hv.entitlements "$APP"
 codesign --verify --deep --strict "$APP"
-ditto -c -k --keepParent "$O/$NAME" "$OUT/Ptolemy-Ports-M4-$V.zip"; ls -l "$OUT"
+ditto -c -k --keepParent "$O/$NAME" "$OUT/Ptolemy-Ports-$V-macOS-apple-silicon.zip"; ls -l "$OUT"

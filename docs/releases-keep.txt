@@ -1,4 +1,4 @@
-# Releases kept on GitHub's release page besides the newest one: versions
+# Releases kept on GitHub's release page besides the two newest: versions
 # that proved good for work on someone's machine (Alex's rule, as SSS). The
 # workflow deletes every other release; git tags and sources stay.
 # One tag per line, with why, for example:

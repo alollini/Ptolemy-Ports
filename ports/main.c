@@ -31,14 +31,14 @@ extern int pt_jit_count; /* exec_backend.h */
 
 int pt_engine_main(int argc, char **argv);
 void pp_counters_end(void); /* translator.c */
-#ifdef PP_M4 /* the trial for Apple silicon: m4/build.sh */
+#ifdef PP_M4 /* the program for Apple silicon: m4/build.sh */
 #include "m4.h"
-#define M4_NAME " M4"
+#define M4_NAME " Apple silicon"
 /* Ptolemy's own engine, as its program starts it */
 static void m4_engine(void) {
     static const char *const like[][2] = {{"PT_POINTER_V2", "1"}, {"PT_R1_UX", "1"}, {"PT_PRODUCT_UI", "1"}, {"PT_FIT", "1"},
                                           {"PT_CAMERA", "0"}, {"PT_ANTIKYTHERA", "1"}, {"PT_UPDATE_OFFER", "0"},
-                                          {"PT_MACHINE_NAME", "Ptolemy-Ports M4"}};
+                                          {"PT_MACHINE_NAME", "Ptolemy-Ports"}};
     char cache[PATH_MAX + 32];
     for (unsigned i = 0; i < sizeof like / sizeof *like; i++)
         setenv(like[i][0], like[i][1], 0);
@@ -88,6 +88,11 @@ static void find_settings(const char *base) {
     const char *home = getenv("HOME");
 #ifdef __APPLE__
     snprintf(folder, sizeof folder, "%s/Library/Application Support/Ptolemy-Ports" M4_NAME "/", home ? home : ".");
+#ifdef PP_M4 /* the first trial's name, of 26 Dec */
+    snprintf(settings, sizeof settings, "%s/Library/Application Support/Ptolemy-Ports M4", home ? home : ".");
+    if (access(folder, F_OK))
+        rename(settings, folder);
+#endif
 #else
     snprintf(folder, sizeof folder, "%s/.config", home ? home : ".");
     mkdir(folder, 0700);
