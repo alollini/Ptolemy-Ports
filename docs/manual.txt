@@ -352,11 +352,15 @@ Windows, Ptolemy Tools' channel (p5): a socket with a name does not exist
   in every Windows; here one of 127.0.0.1, which hangs up on any program but
   this one (compat/win/pp_win.c).
 
-The trial for the Mac mini M4 (ports/m4, orders of 25 Dec): Ptolemy itself,
+The program for Apple silicon (ports/m4; a trial on 25 Dec, in each release
+  since p6: Alex, 26 Dec): Ptolemy itself,
   engine and Metal window untouched, with our settings, folders, USB disk
   and history before and beside it, under its own name, settings and icon.
-  Made by "m4" in Run workflow, never in a release. If it proves good, it is
-  offered to dadanobel, with a text that Alex has approved; nothing before.
+  If it proves good, it is offered to dadanobel, with a text that Alex has
+  approved; nothing before. Its mouse is Ptolemy's: Alex wants ours. Next
+  (p7): our own window there too, that is the Intel Mac's program with
+  upstream's engine for ARM (epicycle/jit.c, hvf.c) in the place of
+  translator.c and nohv.c; the same ARM base then serves the Pi 5.
   build.sh runs upstream's own build script with three of its files replaced
   by ours, and stops if that script has changed. SDL shows the settings, then
   the program starts itself again without SDL, which would keep Command-Q.
@@ -426,7 +430,9 @@ machine and the Mac program on an Intel Mac, starts each on its own system
 publishes those that started; a system that failed is named in the release
 and nothing else waits for it. A release is never replaced: next number.
 Older releases go, except those in docs/releases-keep.txt; tags stay.
-"m4" ticked: only the trial for Alex's Mac mini M4, kept 3 days.
+"m4" ticked: only the program for Apple silicon, kept 3 days. A release has
+four programs; one that fails keeps no other back, its notes say so. The two
+newest releases stay on GitHub, and those named in docs/releases-keep.txt.
 The version's tag is signed, "Verified" on GitHub (ports/sign-tag.sh): the
 secret SIGNING_KEY, the same key as in Alex's three other repositories, on
 his Mac mini M4: ~/.ssh/github_ci_signature. "sign" ticked in Run workflow:
@@ -683,6 +689,14 @@ left to the interpreter (op, xo as in the PowerPC books).
   window sent at once, half were lost. machine.c lets them wait in the
   queue; the card asks again each time the guest has made room. A smaller
   window is no cure: Tiger answers every eighth packet only.
+- fsubs and fadds with operands that are not singles (p6): each whole number
+  becomes a float so (2^52 + n, less 2^52), and the result, a single
+  already, went to C each time: 360 million times in Focus Fixer. Now, if
+  the sum lost nothing (sum_exact), it is done in place. The counters say
+  it: "FP helper exits", in log.txt with "jitcounters". What is left in
+  that filter: half in Tiger's own FFT (libvDSP, AltiVec): each vmaddfp
+  turns its bytes four times and looks at its three operands: the next
+  thing to make faster (keep the vectors turned; look at the result only).
 - lswi, stswi: a page that they alone touch was never remembered: 424 ns
   each time (Gaia, 25 Dec). It is now, after the instruction and not after
   a fault: the translation is off then, and the table would get a wrong
@@ -729,6 +743,9 @@ left to the interpreter (op, xo as in the PowerPC books).
   there is one (IOAccelFindAccelerator), and the kernel answers with all it
   knows of the card, in XML: 1 ms, two thirds of a small update. special.h
   knows this function by its first instructions and says "no" at once.
+- A file whose accents are apart on this computer too (it came from a Mac:
+  Dropbox, unar) was listed, then not found: the name is asked for in one
+  piece first, then looked for in its folder (nfs.c, as_here).
 - NFS numbers of files must not serve twice: the client remembers what each
   one was. A new folder is a new "era" (nfs.c).
 - Windows: a name cannot end with a dot or a space, nor have :"*<>?|\ in it:
@@ -804,6 +821,13 @@ here also gives the workflow and any secret kept in the repository.
   real Windows PC, a real Intel Mac, a real USB disk with this program (its
   piece works in SSS), the files for work on a real Mac (tried with a
   stand-in for its functions). Classic works (Alex); the lab has none.
+- Classic after Tiger (Alex, 26 Dec; his curiosity, after 1.0): Leopard's
+  kernel still has Classic's part (osfmk/ppc/PseudoKernel.c is in Apple's
+  xnu-1228.15.4, and in 10.6's 1456.1.26). What is missing is in closed
+  code: ApplicationServices has lost _CPSStartClassicServices and others
+  (MacRumors, thread 2319762: the panel and the starter run in 10.5.8, then
+  it crashes). 35 to 45 % by answering these calls ourselves; 10.6 to 10.8
+  on PowerPC, under 10 %. No gain for his work: Tiger is the lightest.
 - The clock: log.txt says what a look at the system's costs, 20 to 40 ns is
   well; much more means a slow one (HPET), and Tiger slower with it.
 - Pi 5: speed not known before softmmu runs there.
