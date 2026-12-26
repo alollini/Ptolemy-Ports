@@ -576,6 +576,12 @@ left to the interpreter (op, xo as in the PowerPC books).
   translator's own tables (p5). Classic changes between its 68k emulator and
   PowerPC by traps in a table, each of which begins a block: Gaia's 61 us.
   Now such a block exists and only leaves; tw and twi are translated.
+- The make of a Mac is of 2006 (GNU 3.81): of two pattern rules that fit it
+  takes the first, not the closest. ports/gl was compiled there by the rule
+  of the settings window, and p5 came out without its Mac program. Files
+  with a rule of their own are named in it. Before a push that carries a
+  version: "make -n TARGET=x86_64-apple-darwin" with a 3.81 built in the lab
+  must give the same commands as ours.
 - The translator keeps code until the system says "this is code" (icbi); a
   real G4 has room for 32 KB of it and forgets by itself. Tiger flushes what
   it reads from a disk, not an empty page that a program then fills. One
@@ -762,6 +768,8 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-26  p6: p5 with its Mac program (p5 was published on 26 Dec for
+            Linux and Windows only). The 3D card with RAVEOGL goes to p7.
 2026-12-25  p5, after ORCHESTRE 005 of Coordination: one engine with SSS and
             the real G4's results; clipboard; several folders with a disk's
             icon, two kinds; USB disk; history; the computer's disk full;
