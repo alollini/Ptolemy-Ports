@@ -1392,6 +1392,9 @@ static inline void x64_pmaxsw_xx(X64Buf *b, int d, int s) { x64_sse_xx(b, 0x66, 
 static inline void x64_pminsb_xx(X64Buf *b, int d, int s) { x64_sse38_xx(b, 0x38, d, s); }
 static inline void x64_pminsd_xx(X64Buf *b, int d, int s) { x64_sse38_xx(b, 0x39, d, s); }
 static inline void x64_pminuw_xx(X64Buf *b, int d, int s) { x64_sse38_xx(b, 0x3A, d, s); }
+static inline void x64_pmaddubsw_xx(X64Buf *b, int d, int s) { x64_sse38_xx(b, 0x04, d, s); }
+static inline void x64_pabsb_xx(X64Buf *b, int d, int s) { x64_sse38_xx(b, 0x1C, d, s); }
+static inline void x64_pabsw_xx(X64Buf *b, int d, int s) { x64_sse38_xx(b, 0x1D, d, s); }
 static inline void x64_pminud_xx(X64Buf *b, int d, int s) { x64_sse38_xx(b, 0x3B, d, s); }
 static inline void x64_pmaxsb_xx(X64Buf *b, int d, int s) { x64_sse38_xx(b, 0x3C, d, s); }
 static inline void x64_pmaxsd_xx(X64Buf *b, int d, int s) { x64_sse38_xx(b, 0x3D, d, s); }

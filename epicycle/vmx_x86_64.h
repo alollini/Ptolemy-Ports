@@ -238,6 +238,30 @@ static inline void emit_vmx_accum_bad_f32(X64Buf *b, int reg, int bad_acc, int t
     x64_por_xx(b, bad_acc, t1);
 }
 
+/* Ptolemy-Ports: which lanes of an addition or a multiplication are not ordinary, in one look for all of its operands and its result.
+ * A number that is not finite makes a result that is not: the result alone tells. A subnormal does not: least keeps, of all that
+ * is shown to it, the smallest |x| - 1 without its sign, which a zero makes the largest there is. */
+static inline void vmx_least(X64Buf *b, int least, int reg, int t, int first) {
+    int to = first ? least : t;
+    if (to != reg)
+        x64_movdqa_xx(b, to, reg);
+    x64_pand_xm(b, to, X64_R12, VMX_CONST_OFF(abs32_le));
+    x64_pcmpeqd_xx(b, X64_XMM5, X64_XMM5);
+    x64_paddd_xx(b, to, X64_XMM5);
+    if (!first)
+        x64_pminud_xx(b, least, t);
+}
+static inline void vmx_not_ordinary(X64Buf *b, int least, int result, int t) { /* XMM5: the lanes; the result is shown too */
+    vmx_least(b, least, result, t, 0);
+    x64_movdqa_xm(b, X64_XMM5, X64_R12, VMX_CONST_OFF(small32_le));
+    x64_pminud_xx(b, X64_XMM5, least);
+    x64_pcmpeqd_xx(b, X64_XMM5, least);
+    x64_movdqa_xx(b, t, result);
+    x64_pand_xm(b, t, X64_R12, VMX_CONST_OFF(abs32_le));
+    x64_pcmpgtd_xm(b, t, X64_R12, VMX_CONST_OFF(max_fin32_le));
+    x64_por_xx(b, X64_XMM5, t);
+}
+
 /* reg = mask ? src : reg (bitwise). Clobbers `mask`. */
 static inline void vmx_blend_mask(X64Buf *b, int reg, int src, int mask) {
     x64_pand_xx(b, src, mask);
@@ -1557,20 +1581,21 @@ static int vmx_translate_op4_body(X64Ctx *ctx, uint32_t in) {
         st->insn = in;
         x64_pshufb_xm(b, X64_XMM0, X64_R12, VMX_CONST_OFF(rev32));
         x64_pshufb_xm(b, X64_XMM1, X64_R12, VMX_CONST_OFF(rev32));
-        x64_pxor_xx(b, X64_XMM5, X64_XMM5);
-        emit_vmx_accum_bad_f32(b, X64_XMM0, X64_XMM5, X64_XMM2, X64_XMM3);
-        emit_vmx_accum_bad_f32(b, X64_XMM1, X64_XMM5, X64_XMM2, X64_XMM3);
+        if (xo == 0x00a || xo == 0x04a) {
+            vmx_least(b, X64_XMM2, X64_XMM0, X64_XMM3, 1);
+            vmx_least(b, X64_XMM2, X64_XMM1, X64_XMM3, 0);
+            if (xo == 0x00a) x64_addps_xx(b, X64_XMM0, X64_XMM1);
+            else x64_subps_xx(b, X64_XMM0, X64_XMM1);
+            vmx_not_ordinary(b, X64_XMM2, X64_XMM0, X64_XMM3);
+        } else {
+            x64_pxor_xx(b, X64_XMM5, X64_XMM5);
+            emit_vmx_accum_bad_f32(b, X64_XMM0, X64_XMM5, X64_XMM2, X64_XMM3);
+            emit_vmx_accum_bad_f32(b, X64_XMM1, X64_XMM5, X64_XMM2, X64_XMM3);
+        }
         x64_ptest_xx(b, X64_XMM5, X64_XMM5);
         st->jcc1 = x64_jcc_rel32(b, X64_CC_NZ);
 
         if (xo == 0x00a || xo == 0x04a) {
-            if (xo == 0x00a) x64_addps_xx(b, X64_XMM0, X64_XMM1);
-            else x64_subps_xx(b, X64_XMM0, X64_XMM1);
-            x64_pxor_xx(b, X64_XMM5, X64_XMM5);
-            emit_vmx_accum_bad_f32(b, X64_XMM0, X64_XMM5, X64_XMM2, X64_XMM3);
-            x64_ptest_xx(b, X64_XMM5, X64_XMM5);
-            st->has_jcc2 = 1;
-            st->jcc2 = x64_jcc_rel32(b, X64_CC_NZ);
         } else if (xo == 0x40a) { /* vmaxfp preserving +-0.0f: (a & b on zeros) */
             x64_movdqa_xx(b, X64_XMM2, X64_XMM0);
             x64_maxps_xx(b, X64_XMM0, X64_XMM1);
@@ -1797,7 +1822,7 @@ static int vmx_translate_op4_body(X64Ctx *ctx, uint32_t in) {
         int xc = vr_read(ctx, (int)creg);
         int xd = vr_write(ctx, (int)d);
         X64Stub *st = NULL;
-        size_t j_slow1 = 0, j_slow2 = 0;
+        size_t j_slow = 0;
         if (!b->has_fma3) {
             st = add_stub(ctx, STUB_VMX_HELPER);
             st->insn = in;
@@ -1809,15 +1834,14 @@ static int vmx_translate_op4_body(X64Ctx *ctx, uint32_t in) {
         x64_pshufb_xm(b, X64_XMM1, X64_R12, VMX_CONST_OFF(rev32));
         x64_pshufb_xm(b, X64_XMM2, X64_R12, VMX_CONST_OFF(rev32));
 
-        x64_pxor_xx(b, X64_XMM5, X64_XMM5);
-        emit_vmx_accum_bad_f32(b, X64_XMM0, X64_XMM5, X64_XMM3, X64_XMM4);
-        emit_vmx_accum_bad_f32(b, X64_XMM1, X64_XMM5, X64_XMM3, X64_XMM4);
-        emit_vmx_accum_bad_f32(b, X64_XMM2, X64_XMM5, X64_XMM3, X64_XMM4);
-        x64_ptest_xx(b, X64_XMM5, X64_XMM5);
-        if (st)
+        if (st) { /* its registers are all needed: the operands first */
+            x64_pxor_xx(b, X64_XMM5, X64_XMM5);
+            emit_vmx_accum_bad_f32(b, X64_XMM0, X64_XMM5, X64_XMM3, X64_XMM4);
+            emit_vmx_accum_bad_f32(b, X64_XMM1, X64_XMM5, X64_XMM3, X64_XMM4);
+            emit_vmx_accum_bad_f32(b, X64_XMM2, X64_XMM5, X64_XMM3, X64_XMM4);
+            x64_ptest_xx(b, X64_XMM5, X64_XMM5);
             st->jcc1 = x64_jcc_rel32(b, X64_CC_NZ);
-        else
-            j_slow1 = x64_jcc_rel32(b, X64_CC_NZ);
+        }
 
         if (b->has_fma3) {
             if (low == 46) {
@@ -1826,10 +1850,15 @@ static int vmx_translate_op4_body(X64Ctx *ctx, uint32_t in) {
                 x64_vfmsub213ps_xxx(b, X64_XMM0, X64_XMM2, X64_XMM1);
                 x64_pxor_xm(b, X64_XMM0, X64_R12, VMX_CONST_OFF(sign32));
             }
-            x64_pxor_xx(b, X64_XMM5, X64_XMM5);
-            emit_vmx_accum_bad_f32(b, X64_XMM0, X64_XMM5, X64_XMM3, X64_XMM4);
+            /* after it: without FMA3 it is a call that needs XMM3 to XMM5 (ports/fma.h) */
+            x64_movdqa_xx(b, X64_XMM3, xa);
+            x64_pshufb_xm(b, X64_XMM3, X64_R12, VMX_CONST_OFF(rev32));
+            vmx_least(b, X64_XMM3, X64_XMM3, X64_XMM4, 1);
+            vmx_least(b, X64_XMM3, X64_XMM1, X64_XMM4, 0);
+            vmx_least(b, X64_XMM3, X64_XMM2, X64_XMM4, 0);
+            vmx_not_ordinary(b, X64_XMM3, X64_XMM0, X64_XMM4);
             x64_ptest_xx(b, X64_XMM5, X64_XMM5);
-            j_slow2 = x64_jcc_rel32(b, X64_CC_NZ);
+            j_slow = x64_jcc_rel32(b, X64_CC_NZ);
             x64_movdqa_xx(b, X64_XMM3, X64_XMM0);
         } else {
             x64_cvtps2pd_xx(b, X64_XMM3, X64_XMM0);
@@ -1877,8 +1906,7 @@ static int vmx_translate_op4_body(X64Ctx *ctx, uint32_t in) {
             /* Inf/NaN/denormal lanes: full vec_float semantics inline (NJ flush, default NaN 0x7fc00000, first NaN
              * input of a, b, c quieted). */
             size_t j_fast = x64_jmp_rel32(b);
-            x64_patch_rel32(b, j_slow1, b->p);
-            x64_patch_rel32(b, j_slow2, b->p);
+            x64_patch_rel32(b, j_slow, b->p);
             x64_movdqa_xx(b, X64_XMM0, xa);
             x64_movdqa_xx(b, X64_XMM1, xb);
             x64_movdqa_xx(b, X64_XMM2, xc);
@@ -1922,6 +1950,36 @@ static int vmx_translate_op4_body(X64Ctx *ctx, uint32_t in) {
         x64_movdqa_xx(b, xd, X64_XMM3);
         if (st)
             st->resume = b->p;
+        ctx->insns++;
+        return 0;
+    }
+
+    /* vsum4ubs (0x608): in each word, a's four bytes and b's word, no more than 0xffffffff (then C, which sets VSCR's SAT) */
+    if (xo == 0x608u && b->has_ssse3 && b->has_sse41 && ctx->nstubs < X64_MAX_STUBS) {
+        int xa = vr_read(ctx, (int)a);
+        int xb = vr_read(ctx, (int)breg);
+        x64_movdqa_xx(b, X64_XMM0, xa);
+        x64_movdqa_xx(b, X64_XMM1, xb);
+        int slot_d = -1;
+        int xd = vr_write_nodirty(ctx, (int)d, &slot_d);
+        X64Stub *st = add_stub(ctx, STUB_VMX_HELPER);
+        st->insn = in;
+        x64_pcmpeqd_xx(b, X64_XMM2, X64_XMM2);
+        x64_pabsw_xx(b, X64_XMM3, X64_XMM2); /* ones, in halves and in bytes */
+        x64_pabsb_xx(b, X64_XMM2, X64_XMM2);
+        x64_pmaddubsw_xx(b, X64_XMM0, X64_XMM2);
+        x64_pmaddwd_xx(b, X64_XMM0, X64_XMM3);
+        x64_pshufb_xm(b, X64_XMM1, X64_R12, VMX_CONST_OFF(rev32));
+        x64_paddd_xx(b, X64_XMM0, X64_XMM1);
+        x64_movdqa_xx(b, X64_XMM2, X64_XMM0); /* a sum smaller than b has gone round */
+        x64_pminud_xx(b, X64_XMM2, X64_XMM1);
+        x64_pxor_xx(b, X64_XMM2, X64_XMM1);
+        x64_ptest_xx(b, X64_XMM2, X64_XMM2);
+        st->jcc1 = x64_jcc_rel32(b, X64_CC_NZ);
+        x64_pshufb_xm(b, X64_XMM0, X64_R12, VMX_CONST_OFF(rev32));
+        x64_movdqa_xx(b, xd, X64_XMM0);
+        ctx->vr_slot_dirty[slot_d] = 1;
+        st->resume = b->p;
         ctx->insns++;
         return 0;
     }

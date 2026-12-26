@@ -107,6 +107,7 @@ typedef struct {
     _Alignas(16) uint8_t exp32_le[16];
     _Alignas(16) uint8_t min_norm32_le[16];
     _Alignas(16) uint8_t max_fin32_le[16];
+    _Alignas(16) uint8_t small32_le[16]; /* the largest subnormal, less one: vmx_small */
     _Alignas(16) uint8_t fma_tie_mask[16];
     _Alignas(16) uint8_t fma_tie_val[16];
     _Alignas(16) uint8_t lvsl_base[16];
@@ -158,6 +159,7 @@ static inline void pt_x64_init_vmx_consts(X64VmxConsts *v) {
         memcpy(v->exp32_le + 4 * i, &e32, 4);
         memcpy(v->min_norm32_le + 4 * i, &mn32, 4);
         memcpy(v->max_fin32_le + 4 * i, &mf32, 4);
+        memcpy(v->small32_le + 4 * i, &(uint32_t){0x007FFFFEu}, 4);
         memcpy(v->mask16_lo + 4 * i, &m16, 4);
         memcpy(v->two16_f32 + 4 * i, &t16, 4);
         memcpy(v->two31_f32 + 4 * i, &t31, 4);
