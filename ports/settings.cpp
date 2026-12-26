@@ -18,7 +18,7 @@ static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "fa
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
 	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"},
-	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"jit", "true"}, {"jitcounters", "false"}, {"settingsatstart", ""}};
+	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"cpus", "1"}, {"jit", "true"}, {"jitcounters", "false"}, {"settingsatstart", ""}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
 static const char *PrefsFindString(const char *name, int i = 0) { return i || now[name].empty() ? NULL : now[name].c_str(); }
@@ -298,6 +298,13 @@ void pane_of_machine(void)
 	combo_int("##ramsize", "ramsize", memory, 5, em(8), "Mac OS X 10.4 is at ease with 1.5 GB", "%d MB");
 	label("Processor:");
 	combo_text("##cpu", "cpu", cpus, 4, em(14), NULL);
+	if (now["cpu"] != "750") {
+		bool two = now["cpus"] == "2";
+		if (ImGui::Checkbox("Two processors", &two))
+			now["cpus"] = two ? "2" : "1";
+		text("A double G4: two programs at once, or Photoshop's filters, up to twice as fast. It takes two cores of this computer when "
+			"both work, and a little more electricity at rest.");
+	}
 	ImGui::SeparatorText("Program");
 	check("Translate the processor's code", "jit", false, "Off: one instruction after the other, 50 times slower, to compare when something goes wrong");
 	check("Count what the translator does, for log.txt", "jitcounters", false, "For a measure: at the end of the session, how often it came back to "

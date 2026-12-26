@@ -106,51 +106,81 @@ static void pp_signal(PtEvent *e);
 /* The G4's alarm: the next time that it, or a device, needs its attention. Upstream has a thread that sleeps until then and
  * wakes the G4's; and it is itself woken each time the alarm is set. That is three wake-ups for one, on two cores, a thousand
  * times a second with a Mac at rest. Here the G4's thread sleeps until its own alarm; while it works, the system's timer
- * interrupts it, where it is. That thread stays, asleep, for the end, and for a second G4. */
+ * interrupts it, where it is. That thread stays, asleep, for the end. With two G4s each has its own; one may set the other's. */
 static int own_alarm(void) { /* PP_ALARM=0: upstream's, to compare */
     static int on = -1;
-    return (on < 0 ? on = !getenv("PP_ALARM") || atoi(getenv("PP_ALARM")) : on) && !cpu1;
+    return on < 0 ? on = !getenv("PP_ALARM") || atoi(getenv("PP_ALARM")) : on;
 }
-static _Atomic int rung; /* since it was set */
-static _Atomic uint64_t set_for; /* what the timer waits for; UINT64_MAX: nothing; 0: it has rung, and must be set even for the same time */
-static void rings(int signal) {
-    rung = signal, set_for = 0;
-    atomic_store(&alarm_ns, UINT64_MAX);
-    atomic_store_explicit(&cpu0->irq, 1, memory_order_release);
+static struct {
+    timer_t timer;
+    _Atomic int there, rung, asleep; /* rung: since it was set */
+    _Atomic uint64_t set_for;        /* what the timer, or the sleeper, waits for; UINT64_MAX: nothing; 0: it has rung, and must be set
+                                        even for the same time */
+} own[2];
+#define ALARM(k) ((k) ? &alarm1_ns : &alarm_ns)
+static void rings(int k, int signal) {
+    own[k].rung = signal;
+    own[k].set_for = 0;
+    atomic_store(ALARM(k), UINT64_MAX);
+    atomic_store_explicit(k ? &cpu1->irq : &cpu0->irq, 1, memory_order_release);
 }
-static void set_timer(uint64_t at) { /* UINT64_MAX: none */
-    static timer_t timer;
-    if (!timer) {
-        struct sigevent e = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGRTMIN + 4};
-        e._sigev_un._tid = (pid_t)syscall(SYS_gettid);
-        sigaction(SIGRTMIN + 4, &(struct sigaction){.sa_handler = rings, .sa_flags = SA_RESTART}, NULL);
-        if (timer_create(CLOCK_MONOTONIC, &e, &timer))
-            fatal("the G4's timer");
-    }
-    if (at == set_for)
+static void on_ring(int signal, siginfo_t *i, void *x) {
+    (void)signal, (void)x;
+    rings(i->si_value.sival_int, 1);
+}
+static void set_timer(int k, uint64_t at) { /* UINT64_MAX: none */
+    if (at == own[k].set_for)
         return;
-    set_for = at; /* before: it may ring at once */
-    timer_settime(timer, TIMER_ABSTIME, &(struct itimerspec){.it_value = {.tv_sec = at == UINT64_MAX ? 0 : (time_t)(at / 1000000000), .tv_nsec = at == UINT64_MAX ? 0 : (long)(at % 1000000000)}}, NULL);
+    own[k].set_for = at; /* before: it may ring at once */
+    timer_settime(own[k].timer, TIMER_ABSTIME, &(struct itimerspec){.it_value = {.tv_sec = at == UINT64_MAX ? 0 : (time_t)(at / 1000000000), .tv_nsec = at == UINT64_MAX ? 0 : (long)(at % 1000000000)}}, NULL);
+}
+static void timer_here(int k) { /* by the thread that it interrupts */
+    if (own[k].there)
+        return;
+    struct sigevent e = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGRTMIN + 4, .sigev_value.sival_int = k};
+    e._sigev_un._tid = (pid_t)syscall(SYS_gettid);
+    sigaction(SIGRTMIN + 4, &(struct sigaction){.sa_sigaction = on_ring, .sa_flags = SA_RESTART | SA_SIGINFO}, NULL);
+    if (timer_create(CLOCK_MONOTONIC, &e, &own[k].timer))
+        fatal("the G4's timer");
+    own[k].there = 1;
 }
 static void pp_signal(PtEvent *e) {
-    if (e != &alarm_event || !own_alarm())
+    if (e != &alarm_event || !own_alarm()) {
         pt_event_signal(e);
-    else if (atomic_load(&stop_timer))
-        set_timer(UINT64_MAX), pt_event_signal(e);
-    else
-        rung = 0, set_timer(atomic_load(&alarm_ns));
+        return;
+    }
+    int me = pt_smp_self(), end = atomic_load(&stop_timer);
+    timer_here(me);
+    for (int k = 0; k < 2; k++)
+        if (own[k].there) {
+            uint64_t at = end ? UINT64_MAX : atomic_load(ALARM(k));
+            if (k == me)
+                own[k].rung = 0;
+            if (!own[k].asleep)
+                set_timer(k, at);
+            else if (at < own[k].set_for) /* its sleep is too long now */
+                pt_event_signal(k ? &wake1 : &wake);
+        }
+    if (end)
+        pt_event_signal(e);
 }
 static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
-    if (e != &wake || !own_alarm())
+    int k = e == &wake1;
+    if ((!k && e != &wake) || !own_alarm())
         return pt_event_wait(e, seen, ns);
-    uint64_t at = atomic_load(&alarm_ns), now = host_ns(), left = at == UINT64_MAX ? at : at > now ? at - now : 0;
+    timer_here(k);
+    if (ns == UINT64_MAX && own[k].rung) /* just now, after idle() has looked */
+        return 1;
+    if (ns == UINT64_MAX)
+        set_timer(k, UINT64_MAX);
+    own[k].asleep = ns == UINT64_MAX; /* before the look at the alarm: who changes it looks here after */
+    uint64_t at = atomic_load(ALARM(k)), now = host_ns(), left = at == UINT64_MAX ? at : at > now ? at - now : 0;
     if (ns != UINT64_MAX) /* slowed down, or in pause */
         return pt_event_wait(e, seen, left < ns ? left : ns);
-    if (rung) /* just now, after idle() has looked */
-        return 1;
-    set_timer(UINT64_MAX);
-    int woken = pt_event_wait(e, seen, left);
-    rings(0); /* whatever woke it, the alarm is set anew */
+    own[k].set_for = at;
+    int woken = atomic_load(ALARM(k)) < at ? 1 : pt_event_wait(e, seen, left);
+    own[k].asleep = 0;
+    rings(k, 0); /* whatever woke it, the alarm is set anew */
     return woken;
 }
 #else
@@ -333,7 +363,8 @@ static void pp_service(PtDevices *d, uint64_t now) {
     static uint64_t line, last, gap; /* the longest time without us: more than a few ms, and the Mac's clock stands still */
     gap = last && now - last > gap ? now - last : gap, last = now;
     services++;
-    pp_cores();
+    if (!cpu1) /* two G4s: Linux's affair */
+        pp_cores();
 #ifndef PP_M4
     if (d->audio && !atomic_load_explicit(&d->pcm.stopped, memory_order_relaxed))
         pp_sound_wanted();

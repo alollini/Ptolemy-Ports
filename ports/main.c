@@ -432,7 +432,7 @@ int main(int argc, char **argv) {
         snprintf(mode, sizeof mode, "%ux%u", w, h), setenv("PT_EDID_MODE", mode, 0);
     setenv("PP_MONITOR", pp_setting("monitor", "0"), 0); /* machine.c */
 #endif
-    setenv("PT_CPUS", pp_setting("cpus", "1"), anew); /* 2: for the lab, Mac OS X still crashes now and then */
+    setenv("PT_CPUS", pp_setting("cpus", "1"), anew);
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
     setenv("PP_CORES", pp_setting("cores", "auto"), anew); /* cores.c */
     setenv("PT_PROFILE", yes("jitcounters") ? "1" : "0", anew); /* what the translator does, in log.txt (translator.c) */
