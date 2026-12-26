@@ -31,63 +31,64 @@ static bool trouble(NSError_p *e, const char *where) // what OpenGL refused, if 
 }
 
 // ---- the owner's thread
+static bool same_since; // nothing but drawings since the last drawing: OpenGL is as that one left it
 void OpticsRenderOwner::serve()
 {
-	std::unique_lock<std::mutex> g(lock);
-	for (;;) {
-		changed.wait(g, [&] { return !work.empty() || ending; });
-		if (work.empty())
+	for (uint32_t n = 0;; n++) {
+		if (!look([&] { return asked != n || ending; })) {
+			std::unique_lock<std::mutex> g(nap);
+			idle = 1;
+			changed.wait(g, [&] { return asked != n || ending; });
+			idle = 0;
+		}
+		if (asked == n)
 			return;
-		auto job = std::move(work.front());
-		work.pop_front();
-		g.unlock();
-		job();
-		g.lock();
+		Job &j = jobs[n % ROOM];
+		if (j.call) {
+			j.call(j.with);
+			same_since = false;
+		} else {
+			NSError_p why;
+			if (!failed && !j.renderer->draw(j.program, j.target, j.vertex.data(), j.count, j.stride, j.index.data(), (uint32_t)j.index.size(),
+				j.vc, j.fc, j.textures, j.raster, &why)) {
+				std::lock_guard<std::mutex> g(nap);
+				failure = why ? why->text : "drawing";
+				failed = true;
+			}
+			j.renderer.reset(), j.program.reset(), j.target.reset(), j.textures.reset();
+			if (j.vertex.capacity() > 1u << 20)
+				std::vector<uint8_t>().swap(j.vertex); // a large one is not kept 256 times
+			bytes -= j.charge;
+		}
+		served = n + 1;
+		if (waiting) {
+			std::lock_guard<std::mutex> g(nap);
+			done.notify_all();
+		}
 	}
 }
 bool OpticsRenderOwner::draw(const PtR2Renderer_p &renderer, const PtR2Program_p &program, const PtR2Target_p &target, const void *vertices,
 	uint32_t count, size_t stride, const uint32_t *indices, uint32_t indexCount, const float *vc, size_t vcBytes, const float *fc, size_t fcBytes,
 	const NSMutableArray_p &textures, BOOL, const PtR2Raster &raster, NSError_p *e)
 {
-	struct Job {
-		PtR2Renderer_p renderer;
-		PtR2Program_p program;
-		PtR2Target_p target;
-		NSMutableArray_p textures;
-		PtR2Raster raster;
-		float vc[256 * 4], fc[32 * 4];
-		std::vector<uint8_t> vertex;
-		std::vector<uint32_t> index;
-	};
-	const size_t vb = count * stride, charge = vb + indexCount * 4 + sizeof(Job);
-	if (!stride || vb > byteLimit || charge > byteLimit || vcBytes > sizeof Job::vc || fcBytes > sizeof Job::fc)
+	const size_t vb = count * stride, charge = vb + indexCount * 4 + vcBytes + fcBytes;
+	if (!stride || charge > byteLimit || vcBytes > sizeof Job::vc || fcBytes > sizeof Job::fc)
 		return fail(e, "a drawing too large");
-	auto j = std::make_shared<Job>(Job{renderer, program, target, textures, raster, {}, {}, {}, {}});
-	j->vertex.assign((const uint8_t *)vertices, (const uint8_t *)vertices + vb);
-	j->index.assign(indices, indices + indexCount);
-	memcpy(j->vc, vc, vcBytes);
-	memcpy(j->fc, fc, fcBytes);
-	std::unique_lock<std::mutex> g(lock);
-	done.wait(g, [&] { return closing || failed || (work.size() < 256 && charge <= byteLimit - bytes); });
+	std::lock_guard<std::mutex> g(asking);
+	Job &j = place(charge);
 	if (closing || failed) {
-		g.unlock();
 		error(e);
 		return false;
 	}
+	j.call = NULL;
+	j.renderer = renderer, j.program = program, j.target = target, j.textures = textures, j.raster = raster;
+	j.vertex.assign((const uint8_t *)vertices, (const uint8_t *)vertices + vb);
+	j.index.assign(indices, indices + indexCount);
+	memcpy(j.vc, vc, vcBytes), memset((char *)j.vc + vcBytes, 0, sizeof j.vc - vcBytes);
+	memcpy(j.fc, fc, fcBytes), memset((char *)j.fc + fcBytes, 0, sizeof j.fc - fcBytes);
+	j.count = count, j.stride = stride, j.charge = charge;
 	bytes += charge;
-	work.push_back([this, j, count, stride, charge] {
-		NSError_p why;
-		const bool ok = failed || j->renderer->draw(j->program, j->target, j->vertex.data(), count, stride, j->index.data(),
-			(uint32_t)j->index.size(), j->vc, j->fc, j->textures, j->raster, &why);
-		std::lock_guard<std::mutex> h(lock);
-		if (!ok) {
-			failure = why ? why->text : "drawing";
-			failed = true;
-		}
-		bytes -= charge;
-		done.notify_all();
-	});
-	changed.notify_one();
+	give();
 	return true;
 }
 
@@ -136,6 +137,7 @@ struct PtR2Renderer::Own {
 	int samples = 0;
 	GLuint vao = 0, none = 0, ring[2] = {}, scratch = 0;
 	size_t size[2] = {}, at[2] = {};
+	uint8_t *mapped[2] = {}; // for as long as they live, where OpenGL can
 	std::map<std::string, std::shared_ptr<Linked>> linked;
 	std::map<uint32_t, GLuint> samplers;
 	std::shared_ptr<Linked> copy, yuv;
@@ -145,6 +147,10 @@ struct PtR2Renderer::Own {
 	std::deque<GLsync> fences;
 	std::vector<PtR2Texture_p> shots;
 	PtR2Program_p layout; // whose attributes the vertex array has
+	PtR2Raster last;      // the last drawing's; with same_since, those of its things that are still there
+	const PtR2Program *last_program = NULL;
+	const PtR2Target *last_target = NULL;
+	std::vector<PtR2Texture_p> last_textures;
 	std::mutex lock;
 	std::deque<PtR2Completion> done;
 	dispatch_block_t wake;
@@ -704,18 +710,33 @@ NSData_p PtR2Renderer::copyReadback_error(const PtR2Readback_p &r, NSError_p *)
 size_t PtR2Renderer::Own::upload(int which, const void *data, size_t n, size_t align)
 {
 	const GLenum target = which ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER;
-	gl.BindBuffer(target, ring[which]);
 	size_t place = (at[which] + align - 1) / align * align;
-	if (place + n > size[which]) { // a new piece of memory; the driver keeps the old one until it is drawn
+	const bool full = place + n > size[which];
+	if (full || !mapped[which])
+		gl.BindBuffer(target, ring[which]);
+	if (full) { // a new piece of memory; the driver keeps the old one until it is drawn
 		size[which] = std::max(size[which], std::max(n, (size_t)(which ? 1 : 4) << 20));
-		gl.BufferData(target, (GLsizeiptr)size[which], NULL, GL_STREAM_DRAW);
+		if (gl.BufferStorage) {
+			const GLbitfield how = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+			gl.DeleteBuffers(1, &ring[which]);
+			gl.GenBuffers(1, &ring[which]);
+			gl.BindBuffer(target, ring[which]);
+			gl.BufferStorage(target, (GLsizeiptr)size[which], NULL, how);
+			mapped[which] = (uint8_t *)gl.MapBufferRange(target, 0, (GLsizeiptr)size[which], how);
+			layout.reset(); // the vertex array had the old one
+		} else
+			gl.BufferData(target, (GLsizeiptr)size[which], NULL, GL_STREAM_DRAW);
 		place = 0;
+	}
+	at[which] = place + n;
+	if (mapped[which]) {
+		memcpy(mapped[which] + place, data, n);
+		return place;
 	}
 	void *p = gl.MapBufferRange(target, (GLintptr)place, (GLsizeiptr)n, GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
 	if (p)
 		memcpy(p, data, n);
 	gl.UnmapBuffer(target);
-	at[which] = place + n;
 	return place;
 }
 GLuint PtR2Renderer::Own::sampler(uint32_t c)
@@ -748,12 +769,16 @@ void PtR2Renderer::Own::end_query()
 		gl.EndQuery(GL_SAMPLES_PASSED);
 	query = 0;
 }
-static bool changed(std::vector<float> &last, const float *now, size_t n) // given to a program only when it is new
+static GLsizei changed(std::vector<float> &last, const float *now, size_t n) // given to a program only when it is new: how many fours
 {
-	if (last.size() == n && !memcmp(last.data(), now, n * 4))
-		return false;
-	last.assign(now, now + n);
-	return true;
+	size_t to = n;
+	if (last.size() == n)
+		while (to && !memcmp(&last[to - 4], &now[to - 4], 16))
+			to -= 4;
+	else
+		last.resize(n);
+	memcpy(last.data(), now, to * 4);
+	return (GLsizei)(to / 4);
 }
 static void enable(GLenum what, bool on)
 {
@@ -762,30 +787,10 @@ static void enable(GLenum what, bool on)
 	else
 		gl.Disable(what);
 }
-BOOL PtR2Renderer::draw(const PtR2Program_p &p, const PtR2Target_p &t, const void *vertices, uint32_t count, size_t stride, const uint32_t *index,
-	uint32_t n, const float *vc, const float *fc, const NSMutableArray_p &textures, const PtR2Raster &r, NSError_p *e)
+/* All that OpenGL must know for a drawing, but its constants and its vertices */
+BOOL PtR2Renderer::state(const PtR2Program_p &p, const PtR2Target_p &t, const NSMutableArray_p &textures, const PtR2Raster &r, Linked &l, bool deep, NSError_p *e)
 {
 	const PtR2Route &route = p->route;
-	if (!count || !n || stride != route.stride || n % (r.lines ? 2 : 3) || !r.scissorWidth || !r.scissorHeight ||
-		!inside(r.scissorX, r.scissorY, r.scissorWidth, r.scissorHeight, t) || (p->us.textures && !textures))
-		return fail(e, "a drawing's form");
-	uint32_t most = 0;
-	for (uint32_t i = 0; i < n; i++)
-		most = std::max(most, index[i]);
-	if (most >= count)
-		return fail(e, "an index past the vertices");
-	auto &l = p->gl[r.alphaTest];
-	std::string why;
-	if (!l) {
-		pp_glsl f;
-		if (!pp_glsl_fragment(&p->us, &p->fi, route, true, f, why) || !(l = own->link(p->vertex, f.text, p->inputs, why)))
-			return fail(e, why);
-	}
-
-	// where
-	const bool deep = r.depthCompare != 7 || r.depthWrite;
-	if (own->query != r.query)
-		own->end_query();
 	own->depth_of(t, deep || r.stencilEnable);
 	gl.Viewport((GLint)r.x, (GLint)r.y, (GLsizei)r.width, (GLsizei)r.height);
 	gl.Enable(GL_SCISSOR_TEST);
@@ -858,36 +863,73 @@ BOOL PtR2Renderer::draw(const PtR2Program_p &p, const PtR2Target_p &t, const voi
 		}
 
 	// its numbers
-	gl.UseProgram(l->name);
-	if (l->v >= 0 && changed(l->last_v, vc, p->constants_v * 4))
-		gl.Uniform4fv(l->v, (GLsizei)p->constants_v, vc);
-	if (l->k >= 0 && changed(l->last_k, fc, p->constants_k * 4))
-		gl.Uniform4fv(l->k, (GLsizei)p->constants_k, fc);
-	if (l->vte >= 0 && changed(l->last_vte, r.vertexEpilogue, 12))
-		gl.Uniform4fv(l->vte, 3, r.vertexEpilogue);
-	if (l->ucp >= 0)
-		gl.Uniform4fv(l->ucp, 6, r.clipPlane[0]);
+	gl.UseProgram(l.name);
+	if (l.vte >= 0 && changed(l.last_vte, r.vertexEpilogue, 12))
+		gl.Uniform4fv(l.vte, 3, r.vertexEpilogue);
+	if (l.ucp >= 0)
+		gl.Uniform4fv(l.ucp, 6, r.clipPlane[0]);
 	const float alpha[4] = {(float)r.alphaCompare, r.alphaReference, 0, 0};
-	if (l->alpha >= 0 && changed(l->last_alpha, alpha, 4))
-		gl.Uniform4fv(l->alpha, 1, alpha);
+	if (l.alpha >= 0 && changed(l.last_alpha, alpha, 4))
+		gl.Uniform4fv(l.alpha, 1, alpha);
 	if (route.fog) {
 		const float color[4] = {r.fog[0], r.fog[1], r.fog[2], 0}, term[4] = {r.fog[3], r.fog[4], 0, 0};
-		gl.Uniform4fv(l->fog_color, 1, color);
-		gl.Uniform4fv(l->fog_term, 1, term);
+		gl.Uniform4fv(l.fog_color, 1, color);
+		gl.Uniform4fv(l.fog_term, 1, term);
 	}
 	if (route.stipple)
-		gl.Uniform1uiv(l->stipple, 32, r.stipple);
+		gl.Uniform1uiv(l.stipple, 32, r.stipple);
 	if (route.textureFixed) {
-		gl.Uniform4fv(l->border, 16, r.border[0]);
-		gl.Uniform4fv(l->key, 16, r.chromaKey[0]);
-		gl.Uniform1fv(l->lod, 16, r.lodBias);
-		gl.Uniform1uiv(l->mode, 16, r.textureMode);
+		gl.Uniform4fv(l.border, 16, r.border[0]);
+		gl.Uniform4fv(l.key, 16, r.chromaKey[0]);
+		gl.Uniform1fv(l.lod, 16, r.lodBias);
+		gl.Uniform1uiv(l.mode, 16, r.textureMode);
 	}
+	own->last = r, own->last_program = p.get(), own->last_target = t.get();
+	if (p->us.textures)
+		own->last_textures = textures->all;
+	return YES;
+}
+BOOL PtR2Renderer::draw(const PtR2Program_p &p, const PtR2Target_p &t, const void *vertices, uint32_t count, size_t stride, const uint32_t *index,
+	uint32_t n, const float *vc, const float *fc, const NSMutableArray_p &textures, const PtR2Raster &r, NSError_p *e)
+{
+	const PtR2Route &route = p->route;
+	if (!count || !n || stride != route.stride || n % (r.lines ? 2 : 3) || !r.scissorWidth || !r.scissorHeight ||
+		!inside(r.scissorX, r.scissorY, r.scissorWidth, r.scissorHeight, t) || (p->us.textures && !textures))
+		return fail(e, "a drawing's form");
+	uint32_t most = 0;
+	for (uint32_t i = 0; i < n; i++)
+		most = std::max(most, index[i]);
+	if (most >= count)
+		return fail(e, "an index past the vertices");
+	auto &l = p->gl[r.alphaTest];
+	std::string why;
+	if (!l) {
+		pp_glsl f;
+		if (!pp_glsl_fragment(&p->us, &p->fi, route, true, f, why) || !(l = own->link(p->vertex, f.text, p->inputs, why)))
+			return fail(e, why);
+	}
+
+	// where
+	const bool deep = r.depthCompare != 7 || r.depthWrite;
+	if (own->query != r.query)
+		own->end_query();
+	const bool same = same_since && own->last_program == p.get() && own->last_target == t.get() && !memcmp(&own->last, &r, sizeof r) &&
+		(!p->us.textures || own->last_textures == textures->all); // a game's next triangles, most of the time
+	same_since = false;
+	if (!same && !state(p, t, textures, r, *l, deep, e))
+		return NO;
+	if (l->v >= 0)
+		if (const GLsizei to = changed(l->last_v, vc, p->constants_v * 4))
+			gl.Uniform4fv(l->v, to, vc);
+	if (l->k >= 0)
+		if (const GLsizei to = changed(l->last_k, fc, p->constants_k * 4))
+			gl.Uniform4fv(l->k, to, fc);
 
 	// its vertices
 	const size_t first = own->upload(0, vertices, count * stride, stride), ib = own->upload(1, index, n * 4ull, 4);
 	if (!own->layout || own->layout->inputs != p->inputs || own->layout->route.stride != route.stride ||
 		memcmp(own->layout->route.attribute, route.attribute, sizeof route.attribute)) {
+		gl.BindBuffer(GL_ARRAY_BUFFER, own->ring[0]);
 		for (unsigned j = 0; j < 16; j++) {
 			const PtR2Attribute a = route.attribute[j];
 			if (j >= p->inputs || a.format == OPTICS_RAW_DEFAULT || !a.components) {
@@ -919,7 +961,8 @@ BOOL PtR2Renderer::draw(const PtR2Program_p &p, const PtR2Target_p &t, const voi
 	gl.DrawElementsBaseVertex(r.lines ? GL_LINES : GL_TRIANGLES, (GLsizei)n, GL_UNSIGNED_INT, (const void *)ib, (GLint)(first / stride));
 	own->pending = true;
 	own->draws++;
-	return !trouble(e, "a drawing");
+	same_since = true;
+	return YES; // what OpenGL thinks of it: asked once for all of a batch (commit)
 }
 uint64_t PtR2Renderer::queryCount(uint32_t query)
 {

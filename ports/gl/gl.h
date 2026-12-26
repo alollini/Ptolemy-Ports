@@ -18,9 +18,10 @@
 	F(RenderbufferStorageMultisample) F(SamplerParameterf) F(SamplerParameteri) F(Scissor) F(ShaderSource) F(StencilFuncSeparate) \
 	F(StencilMask) F(StencilOpSeparate) F(TexImage2D) F(TexImage3D) F(TexParameteri) F(TexSubImage2D) F(Uniform1i) F(Uniform1fv) \
 	F(Uniform1uiv) F(Uniform4fv) F(UnmapBuffer) F(UseProgram) F(VertexAttribIPointer) F(VertexAttribPointer) F(Viewport) F(WaitSync)
+#define PP_GL_MAYBE(F) F(BufferStorage) F(DeleteBuffers) /* NULL without GL_ARB_buffer_storage: macOS */
 struct pp_gl {
 #define F(name) decltype(&::gl##name) name;
-	PP_GL_NAMES(F)
+	PP_GL_NAMES(F) PP_GL_MAYBE(F)
 #undef F
 };
 extern pp_gl gl; // context.cpp

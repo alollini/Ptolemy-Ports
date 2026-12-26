@@ -24,6 +24,9 @@ static bool names() // every function, or none
 #define F(name) all &= (gl.name = (decltype(gl.name))SDL_GL_GetProcAddress("gl" #name)) != NULL;
 	PP_GL_NAMES(F)
 #undef F
+#define F(name) gl.name = SDL_GL_ExtensionSupported("GL_ARB_buffer_storage") ? (decltype(gl.name))SDL_GL_GetProcAddress("gl" #name) : NULL;
+	PP_GL_MAYBE(F)
+#undef F
 	return all;
 }
 static GLuint compile(GLenum kind, const std::string &text, std::string &why)

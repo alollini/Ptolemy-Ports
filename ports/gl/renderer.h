@@ -111,6 +111,7 @@ struct PtR2Renderer : std::enable_shared_from_this<PtR2Renderer> {
 	NSData_p copyDepthReadback_format_error(const PtR2Readback_p &, unsigned format, NSError_p *e);
 	BOOL resolveDepth_into_error(const PtR2Target_p &, const PtR2Depth_p &, NSError_p *e);
 	BOOL clear_mask_color_depth_stencil_error(const PtR2Target_p &, uint8_t mask, MTLClearColor, double depth, uint8_t stencil, NSError_p *e);
+	BOOL state(const PtR2Program_p &, const PtR2Target_p &, const NSMutableArray_p &textures, const PtR2Raster &, struct Linked &, bool deep, NSError_p *e); // draw()'s
 	BOOL draw(const PtR2Program_p &, const PtR2Target_p &, const void *vertices, uint32_t count, size_t stride, const uint32_t *indices,
 		uint32_t indexCount, const float *vc, const float *fc, const NSMutableArray_p &textures, const PtR2Raster &, NSError_p *e);
 	PtR2Texture_p snapshot_resolveControl_error(const PtR2Target_p &, uint32_t control, NSError_p *e);

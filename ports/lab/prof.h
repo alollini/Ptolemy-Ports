@@ -62,22 +62,19 @@ __attribute__((constructor)) static void prof_start(void) {
     struct sigaction a = {.sa_sigaction = prof_tick, .sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK};
     static char alt[65536];
     sigaltstack(&(stack_t){.ss_sp = alt, .ss_size = sizeof alt}, NULL);
-    sigaction(SIGPROF, &a, NULL);
+    sigaction(SIGRTMIN + 6, &a, NULL); /* not SIGPROF: SDL's threads start with it blocked */
     signal(SIGRTMIN + 3, prof_mark);
     atexit(prof_write);
 }
-/* On the emulated processor's thread: its own processor time is counted. */
+/* On the emulated processor's thread: its own processor time is counted; with PP_PROF_ALL=1, the whole program's (profthr.py). */
 static void prof_thread(void) {
     static timer_t t;
     if (!getenv("PP_PROF"))
         return;
-    sigset_t set; /* SDL's threads start with it blocked */
-    sigemptyset(&set);
-    sigaddset(&set, SIGPROF);
-    pthread_sigmask(SIG_UNBLOCK, &set, NULL);
-    struct sigevent e = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGPROF};
+    int all = getenv("PP_PROF_ALL") != NULL;
+    struct sigevent e = {.sigev_notify = all ? SIGEV_SIGNAL : SIGEV_THREAD_ID, .sigev_signo = SIGRTMIN + 6};
     e._sigev_un._tid = (pid_t)syscall(SYS_gettid);
-    if (timer_create(CLOCK_THREAD_CPUTIME_ID, &e, &t) ||
+    if (timer_create(all ? CLOCK_PROCESS_CPUTIME_ID : CLOCK_THREAD_CPUTIME_ID, &e, &t) ||
         timer_settime(t, 0, &(struct itimerspec){{0, 1000000}, {0, 1000000}}, NULL))
         perror("profile");
     fprintf(stderr, "profile: thread %d\n", (int)e._sigev_un._tid);
