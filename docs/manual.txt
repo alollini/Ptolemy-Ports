@@ -620,6 +620,20 @@ TIGER'S SETTINGS (lab, 26 Dec, one at a time on a copy of Tiger-installed,
   Classic, whole: up in 8.6 s; at rest it takes 12 % of the G4 all the time.
 Tiger-installed has Shuriken's Updates (14 packages, Unlockupd), not its
 Optimizations (Spotlight and Beam Sync are as Apple left them).
+THE CARD'S LOST SIGNAL (Alex's log of p6, 26 Dec; not seen in the lab, which
+has no such card; confidence 75 %). During Xbench's OpenGL test the first G4
+was held up 457 to 524 ms at least once in each ten seconds (gap_ms), 70 % of
+the time in all; 463 pictures took 100 s instead of 10. In Linux's driver
+radeon (6.12, radeon_fence.c) who waits for the card is woken by its interrupt,
+or by radeon_fence_check_lockup, every HZ/2 = 500 ms; any question about a
+buffer still in use (GEM_BUSY) also makes it look and wakes all. A lost or
+late interrupt gives exactly these holes, and the mouse, which makes the X
+server draw, ends them. To check in the log of p7: "the card's interrupts",
+the lines "stall:". If the interrupts are few: radeon.msi=0 at Linux's start
+would be the cure of the cause (Alex's choice, not ours).
+CLASSIC'S START (lab, 9.2.2 whole): one G4 8.6 to 9.7 s; two G4s, p6 32.4,
+with the light lock 21, and without forgetting L1 and L2 14.3. Alex's Mac Pro
+with p6 and two G4s: about 55 s.
 WHERE THE START GOES: 97 % processor, the disk is no longer the brake. A
 fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
 12.3 s (p7). Two G4s do not start Tiger faster (13.9 s against 12.1).
@@ -879,6 +893,14 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-26  p7, after Alex's test of p6 on the Mac Pro 2013 (two G4s, the
+            card on). 3D at 4.6 pictures a second unless the mouse moved:
+            section 8, "THE CARD'S LOST SIGNAL"; pp_gl_pulse (gl/context.cpp).
+            Two G4s: epicycle/smp.c's lock is two additions, no call to the
+            system unless the other sleeps for it; a dead block sends L1 and
+            L2 to the new one (exit_dead_fn) instead of both forgetting all.
+            ports/threads.c: threads named, a line each 10 s, who holds the
+            first G4 up. ports/tiger/: the 10.4.13 patch.
 2026-12-26  p7 begins (branch p7-work): Tiger starts 2.6 s sooner; its
             settings measured; plan of an update for Tiger.
 2026-12-26  p6, after Alex's test of p5 on the Mac Pro 2013: two freezes;
