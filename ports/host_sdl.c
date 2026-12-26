@@ -10,6 +10,7 @@
 #include "room.h"
 #include "settings.h"
 #include "tools.h"
+#include "usbdisk.h"
 #include "stand_window.h"
 #include "version.h"
 #include <SDL.h>
@@ -619,7 +620,7 @@ static void event(const SDL_Event *e, int *again) {
 /* ---- the window's life ------------------------------------------------------------------------------------------ */
 
 static char own_title[128];
-static void box(const char *text) {
+static void box(const char *text, int question) {
     const char *command = strstr(text, "\n$ ");
     char *shown = SDL_strdup(text), *line = shown, *space = NULL; /* some systems' boxes do not fold long lines */
     for (char *p = shown; *p; p++) {
@@ -638,9 +639,14 @@ static void box(const char *text) {
     }
     const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Copy the command"},
                                                 {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "OK"}};
-    const SDL_MessageBoxData b = {SDL_MESSAGEBOX_INFORMATION, win, own_title, shown, command ? 2 : 1, command ? buttons : buttons + 1, NULL};
-    int answer = 0;
-    if (!SDL_ShowMessageBox(&b, &answer) && answer == 1 && command) {
+    static const SDL_MessageBoxButtonData choice[] = {{0, 2, "Never ask"}, {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now"},
+                                                      {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Give it to the Mac"}};
+    const SDL_MessageBoxData b = {SDL_MESSAGEBOX_INFORMATION, win, own_title, shown, question ? 3 : command ? 2 : 1,
+                                  question ? choice : command ? buttons : buttons + 1, NULL};
+    int answer = 0, e = SDL_ShowMessageBox(&b, &answer);
+    if (question)
+        pp_usb_answer(e ? 0 : answer);
+    else if (!e && answer == 1 && command) {
         char *all = SDL_strdup(command + 3);
         all[strcspn(all, "\n")] = 0;
         SDL_SetClipboardText(all);
@@ -753,7 +759,7 @@ int pt_stand_window_main(PtStandWindow *w) {
                 run = 0;
             else if (e.type == ended + 1) { /* pp_tell */
                 if (e.user.code)
-                    box(e.user.data1);
+                    box(e.user.data1, e.user.code == 2);
                 else
                     SDL_SetWindowTitle(win, e.user.data1 ? e.user.data1 : own_title);
                 SDL_free(e.user.data1);

@@ -11,7 +11,7 @@ union SDL_Event;
 struct SDL_Window;
 int pp_clipboard(const union SDL_Event *, struct SDL_Window *); /* sees every event of the window; 1: it was its own */
 /* host_sdl.c: from any thread, a text for the window's title (NULL: its own), or in a box, where a line "$ ..." is a command that a
- * button copies. 0: there is no window yet */
+ * button copies; box 2: the question about a USB disk (usbdisk.h). 0: there is no window yet */
 int pp_tell(const char *text, int box);
 #ifdef __cplusplus
 }

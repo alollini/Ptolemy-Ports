@@ -111,10 +111,13 @@ void pane_of_disks(void)
 		picker_open("disk", "New disk", now["disk"], PICK_NEW_DISK);
 	tip("An empty disk, for an installation: Disk Utility, in the installer's Utilities menu, erases it first");
 #ifndef _WIN32
-	static const std::vector<std::string> usb = usb_volume_names();
+	static std::vector<std::string> usb;			// a disk may come while the window is there
+	static Uint32 looked;
+	if (!looked || SDL_GetTicks() - looked > 2000)
+		usb = usb_volume_names(), usb.push_back("none"), looked = SDL_GetTicks() | 1;
 	label("USB disk:");
 	suggest_field("##usbdisk", "usbdisk", usb, "A real disk, Mac OS Extended, that the Mac itself reads and writes, plugged in now or "
-		"during a session: its name (or its UUID). \"*\" before the name: only read");
+		"during a session: its name (or its UUID). \"*\" before the name: only read. Empty: you are asked when one comes. none: never");
 #endif
 	ImGui::SeparatorText("Shared folders");
 	static const Choice kinds[] = {{"false", "For Dropbox"}, {"true", "For work"}};

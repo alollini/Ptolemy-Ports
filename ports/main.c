@@ -304,6 +304,7 @@ void pp_session_settings(int (*insert)(const char *, int)) {
         if (*c && strcmp(c, cd))
             put_cd(c, insert);
         setenv("PP_MODKEYS", pp_setting("modkeys", ""), 1); /* host_sdl.c */
+        pp_usb_use(pp_setting("usbdisk", ""));
     }
     free(cd);
 }
@@ -343,6 +344,33 @@ int pp_dropped(const char *path, int (*insert)(const char *, int)) {
     if (kind == PT_MEDIA_DISK && !empty)
         say("This disk will be used at the next start.");
     return again = empty;
+}
+
+/* A copy of log.txt goes to the folder "debug" of a shared folder, where there is one, beside the journals of the Mac's own programs:
+ * PPlogp6-pro13tde12260837.txt: version, computer, month, day, hour and minute of the start; 31 characters at most, for Mac OS 9.
+ * When the session ends; at the next start, if it could not. */
+static void log_to_debug(const char *log) {
+    static const char done[] = "log: copied to ";
+    char version[8], machine[12], when[9], to[PATH_MAX + 64];
+    struct stat st;
+    fflush(stderr);
+    FILE *f = fopen(log, "rb"), *out = NULL;
+    char *text = f && !fstat(fileno(f), &st) ? calloc(1, (size_t)st.st_size + 1) : NULL;
+    size_t n = text ? fread(text, 1, (size_t)st.st_size, f) : 0;
+    char *m = n ? strstr(text, " ; machine ") : NULL, *t = n ? strstr(text, "\nstarted ") : NULL;
+    if (m && !strstr(n > 600 ? text + n - 600 : text, done) && sscanf(text, "Ptolemy-Ports %7s", version) == 1 && sscanf(m, " ; machine %11s", machine) == 1) {
+        if (!t || sscanf(t, "\nstarted %8s", when) != 1) /* p5 and before */
+            strftime(when, sizeof when, "%m%d%H%M", localtime(&st.st_mtime));
+        for (int i = 0; !out && i < PP_NFS_VOLUMES; i++) {
+            snprintf(to, sizeof to, "%s/debug/PPlog%s-%s%s.txt", pp_setting(shared(i, ""), "/"), version, machine, when);
+            out = fopen(to, "wb"); /* no folder debug: no */
+        }
+        if (out)
+            fwrite(text, 1, n, out), fclose(out), fprintf(stderr, "%s%s\n", done, to);
+    }
+    free(text);
+    if (f)
+        fclose(f);
 }
 
 int main(int argc, char **argv) {
@@ -388,6 +416,7 @@ int main(int argc, char **argv) {
 #endif
     static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], log[PATH_MAX + 16], ram[16];
     snprintf(log, sizeof log, "%slog.txt", folder);
+    log_to_debug(log); /* that of a session that was killed */
     if (!isatty(2) && !freopen(log, "w", stderr))
         return 1;
     setvbuf(stderr, NULL, _IOLBF, 4096);
@@ -449,7 +478,10 @@ int main(int argc, char **argv) {
 #ifdef PP_M4
     ADD("--vram-mb"), ADD("128");
 #endif
-    fprintf(stderr, "%s\nsettings: %s\n", pp_nfs_about, settings);
+    char now[16];
+    time_t began = time(NULL);
+    strftime(now, sizeof now, "%m%d%H%M", localtime(&began));
+    fprintf(stderr, "%s\nstarted %s\nsettings: %s\n", pp_nfs_about, now, settings);
     log_host();
     pp_on_full = disk_is_full;
     pp_history_start(disk, (unsigned)atoi(pp_setting("history", "10")));
@@ -462,6 +494,7 @@ int main(int argc, char **argv) {
     static char self[PATH_MAX];
     uint32_t size = sizeof self;
     pp_cores_free();
+    log_to_debug(log);
     if (again && !_NSGetExecutablePath(self, &size))
         execv(self, (char *[]){self, NULL});
     return code;

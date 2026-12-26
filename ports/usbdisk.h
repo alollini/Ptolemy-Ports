@@ -4,7 +4,11 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-void pp_usb_start(const char *which); /* the setting "usbdisk": a volume's name or UUID, or a device; "*" first: only read */
+/* The setting "usbdisk": a volume's name or UUID, or a device; "*" first: only read; "none"; empty: a Mac's disk that is plugged in
+ * goes to the guest when this account may open it already, else the user is asked, once (Linux). */
+void pp_usb_start(const char *which);
+void pp_usb_use(const char *which);   /* the setting has changed */
+void pp_usb_answer(int answer);       /* to the question: 0 not now, 1 yes, 2 never */
 void pp_usb_end(void);                /* the program ends: what was written is on the disk */
 /* block.c calls these, where they are set */
 extern void (*pp_on_write)(void);     /* a real disk was written */
