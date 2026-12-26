@@ -169,8 +169,6 @@ static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
     if ((!k && e != &wake) || !own_alarm())
         return pt_event_wait(e, seen, ns);
     timer_here(k);
-    if (ns == UINT64_MAX && own[k].rung) /* just now, after idle() has looked */
-        return 1;
     if (ns == UINT64_MAX)
         set_timer(k, UINT64_MAX);
     own[k].asleep = ns == UINT64_MAX; /* before the look at the alarm: who changes it looks here after */
@@ -178,7 +176,8 @@ static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
     if (ns != UINT64_MAX) /* slowed down, or in pause */
         return pt_event_wait(e, seen, left < ns ? left : ns);
     own[k].set_for = at;
-    int woken = atomic_load(ALARM(k)) < at ? 1 : pt_event_wait(e, seen, left);
+    /* it has rung after idle() looked, maybe just before "at" was read, which is then "never": in this order, or it sleeps for ever */
+    int woken = own[k].rung || atomic_load(ALARM(k)) < at ? 1 : pt_event_wait(e, seen, left);
     own[k].asleep = 0;
     rings(k, 0); /* whatever woke it, the alarm is set anew */
     return woken;
