@@ -19,8 +19,9 @@ static _Thread_local int smp_me;
 static void (*smp_boundary)(int);
 static pthread_mutex_t smp_m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t smp_turn = PTHREAD_COND_INITIALIZER;
-static uint64_t smp_next, smp_look = 30000;
-static _Atomic uint64_t smp_serving;
+static uint64_t smp_look = 30000;
+static _Atomic uint64_t smp_next, smp_serving;
+static _Atomic int smp_asleep; /* threads that wait for smp_turn: only they need a wake-up */
 static uint64_t smp_now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -30,47 +31,52 @@ void pt_smp_look(uint64_t ns) {
     smp_look = ns;
 }
 
+/* Taken and given back at every exit of a vCPU, a hundred thousand times a second: two atomic additions when nobody waits, and
+ * no call to the system unless the other CPU sleeps for it. */
 static void smp_lock(void) {
-    pthread_mutex_lock(&smp_m);
-    uint64_t t = smp_next++;
+    uint64_t t = atomic_fetch_add(&smp_next, 1);
+    if (t == atomic_load(&smp_serving))
+        return;
     atomic_fetch_add(&smp_waiting, 1);
-    for (int looked = 0; t != smp_serving;) {
-        if (!smp_serial && !looked && smp_look) { /* pt_smp_look: the turn is checked again under the mutex */
-            looked = 1;
-            pthread_mutex_unlock(&smp_m);
-            for (uint64_t began = smp_now(); t != atomic_load(&smp_serving) && smp_now() - began < smp_look;) {
+    if (!smp_serial && smp_look)
+        for (uint64_t began = smp_now(), n = 1; t != atomic_load(&smp_serving) && (n++ % 32 || smp_now() - began < smp_look);) {
 #if defined(__aarch64__)
-                __asm__ volatile("isb");
+            __asm__ volatile("isb");
 #elif defined(__x86_64__)
-                __asm__ volatile("pause");
+            __asm__ volatile("pause");
 #endif
+        }
+    if (t != atomic_load(&smp_serving)) {
+        pthread_mutex_lock(&smp_m);
+        atomic_fetch_add(&smp_asleep, 1); /* before the last look at the turn; smp_unlock() looks here after it gave the turn */
+        while (t != atomic_load(&smp_serving)) {
+            if (!smp_serial) {
+                pthread_cond_wait(&smp_turn, &smp_m);
+                continue;
             }
-            pthread_mutex_lock(&smp_m);
-            continue;
+            /* serial: the holder runs guest code with the lock, and a guest loop may wait for this very CPU. Every
+             * millisecond the holder is asked to its checkpoint, where it hands over. */
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            if ((ts.tv_nsec += 1000000) >= 1000000000)
+                ts.tv_nsec -= 1000000000, ts.tv_sec++;
+            if (pthread_cond_timedwait(&smp_turn, &smp_m, &ts))
+                for (int i = 0; i < smp_n; i++)
+                    if (i != smp_me)
+                        smp_boundary(i);
         }
-        if (!smp_serial) {
-            pthread_cond_wait(&smp_turn, &smp_m);
-            continue;
-        }
-        /* serial: the holder runs guest code with the lock, and a guest loop may wait for this very CPU. Every
-         * millisecond the holder is asked to its checkpoint, where it hands over. */
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        if ((ts.tv_nsec += 1000000) >= 1000000000)
-            ts.tv_nsec -= 1000000000, ts.tv_sec++;
-        if (pthread_cond_timedwait(&smp_turn, &smp_m, &ts))
-            for (int i = 0; i < smp_n; i++)
-                if (i != smp_me)
-                    smp_boundary(i);
+        atomic_fetch_sub(&smp_asleep, 1);
+        pthread_mutex_unlock(&smp_m);
     }
     atomic_fetch_sub(&smp_waiting, 1);
-    pthread_mutex_unlock(&smp_m);
 }
 static void smp_unlock(void) {
-    pthread_mutex_lock(&smp_m);
-    smp_serving++;
-    pthread_cond_broadcast(&smp_turn);
-    pthread_mutex_unlock(&smp_m);
+    atomic_fetch_add(&smp_serving, 1);
+    if (atomic_load(&smp_asleep)) {
+        pthread_mutex_lock(&smp_m);
+        pthread_cond_broadcast(&smp_turn);
+        pthread_mutex_unlock(&smp_m);
+    }
 }
 void pt_smp_init(int cpus, int serial, void (*boundary)(int)) {
     smp_n = cpus < 1 ? 1 : cpus > PT_SMP_MAX ? PT_SMP_MAX : cpus;

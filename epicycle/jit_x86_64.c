@@ -249,7 +249,7 @@ static uint8_t *l2_lookup_fn;
 static uint8_t *ras_clear_fn;
 static uint8_t *exit_fault_fn;
 static uint8_t *exit_interp_fn;
-static uint8_t *exit_budget_fn;
+static uint8_t *exit_budget_fn, *exit_dead_fn;
 static uint8_t *srsw_fn;
 static uint8_t *jump_dyn_fn;
 static uint8_t *fp_settle_fn;
@@ -895,6 +895,15 @@ static void emit_runtime_helpers(X64Buf *b) {
     x64_mov_mi32(b, X64_RBP, CPU_OFF(jit_exit), X64_EXIT_BUDGET);
     x64_jmp_to(b, exit_common_fn);
 
+    /* Ptolemy-Ports: out of a dead block (kill_phys_locked), whose address L1 or L2 still has: as a jump that neither knows, so
+     * that the new block takes its place there. */
+    exit_dead_fn = b->p;
+    x64_mov_mr32(b, X64_RBP, CPU_OFF(pc), X64_RAX);
+    x64_xor_rr32(b, X64_RDX, X64_RDX);
+    x64_mov_mr64(b, X64_RBP, CPU_OFF(jit_link), X64_RDX);
+    x64_mov_mi32(b, X64_RBP, CPU_OFF(jit_exit), X64_EXIT_IND);
+    x64_jmp_to(b, exit_common_fn);
+
     /* 2. srsw_fn: ESI = target PR (0/1). Preserves cached GPRs and XMM6..XMM15.
      * Returns CR3 in RAX and slot index in RCX on hit, RAX = 0 on miss. */
     while (((uintptr_t)b->p & 15u) != 0)
@@ -1368,6 +1377,9 @@ static void kill_phys_locked(CPU *c, uint32_t q, uint32_t *killed_out) { /* c NU
         int32_t rel = (int32_t)(blk_meta[bi].dead_exit - (jp + 5));
         jp[0] = 0xE9;
         memcpy(jp + 1, &rel, 4);
+        uint8_t *out = blk_meta[bi].dead_exit + 5; /* after "mov eax, pc" */
+        rel = (int32_t)(exit_dead_fn - (out + 5));
+        memcpy(out + 1, &rel, 4);
         uint32_t hidx = blk_meta[bi].ht_idx;
         if (ht[hidx].gen == code_gen && ht[hidx].code == jp)
             ht[hidx].gen = 0;
@@ -7341,10 +7353,8 @@ static void sync_cpu_state(CPU *c, X64CpuState *st) {
                     if (codemap[q])
                         kill_phys_locked(c, q, &killed_now);
                 }
-                if (killed_now > 0) {
-                    bump_l2_gen_locked();
-                    bump_l1 = 1;
-                }
+                /* Ptolemy-Ports: L1 and L2 keep the other blocks, and find the new ones by themselves (exit_dead_fn). To forget
+                 * all was ten to twenty thousand times in each start of Classic, and millions of searches after them. */
                 pthread_mutex_unlock(&jit_compile_lock);
                 pt_smp_start_world();
             }
