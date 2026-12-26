@@ -19,6 +19,7 @@
  *
  * A picture that nobody copies, and an alarm that wakes no other thread: see plain_map() and rings(). */
 #include "cores.h"
+#include "threads.h"
 #include "devices.h"
 #ifndef PP_M4
 #include "machine.h"
@@ -198,6 +199,9 @@ static int counted(void) {
     return on < 0 ? on = env_on("PT_PROFILE") : on;
 }
 static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns) {
+    static _Thread_local int named;
+    if (!named)
+        named = 1, pp_thread(e == &wake ? "G4 1" : "G4 2");
     uint64_t began = e == &wake && counted() ? host_ns() : 0;
     int woken = pp_wait(e, seen, ns);
     if (began)
@@ -368,8 +372,11 @@ static void pp_service(PtDevices *d, uint64_t now) {
     if (d->audio && !atomic_load_explicit(&d->pcm.stopped, memory_order_relaxed))
         pp_sound_wanted();
 #endif
-    if (counted() && now - line >= 10000000000)
-        line = now, pp_counters(services, naps, asleep_ns, gap), gap = 0;
+    if (counted()) {
+        pp_seen();
+        if (now - line >= 10000000000)
+            line = now, pp_counters(services, naps, asleep_ns, gap), pp_threads(), gap = 0;
+    }
     PtOhci *o = &d->usb;
     PtBlock *old = NULL;
     if (!ready)

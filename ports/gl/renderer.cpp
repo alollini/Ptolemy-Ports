@@ -6,6 +6,7 @@
  * components is the texture's own swizzle. */
 #include "render_owner.h"
 #include "shader.h"
+#include "../threads.h"
 extern "C" {
 #include "raw_vertex.h"
 #include "foundation/internal_scale.h"
@@ -34,6 +35,7 @@ static bool trouble(NSError_p *e, const char *where) // what OpenGL refused, if 
 static bool same_since; // nothing but drawings since the last drawing: OpenGL is as that one left it
 void OpticsRenderOwner::serve()
 {
+	pp_thread("card");
 	for (uint32_t n = 0;; n++) {
 		if (!look([&] { return asked != n || ending; })) {
 			std::unique_lock<std::mutex> g(nap);
@@ -990,6 +992,7 @@ PtR2Ticket PtR2Renderer::commit(NSError_p *e)
 	own->end_query();
 	own->pending = false;
 	own->fences.push_back(gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
+	pp_gl_pulse();
 	gl.Flush();
 	while (own->fences.size() > 6) { // the guest is told at once that its batch is done: but not a hundred frames ahead of the card
 		gl.ClientWaitSync(own->fences.front(), 0, NSEC_PER_SEC);

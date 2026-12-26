@@ -4,7 +4,14 @@
  * thread's (render_owner.h). So what the card draws goes to the window without passing through the processor. */
 #include "context.h"
 #include "renderer.h"
+#include "../threads.h"
 #include <SDL.h>
+#include <atomic>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <thread>
 extern "C" {
 #include "executor.h"
 }
@@ -13,7 +20,7 @@ pp_gl gl;
 struct MTLDevice {
 	SDL_Window *window;
 	SDL_GLContext context;
-} static view, card;
+} static view, card, pulse;
 static GLuint program, rows, pointer, curves;
 static GLint size_at, pointer_at;
 static float pointer_w, pointer_h, curves_on;
@@ -195,6 +202,49 @@ void pp_gl_show(const SDL_Rect *where, int smooth, int w, int h, int pointer_sho
 	SDL_GL_SwapWindow(view.window);
 }
 
+/* ---- the pulse: Linux's older driver for AMD's cards (radeon) learns that a drawing is done from an interrupt, and where that one
+ * gets lost, looks by itself only every half second. All who wait then stand still - this program, the X server - until somebody else
+ * asks: to move the mouse was enough (Mac Pro 2013, two Radeon HD 7970, 26 Dec). Here a thread asks each millisecond while a drawing
+ * is under way: the driver looks, and wakes them all. Nothing else is done at rest. PP_PULSE=0: without; 1: whatever the driver. */
+static std::mutex pulse_lock;
+static std::condition_variable pulse_wake;
+static std::deque<GLsync> under_way;
+static std::thread pulse_thread;
+static bool pulse_end;
+static void pulse_looks()
+{
+	unsigned long long looks = 0, drawings = 0;
+	pp_thread("card's pulse");
+	pp_gl_current(&pulse);
+	for (std::unique_lock<std::mutex> g(pulse_lock);;) {
+		pulse_wake.wait(g, [] { return pulse_end || !under_way.empty(); });
+		if (pulse_end)
+			break;
+		GLsync first = under_way.front();
+		g.unlock();
+		looks++;
+		const bool done = gl.ClientWaitSync(first, 0, 0) != GL_TIMEOUT_EXPIRED;
+		if (done)
+			gl.DeleteSync(first), drawings++;
+		else
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		g.lock();
+		if (done)
+			under_way.pop_front();
+	}
+	SDL_GL_MakeCurrent(NULL, NULL);
+	fprintf(stderr, "card: its pulse: %llu looks for %llu batches\n", looks, drawings);
+}
+void pp_gl_pulse(void) // the renderer's thread, before the batch goes to the card
+{
+	if (!pulse.context)
+		return;
+	GLsync s = gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+	std::lock_guard<std::mutex> g(pulse_lock);
+	under_way.push_back(s);
+	pulse_wake.notify_one();
+}
+
 // ---- both
 static void versions(const int v[2], int shared)
 {
@@ -216,7 +266,14 @@ SDL_Window *pp_gl_open(const char *title, int w, int h, uint32_t flags)
 			versions(v, 1);
 			card.window = SDL_CreateWindow("card", 0, 0, 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
 			card.context = card.window ? SDL_GL_CreateContext(card.window) : NULL;
+			const char *asked = getenv("PP_PULSE");
+			if (card.context && (asked ? atoi(asked) : strstr((const char *)gl.GetString(GL_RENDERER), "DRM 2.") != NULL)) {
+				pulse.window = SDL_CreateWindow("pulse", 0, 0, 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+				pulse.context = pulse.window ? SDL_GL_CreateContext(pulse.window) : NULL;
+			}
 			SDL_GL_MakeCurrent(view.window, view.context);
+			if (pulse.context)
+				pulse_thread = std::thread(pulse_looks);
 		}
 		if (card.context)
 			break;
@@ -233,12 +290,22 @@ SDL_Window *pp_gl_open(const char *title, int w, int h, uint32_t flags)
 		fprintf(stderr, "card: no OpenGL 3.1 here (%s): the processor draws\n", SDL_GetError());
 		return NULL;
 	}
-	fprintf(stderr, "card: %s, OpenGL %s\n", gl.GetString(GL_RENDERER), gl.GetString(GL_VERSION));
+	fprintf(stderr, "card: %s, OpenGL %s%s\n", gl.GetString(GL_RENDERER), gl.GetString(GL_VERSION), pulse.context ? ", with a pulse" : "");
 	optics_frontend_set_executor(optics_metal_executor()); // upstream's name for its front end: here objc.py's
 	return view.window;
 }
 void pp_gl_close(void)
 {
+	if (pulse_thread.joinable()) {
+		{
+			std::lock_guard<std::mutex> g(pulse_lock);
+			pulse_end = true;
+		}
+		pulse_wake.notify_one();
+		pulse_thread.join();
+		SDL_GL_DeleteContext(pulse.context);
+		SDL_DestroyWindow(pulse.window);
+	}
 	SDL_GL_DeleteContext(card.context);
 	SDL_DestroyWindow(card.window);
 	SDL_GL_DeleteContext(view.context);

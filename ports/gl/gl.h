@@ -26,5 +26,6 @@ struct pp_gl {
 };
 extern pp_gl gl; // context.cpp
 #include <string>
+void pp_gl_pulse(void); // context.cpp: a batch goes to the card, somebody should ask after it
 /* A program of the context that is current, 0 and why it is refused; its attributes in_0, in_1..., its textures tx0, tx1... in place */
 GLuint pp_gl_program(const std::string &vertex, const std::string &fragment, unsigned inputs, std::string &why);

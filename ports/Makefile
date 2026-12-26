@@ -16,7 +16,7 @@ SRC := $(filter-out %_macos.c %/g5_bridge.c %/firmware.c %/net_user.c %/block.c,
        $(filter-out %/cpu_guard.c %/cpu_access.c,$(wildcard $(T)/src/optics/*.c)) $(T)/src/optics/cpu_access.c $(T)/src/optics/cpu_guard.c \
        $(wildcard $(T)/src/optics/foundation/*.c) \
        $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c) \
-       main.c machine.c cores.c translator.c fma-bits.c g4.c block.c history.c net.c nfs.c tools.c host.c host_sdl.c nohv.c settings.cpp companion.cpp computer.cpp usbdisk.cpp sss/imgui_unity.cpp \
+       main.c machine.c cores.c threads.c translator.c fma-bits.c g4.c block.c history.c net.c nfs.c tools.c host.c host_sdl.c nohv.c settings.cpp companion.cpp computer.cpp usbdisk.cpp sss/imgui_unity.cpp \
        gl/context.cpp gl/renderer.cpp gl/shader.cpp
 
 DEF := -DPT_NO_MAIN -DPP_G4

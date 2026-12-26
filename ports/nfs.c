@@ -14,6 +14,7 @@
  * that asks Spotlight not to read all of it.
  *
  * On a Mac, a folder for work keeps them as that Mac does: in the file itself. Its "._name" is then a view of them, outside. */
+#include "threads.h"
 #include "nfs.h"
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -844,6 +845,7 @@ static int send_all(int fd, const uint8_t *p, size_t n) {
     return 1;
 }
 static void *serve(void *unused) {
+    pp_thread("folders");
     static struct caller {
         int fd;
         uint32_t n;
