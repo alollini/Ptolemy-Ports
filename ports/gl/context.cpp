@@ -103,13 +103,20 @@ static bool window_ready()
 		"void main() { vec2 p = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); at = vec2(p.x, 1.0 - p.y); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n";
 	static const char fragment[] = "in vec2 at;\nout vec4 color;\nuniform sampler2D tx0, tx1, tx2;\n"
 		"uniform vec4 size;\n"		// the guest's screen; its pointer's corner
-		"uniform vec4 pointer;\n"	// the pointer's size; 1: with the curves
+		"uniform vec4 pointer;\n"	// the pointer's size; 1: with the curves; 1: smooth
+		"vec3 over(vec2 p, vec3 c) {\n"	// this pixel of the pointer over that colour
+		"	if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, pointer.xy))) return c;\n"
+		"	vec4 q = texelFetch(tx1, ivec2(p), 0);\n"
+		"	return q == vec4(1.0, 1.0, 1.0, 0.0) ? 1.0 - c : mix(c, q.rgb, q.a);\n"
+		"}\n"
 		"void main() {\n"
 		"	vec3 c = texture(tx0, min(at * size.xy, size.xy - 0.5) / vec2(textureSize(tx0, 0))).rgb;\n"	// its rows may be longer
-		"	vec2 p = floor(at * size.xy) - size.zw;\n"
-		"	if (all(greaterThanEqual(p, vec2(0.0))) && all(lessThan(p, pointer.xy))) {\n"
-		"		vec4 q = texelFetch(tx1, ivec2(p), 0);\n"
-		"		c = q == vec4(1.0, 1.0, 1.0, 0.0) ? 1.0 - c : mix(c, q.rgb, q.a);\n"
+		"	vec2 p = at * size.xy - size.zw;\n"
+		"	if (pointer.w == 0.0) c = over(floor(p), c);\n"
+		"	else {\n"	// between the pixels, as the picture under it
+		"		p -= 0.5;\n"
+		"		vec2 i = floor(p), f = p - i;\n"
+		"		c = mix(mix(over(i, c), over(i + vec2(1.0, 0.0), c), f.x), mix(over(i + vec2(0.0, 1.0), c), over(i + 1.0, c), f.x), f.y);\n"
 		"	}\n"
 		"	if (pointer.z != 0.0) {\n"
 		"		ivec3 i = ivec3(c * 255.0 + 0.5);\n"
@@ -164,7 +171,7 @@ void pp_gl_show(const SDL_Rect *where, int smooth, int w, int h, int pointer_sho
 {
 	int high;
 	const PtR2Frame *f = (const PtR2Frame *)drawn;
-	const float a[4] = {(float)w, (float)h, (float)x, (float)y}, b[4] = {pointer_shown ? pointer_w : 0, pointer_h, curves_on, 0};
+	const float a[4] = {(float)w, (float)h, (float)x, (float)y}, b[4] = {pointer_shown ? pointer_w : 0, pointer_h, curves_on, smooth ? 1.f : 0.f};
 	SDL_GL_GetDrawableSize(view.window, NULL, &high);
 	gl.Disable(GL_SCISSOR_TEST);
 	gl.ClearColor(0, 0, 0, 1);
@@ -235,3 +242,9 @@ void pp_gl_close(void)
 }
 MTLDevice_p MTLCreateSystemDefaultDevice(void) { return card.context ? &card : NULL; }
 bool pp_gl_current(MTLDevice_p d) { return d && !SDL_GL_MakeCurrent(d->window, d->context); }
+// The settings window draws with a context of its own, and leaves this thread without any: every call would be lost without a word
+void pp_gl_mine(void)
+{
+	if (SDL_GL_GetCurrentContext() != view.context)
+		SDL_GL_MakeCurrent(view.window, view.context);
+}

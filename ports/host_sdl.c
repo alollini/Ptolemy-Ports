@@ -255,6 +255,8 @@ static void present(int again) {
     static Uint32 second;
     PtRadeonFrame f = {0};
     drawing = 1;
+    if (by_card)
+        pp_gl_mine();
     SDL_LockMutex(frames);
     PtRadeon *card = detached ? NULL : *cfg->radeon;
     if (card && pp_picture(card, &f) && (f.pixels || f.metal_texture)) {

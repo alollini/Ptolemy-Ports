@@ -9,6 +9,7 @@ extern int pp_card_draws; /* machine.c: Mac OS X's ATI drivers know the card and
 /* The window, before the machine starts, and the card's renderer. NULL: no OpenGL here that can. */
 SDL_Window *pp_gl_open(const char *title, int w, int h, uint32_t flags);
 void pp_gl_close(void);
+void pp_gl_mine(void); /* before the calls below, when another window has drawn since (the settings) */
 /* What it shows: n rows from y on of a w by h screen that the processor draws, 0x00RRGGBB; the pointer's picture (at most 64 by 64);
  * the Mac's colour curves, 256 words, NULL: none. */
 void pp_gl_rows(const uint32_t *, int w, int h, int y, int n);

@@ -129,7 +129,7 @@ void pp_counters_end(void) {
     if (fallback_prof_on && pp_most(line, sizeof line, 40, 1))
         fprintf(stderr, "counters, where the Mac was most, in %% (u: in a program):%s\n", line);
 }
-void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns) {
+void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns, uint64_t gap_ns) {
     static const char *const name[] = {"blocks", "link", "ind", "interp", "fault", "budget", "so", "burst", "compiled", "killed", "kept", "flushes",
                                        "miss", "all", "wiped", "segments", "tlbie", "l1", "services", "naps", "asleep_ms", "code_ms", "compile_ms", "sync_ms", "interp_ms"};
     static uint64_t before[sizeof name / sizeof *name];
@@ -148,7 +148,7 @@ void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns) {
         n += snprintf(line + n, sizeof line - (size_t)n, " %s=%llu", name[i], (unsigned long long)(now[i] - before[i]));
         before[i] = now[i];
     }
-    n += snprintf(line + n, sizeof line - (size_t)n, " at");
+    n += snprintf(line + n, sizeof line - (size_t)n, " gap_ms=%llu at", (unsigned long long)(gap_ns / 1000000));
     pp_most(line + n, sizeof line - (size_t)n, 5, 0);
     fprintf(stderr, "%s\n", line);
 }

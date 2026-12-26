@@ -112,14 +112,14 @@ static int own_alarm(void) { /* PP_ALARM=0: upstream's, to compare */
     return (on < 0 ? on = !getenv("PP_ALARM") || atoi(getenv("PP_ALARM")) : on) && !cpu1;
 }
 static _Atomic int rung; /* since it was set */
+static _Atomic uint64_t set_for; /* what the timer waits for; UINT64_MAX: nothing; 0: it has rung, and must be set even for the same time */
 static void rings(int signal) {
-    rung = signal;
+    rung = signal, set_for = 0;
     atomic_store(&alarm_ns, UINT64_MAX);
     atomic_store_explicit(&cpu0->irq, 1, memory_order_release);
 }
 static void set_timer(uint64_t at) { /* UINT64_MAX: none */
     static timer_t timer;
-    static uint64_t set = UINT64_MAX;
     if (!timer) {
         struct sigevent e = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGRTMIN + 4};
         e._sigev_un._tid = (pid_t)syscall(SYS_gettid);
@@ -127,9 +127,10 @@ static void set_timer(uint64_t at) { /* UINT64_MAX: none */
         if (timer_create(CLOCK_MONOTONIC, &e, &timer))
             fatal("the G4's timer");
     }
-    if (at != set)
-        timer_settime(timer, TIMER_ABSTIME, &(struct itimerspec){.it_value = {.tv_sec = at == UINT64_MAX ? 0 : (time_t)(at / 1000000000), .tv_nsec = at == UINT64_MAX ? 0 : (long)(at % 1000000000)}}, NULL);
-    set = at;
+    if (at == set_for)
+        return;
+    set_for = at; /* before: it may ring at once */
+    timer_settime(timer, TIMER_ABSTIME, &(struct itimerspec){.it_value = {.tv_sec = at == UINT64_MAX ? 0 : (time_t)(at / 1000000000), .tv_nsec = at == UINT64_MAX ? 0 : (long)(at % 1000000000)}}, NULL);
 }
 static void pp_signal(PtEvent *e) {
     if (e != &alarm_event || !own_alarm())
@@ -158,9 +159,9 @@ static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
 
 /* The setting "jitcounters": also how long the G4 slept, and a line every ten seconds (translator.c). */
 #ifdef __x86_64__
-void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns);
+void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns, uint64_t gap_ns);
 #else
-#define pp_counters(services, naps, asleep_ns) (void)0
+#define pp_counters(services, naps, asleep_ns, gap_ns) (void)0
 #endif
 static uint64_t services, naps, asleep_ns;
 static int counted(void) {
@@ -329,7 +330,8 @@ static _Atomic(PtMedia *) pp_wanted;
 static PtMedia *pp_here;
 static void pp_service(PtDevices *d, uint64_t now) {
     static int ready;
-    static uint64_t line;
+    static uint64_t line, last, gap; /* the longest time without us: more than a few ms, and the Mac's clock stands still */
+    gap = last && now - last > gap ? now - last : gap, last = now;
     services++;
     pp_cores();
 #ifndef PP_M4
@@ -337,7 +339,7 @@ static void pp_service(PtDevices *d, uint64_t now) {
         pp_sound_wanted();
 #endif
     if (counted() && now - line >= 10000000000)
-        line = now, pp_counters(services, naps, asleep_ns);
+        line = now, pp_counters(services, naps, asleep_ns, gap), gap = 0;
     PtOhci *o = &d->usb;
     PtBlock *old = NULL;
     if (!ready)
