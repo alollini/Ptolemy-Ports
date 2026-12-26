@@ -23,9 +23,10 @@ START
            Anyway (macOS 14 and older: Control-click the program, Open).
 
 SETTINGS
-  Their window opens at each start; Start goes on. During a session: Ctrl
-  and the comma, or, on a Mac, Settings... in the program's menu. It is
-  ShapeShiftShaver's and Basilisk II's.
+  Their window opens at the first start, and when something must be fixed;
+  otherwise the Mac starts at once. During a session: Ctrl and the comma,
+  or, on a Mac, Settings... in the program's menu. It is ShapeShiftShaver's
+  and Basilisk II's.
 
 YOUR DISK
   Choose it in the settings, or drop it on their window: a disk made by
@@ -49,8 +50,10 @@ CLIPBOARD
   Text goes with you from one window to the other (Ptolemy Tools).
 
 A REAL USB DISK (Linux, Mac)
-  Mac OS Extended, journaled or not: its name in the settings, and the Mac
-  itself reads and writes it. Eject it in the Mac before you unplug it.
+  Mac OS Extended, journaled or not; the Mac itself reads and writes it.
+  On Linux, plug it in: it is on the Mac's desktop. If this computer does
+  not let you, the program tells what to do, once. On a Mac: its name in
+  the settings. Eject it in the Mac before you unplug it.
 
 HISTORY (Linux on btrfs or XFS, Mac on APFS)
   The state of the Mac's disk at each start, then each hour, is kept beside
@@ -67,6 +70,10 @@ SCREEN
   On trial, a 3D card (Quartz Extreme, Core Image, OpenGL): settings,
   "Drawn by this computer's graphics card". It takes OpenGL 3.3. Untick it
   if the picture is wrong or does not come.
+
+TWO PROCESSORS
+  Settings, Machine: a double G4, for two programs at once, or Photoshop's
+  filters. It takes two cores of this computer when both work.
 
 STOP
   Close the window: the Mac asks whether to shut down, Return says yes.
@@ -88,6 +95,8 @@ WHERE THINGS ARE
            program
   Mac      ~/Library/Application Support/     log.txt, same folder
            Ptolemy-Ports/prefs
+  A folder named "debug" in the first shared folder gets a copy of each
+  session's log.txt, named by version, computer and time.
   If someone asks you for a measure: settings, Machine, "Count what the
   translator does"; the numbers are in log.txt when the Mac has shut down.
   Problems: https://github.com/alollini/Ptolemy-Ports/issues

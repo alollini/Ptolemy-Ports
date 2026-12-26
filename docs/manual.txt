@@ -55,12 +55,14 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
   ports/tests.sh                        55 tests, eight of them ours
   ports/lab/lab.sh                      Tiger in its window, and what to ask
                                         of it: start, do, shot, drop,
-                                        crashes, stress (its first lines)
+                                        crashes, stress, soak (its first
+                                        lines)
   ports/lab/tiger.sh DISK FOLDER        Tiger's desktop, in pictures
   ports/lab/banc-commun/banc.sh SSS     the bench common with SSS and the
                                         probe against the real G4
   make -C ports B=/tmp/prof CFLAGS="-DPP_PROF -g"    with ports/lab/prof.py:
-                                        where the time goes, C and Tiger
+                                        where the time goes, C and Tiger; with
+                                        PP_PROF_ALL=1, profthr.py: each thread
   ports/lab/guest/run.sh FILE.c         a bare PowerPC program of ours, run
                                         in Tiger with Tiger's own functions
   PP_NOGUI=1 (environment): no settings window. PP_SOFT_FMA=1: multiply-add
@@ -73,6 +75,12 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
 Tiger obeys from outside: lab.sh do '...' (tools/agentctl.py; Python 2.3,
   osascript, sample are there). LOOK AT ITS CRASH REPORTS at each version:
   lab.sh crashes 8; they told of p2's worst fault.
+Classic in the lab (p6): Alex's MacOS_9.2.2.sit (same folder as the Tiger
+  disk) opened by unar -forks hidden, an empty file made beside each "._" that
+  has none, in the shared folder; in Tiger, ditto --rsrc to /System Folder;
+  then Classic Startup.app, Update. Gaia's bench: its Portable/mac9 with
+  Retro68, the two layers of an image that its build.yml names; the
+  MacBinary cut in a file and its "._". Xbench_1.3.dmg is there too.
 The history needs a disk that shares blocks: an image of btrfs, mounted;
   the USB disk, losetup on an HFS+ image (hfsprogs), whose /dev/loopN is
   the setting usbdisk; then fsck.hfsplus -fn on it.
@@ -195,6 +203,18 @@ Drawing: one new renderer in OpenGL for all these computers; Metal stays on
   the vertex stage (the Pi's driver has none), no compute, 4 samples.
   On trial until a real card has been seen: "gfxaccel false". Without
   OpenGL, or when it is off: the processor draws, as before.
+  The hand-over (p6, render_owner.h): half of the card's time was one thread
+  waking the other for each drawing. Now 256 places made once, and who waits
+  looks for 40 us before it sleeps. The next drawing with the same state sets
+  only what has changed (same_since: any other work in between forgets it).
+  Xbench's squares, 2,250 drawings a picture: 11 us of the card's thread for
+  each, now 7; then the G4 is what is slow. A Mac Pro of 2013, with many
+  cores asleep, had more to win than the lab (to be seen).
+  RAVE in Classic (Gaia's DEMANDE 3): Apple's RAVEOGL draws, 80 to 155
+  pictures a second in the lab. It crashed at Alex's because OpenGLLibrary
+  was not in that Mac OS 9's Extensions: nothing of ours. A program that
+  reads its picture back finds what was there before: the bridge draws over
+  the screen, not in it.
 
 Window, mouse, keyboard, sound: SDL 2, one file (ports/host_sdl.c). It
   compares each frame with the one on the screen and draws only the rows
@@ -286,7 +306,9 @@ Disks: src/block.c reads a .sparsebundle folder in plain C: a Tiger disk
   there is room.
 
 A real USB disk (p5; setting "usbdisk": its name or UUID, "*" before it:
-  only read): the Mac itself reads and writes it, HFS+ with its journal.
+  only read; p6, on Linux: empty, any disk of a Mac that is plugged in, given
+  at once if this account may open it, else asked once; "none": never; a
+  Mac's own system takes such disks itself, so there only the setting): the Mac itself reads and writes it, HFS+ with its journal.
   usbdisk.cpp around SSS's usbdisk_unix.h, which finds and opens the disk
   (Linux: a rule for udev, that the box gives to copy; macOS: its own
   password box); the engine's USB storage does the rest. Not on Windows.
@@ -424,9 +446,13 @@ M2  Usable: Linux and Windows
     (Gaia's DEMANDE 2): found, ten times less in the lab; CopyBits: no
     fault left on the card's memory; the screen's size; cores; wake-ups.
     Alex's Mac Pro is the judge: Gaia's bench in Classic, Xbench.
-    [next, in the order of Coordination, 25 Dec] the 3D card with RAVEOGL,
-    then two processors. No G5 before Ptolemy 1.1. Text and the Unix folder
-    in Classic only if they are still slow.
+    [done, p6] two processors; the 3D card's hand-over; RAVEOGL; the USB
+    disk on the desktop when it is plugged in; each session's log in the
+    shared folder's "debug" (Alex, 26 Dec).
+    Alex publishes p6 only with two processors and a better 3D card.
+    Then: what is slow in his real work (Photoshop's filters, XPress,
+    Distiller, Omnis, printing, copies, Unreal). Xbench only measures: never
+    a change for its sake (Alex, 26 Dec). No G5 before Ptolemy 1.1.
     [later] pictures in the clipboard; the USB disk and real CDs (issue 7)
     on Windows; doors for other programs (names kept: SSSi, SSSw, SSSh,
     Coordination's ORCHESTRE 005).
@@ -445,8 +471,11 @@ M5  Intel Macs, everything the others have
     Unix folder, AppleShare. On a real Intel Mac: not yet.
 M6  installing from a DVD image, Mac OS 9.2.2 (issue 5: upstream's Power
     Mac with a Radeon 9000, Apple's disk driver from the CD)
-The trial for the M4 (section 4): written 25 Dec, its C compiled here for
-    macOS; not built nor seen on a Mac yet.
+The trial for the M4 (section 4): Alex's first build (26 Dec) stopped at
+    m4.m, which asked for SDL's headers; corrected, and the program that the
+    script starts at the end now finds SDL. ports/lab/m4check.sh compiles all
+    of it here but Cocoa, and looks for names that nobody defines: before
+    each push that touches ports/.
 
 
 8. FACTS MEASURED (seen, 23 Dec, in the lab unless said)
@@ -661,11 +690,25 @@ left to the interpreter (op, xo as in the PowerPC books).
 - A disk made on Windows was filled with zeros by the C library: minutes
   for some gigabytes. It is a "sparse" file now (sss/prefs_editor_imgui.cpp,
   create_disk; the same fault in SSS, told).
-- Two processors (setting "cpus 2", not in the window): Tiger starts and
-  works, 5 minutes of load pass, but now and then the kernel ends at address
-  0 in real mode, and what runs from there writes all over the memory, the
-  screen (coloured dots) and the NVRAM. One start in five on 24 Dec, one run
-  in six with p5. To find before anyone is told of it.
+- Two processors (p6; setting "cpus 2"): one start in three to five ended
+  at address 0 in real mode, writing everywhere. Two causes. The code of a
+  page that the system had emptied still ran (cured in p5). And lwarx,
+  stwcx. compared the word: a list whose first element was taken and put
+  back meanwhile gave the same element twice (ports/lab/guest/aba.c: 20
+  lists of 20 broken). Now each 32 bytes of a page have a count that every
+  stwcx. passes on (jit_x86_64.c, pp_resv). A plain store by the other
+  processor does not break a reservation, as on a G4 it would: Apple's code
+  does not count on it; the word itself is still compared.
+- The G4's own alarm (Linux, machine.c): not set again when it was asked for
+  the same time after it had rung. A program that calculates without a pause
+  then stopped the Mac's clock until something else happened: Alex's freeze
+  in Gaia's clocks, VISUEL's four minutes, jumps of TickCount. And it may
+  ring between idle()'s look and the sleep: "rung" is read after the alarm,
+  never before, or the G4 sleeps for ever (one in some thousand sleeps).
+  ports/lab/lab.sh soak shows both.
+- The settings window takes the OpenGL context away from the main thread:
+  pp_gl_mine() takes it back. Without that the picture stayed as it was, and
+  the window looked dead (Alex, p5).
 - An NVRAM damaged like that kept the engine from ever starting again:
   main.c puts it aside (look_at_nvram).
 - The Finder does not see a volume mounted by mount_nfs until it is asked
@@ -768,8 +811,12 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
-2026-12-26  p6: p5 with its Mac program (p5 was published on 26 Dec for
-            Linux and Windows only). The 3D card with RAVEOGL goes to p7.
+2026-12-26  p6, after Alex's test of p5 on the Mac Pro 2013: two freezes;
+            two processors; the 3D card's hand-over; the USB disk by itself;
+            the log in "debug"; the pointer between pixels; the settings
+            window as in SSS r80. The lab has Classic (9.2.2 from Alex),
+            Gaia's bench built here (Retro68) and Xbench. The Mac program
+            again (p5 came out for Linux and Windows only).
 2026-12-25  p5, after ORCHESTRE 005 of Coordination: one engine with SSS and
             the real G4's results; clipboard; several folders with a disk's
             icon, two kinds; USB disk; history; the computer's disk full;

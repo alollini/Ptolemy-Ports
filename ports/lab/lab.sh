@@ -10,6 +10,8 @@
 #   lab.sh drop FILE                a file dropped on the window (pip install python-xlib)
 #   lab.sh crashes N [NAME=VALUE]   N starts, and how many crash reports each one adds: 0 is the only good number
 #   lab.sh stress SECONDS [NAME..]  stress.py: everything at once. A result with BAD in it, or no result, is a fault
+#   lab.sh soak SECONDS [NAME..]    thousands of short sleeps: a G4 that is not woken does not answer; and its longest time without
+#                                   service (gap_ms: a few ms). Both also with PT_CPUS=2
 # Needs xvfb, openbox, xdotool, imagemagick.
 L=${LAB:-/tmp/lab}; P=$(cd "$(dirname "$0")/../.." && pwd); C=$L/.config/Ptolemy-Ports; export DISPLAY=${LAB_DISPLAY:-:77} HOME=$L
 me() { pgrep -x -f "$L/ptolemy-ports" | tail -1; }
@@ -32,5 +34,8 @@ shot) import -window root "${@:2}" "$1" ;;
 drop) python3 -I "$P/ports/lab/drop.py" "$(xdotool search --name '^Ptolemy-Ports p' | tail -1)" "$(realpath "$1")" ;;
 crashes) for i in $(seq 1 "$1"); do "$0" start "${@:2}"; up; sleep 15; B=$(reports); [ $i = 1 ] || echo "start $i: $((B - A)) more"; A=$B; "$0" down; done ;;
 stress) "$0" start "${@:2}"; up; T=$(($1 + 90)) run /usr/bin/python -c "$(cat "$P/ports/lab/stress.py")" "$1" ;;
-*) sed -n 3,15p "$0" ;;
+soak) "$0" start PT_PROFILE=1 "${@:2}"; up; sleep 15
+	T=$(($1 + 30)) "$0" do "perl -e '\$e = time + $1; while (time < \$e) { select(undef, undef, undef, rand(0.003)); \$n++ } print \"sleeps \$n\\n\"'"
+	grep '^counters' "$C/log.txt" | grep -oE 'gap_ms=[0-9]+' | sort -t= -k2 -n | tail -1 ;;
+*) sed -n 3,17p "$0" ;;
 esac
