@@ -1,26 +1,44 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # 10.4.13 alollini: Mac OS X 10.4.11 at its best in Ptolemy-Ports. Settings only: no file of Apple's is replaced nor carried.
-#   10.4.13.sh on USER    puts them; what was there is kept in $KEPT
-#   10.4.13.sh off USER   puts back what was there
-# As root (10.4.13.applescript asks for the password). Each one was measured alone on a copy of a disk, or is there for a reason that
-# is said; what gave nothing is not here (Beam Sync, Dashboard, the network's buffers: docs/manual.txt, section 8).
+# Double-click it: Install, or Put back what was there (kept in $KEPT). By hand: sudo sh this-file on|off USER.
+# Each setting was measured alone on a copy of a disk, or is there for the reason that is said; what gave nothing is not here (Beam
+# Sync, Dashboard, the network's buffers, prebinding: docs/manual.txt of Ptolemy-Ports, section 8).
 KEPT="/Library/Application Support/10.4.13 alollini"
 VERSION=/System/Library/CoreServices/SystemVersion.plist
-me() { sudo -u "$WHO" "$@"; }
 WHO=$2
+HOME_OF=`eval echo "~$WHO"`
+me() { sudo -u "$WHO" "$@"; }
 case $1 in
+"")	# by itself, for Terminal has nothing left that runs: it would hold up the restart
+	osascript - "$0" "$USER" <<'END' > /dev/null 2>&1 &
+on run {us, who}
+	set told to "10.4.13 alollini, for Mac OS X 10.4.11 in Ptolemy-Ports." & return & return & "Install: no Spotlight, no sleep, no update check, no slow window effects. No file of Apple's is replaced." & return & "Put back: as it was before."
+	tell application "Finder"
+		activate
+		set asked to button returned of (display dialog told buttons {"Cancel", "Put back", "Install"} default button "Install" with icon note)
+	end tell
+	if asked is "Cancel" then return
+	set what to " on "
+	if asked is "Put back" then set what to " off "
+	set said to do shell script "sh " & quoted form of us & what & quoted form of who & " 2>&1 || true" with administrator privileges
+	tell application "Finder"
+		if button returned of (display dialog said buttons {"Later", "Restart"} default button "Restart" with icon note) is "Restart" then restart
+	end tell
+end run
+END
+	;;
 on)
 	case `sw_vers -productVersion` in 10.4.1[12]) ;; *) echo "Mac OS X 10.4.11 is needed; this one is `sw_vers -productVersion`."; exit 1;; esac
 	if [ ! -d "$KEPT" ]; then
 		mkdir -p "$KEPT/user" && cp -p /etc/hostconfig $VERSION "$KEPT/" || exit 1
 		pmset -g custom > "$KEPT/pmset.txt" 2>/dev/null
 		for f in .GlobalPreferences com.apple.dock com.apple.finder loginwindow; do
-			cp -p "`eval echo ~$WHO`/Library/Preferences/$f.plist" "$KEPT/user/" 2>/dev/null
+			cp -p "$HOME_OF/Library/Preferences/$f.plist" "$KEPT/user/" 2>/dev/null
 		done
 		chown -R "$WHO" "$KEPT/user"
 	fi
-	# Spotlight: it reads each file that is written. Off: a fifth less work after the start, a quarter less at rest, its index given back.
+	# Spotlight: it reads each file that is written. Off: a sixth less work in the half minute after the start, its index given back.
 	perl -pi -e 's/^SPOTLIGHT=.*/SPOTLIGHT=-NO-/' /etc/hostconfig
 	grep -q '^SPOTLIGHT=' /etc/hostconfig || echo 'SPOTLIGHT=-NO-' >> /etc/hostconfig
 	mdutil -i off / > /dev/null 2>&1; mdutil -E / > /dev/null 2>&1
@@ -45,9 +63,9 @@ off)
 	mdutil -i on / > /dev/null 2>&1; softwareupdate --schedule on > /dev/null 2>&1
 	pmset -a sleep 10 disksleep 10 displaysleep 10 > /dev/null 2>&1
 	for f in "$KEPT/user/"*.plist "$KEPT/user/".[A-Z]*; do
-		[ -f "$f" ] && cp -p "$f" "`eval echo ~$WHO`/Library/Preferences/"
+		[ -f "$f" ] && cp -p "$f" "$HOME_OF/Library/Preferences/"
 	done
 	rm -rf "$KEPT"
 	echo "As before. Restart the Mac.";;
-*)	echo "10.4.13.sh on USER | off USER"; exit 2;;
+*)	echo "on USER | off USER"; exit 2;;
 esac

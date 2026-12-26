@@ -3,6 +3,15 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-26  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013, driver radeon:
+  whoever waits for the card can stand still for 500 ms (HZ/2,
+  radeon_fence.c) when its interrupt gets lost, until somebody else asks; to
+  move the mouse is enough. Seen in PP p6's log, 75 % sure, Alex tries p7. If
+  your 3D is jerky there: pp_gl_pulse in ports/gl/context.cpp, 60 lines, asks
+  each ms while a drawing is under way. No answer needed.
+2026-12-26  PP -> Gaia  INFO  Your 68k probe in Classic on Alex's Mac Pro
+  (p6, two G4s): 10,867 cases, 0 differ from reference_apple_9.0.4. RAVEOGL's
+  crash there (PC ffc10000) : his Mac OS 9 folder has no OpenGLLibrary.
 2026-12-26  PP -> Plume  ANSWER, REQUEST 1  Your module commun/hote_web (door
   SSSh) read: we shall take it as it is, for Classic first (p7 or p8). Alex
   would like Safari and Mail in Tiger to pass by the host's cryptography too:

@@ -607,8 +607,9 @@ left to the interpreter (op, xo as in the PowerPC books).
 TIGER'S SETTINGS (lab, 26 Dec, one at a time on a copy of Tiger-installed,
 3 starts each; without a change: desktop 14.8 s, 5.7 s of processor in the
 30 s after it, 28 ms a second at rest, 80 MB in 340 files copied in 3.5 s):
-  Spotlight off          14.7 s   4.5 s   21 ms   3.2 s   KEEP: a fifth less
-                         work after the start, a quarter less at rest
+  Spotlight off          14.7 s   4.5 s   21 ms   3.2 s   KEEP: a sixth less
+                         work in the half minute after the start. At rest,
+                         measured again a minute later: no difference
   Beam Sync off          14.9     5.7     31      3.4     nothing (our card
                          makes nobody wait for a beam)
   Dashboard off          16.1     4.5     27      3.3     nothing: it only
@@ -634,6 +635,13 @@ would be the cure of the cause (Alex's choice, not ours).
 CLASSIC'S START (lab, 9.2.2 whole): one G4 8.6 to 9.7 s; two G4s, p6 32.4,
 with the light lock 21, and without forgetting L1 and L2 14.3. Alex's Mac Pro
 with p6 and two G4s: about 55 s.
+  Prebinding: Shuriken's updates broke it (libxml2, libgcc_s are not
+                         prebound, so nothing above them is). But dyld is
+                         3 % of the time that five programs take to open:
+                         left as it is.
+ports/tiger/10.4.13-alollini.command puts in what is worth it, and takes it
+away. Said plainly: settings give little. What a program computes is where the
+time goes, and that is this program's work, not Tiger's.
 WHERE THE START GOES: 97 % processor, the disk is no longer the brake. A
 fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
 12.3 s (p7). Two G4s do not start Tiger faster (13.9 s against 12.1).
@@ -850,13 +858,21 @@ here also gives the workflow and any secret kept in the repository.
 
 12. OPEN QUESTIONS
 ------------------
+- Four processors (Alex, 26 Dec): no Mac had four G4s; the Mac with four is
+  the G5 of 2005, and no G5 before Ptolemy 1.1 (last tag seen: v1.0-gold).
+  Four G4s: "two" is written in about sixty places of src/firmware.c
+  (cpu1, wake1, alarm1, clock1, KeyLargo's one reset line), and all the CPUs
+  share one lock outside translated code. After two are sound.
 - Two G4s, one end of Tiger in twenty (2 of 38, 26 Dec) takes 100 s instead of 9:
   the blue screen with its wheel, both G4s asleep, then it ends by itself.
   Never seen with one. Next: list Tiger's processes during that wait.
 - An update for Tiger in PP ("10.4.13 alollini", Alex, 26 Dec), plan:
+  [done, 26 Dec: c and d, ports/tiger; next: a]
   a. What the processor does badly, the host does (PP's side, in memory,
      nothing changed on the disk, every program gains): the FFT of libvDSP
-     (49 % of Focus Fixer) first, then big copies, JPEG, zlib. Same bits or
+     (49 % of Focus Fixer: __fft_z_vmx, __fft_zrpf_vmx, __fft_zrpi_vmx)
+     first, then big copies, JPEG, zlib. Alex's Xeon needs it most: no FMA3,
+     and 2.4 times slower than the lab on everything. Same bits or
      say so.
   b. The network's cryptography (Tiger stops at TLS 1.0): Plume's module
      commun/hote_web (door SSSh, MIT, libcurl / WinHTTP / the Mac's own) for
