@@ -836,6 +836,9 @@ here also gives the workflow and any secret kept in the repository.
 
 12. OPEN QUESTIONS
 ------------------
+- Two G4s, one end of Tiger in twenty (2 of 38, 26 Dec) takes 100 s instead of 9:
+  the blue screen with its wheel, both G4s asleep, then it ends by itself.
+  Never seen with one. Next: list Tiger's processes during that wait.
 - An update for Tiger in PP ("10.4.13 alollini", Alex, 26 Dec), plan:
   a. What the processor does badly, the host does (PP's side, in memory,
      nothing changed on the disk, every program gains): the FFT of libvDSP
