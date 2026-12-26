@@ -4,17 +4,17 @@
 Mac OS X 10.2 to 10.5 and Mac OS 9.2.2, fast, with 3D on the host's graphics card. This project carries it to other
 computers, so that machines people already own can keep running their PowerPC software.
 
-**Early days.** Mac OS X 10.4.11 Tiger runs, with shared folders, real USB disks, the clipboard, a history of its disk, and
-the settings window of [ShapeShiftShaver](https://github.com/alollini/ShapeShiftShaver). The processor draws; a 3D card,
-drawn by this computer's own with OpenGL, is there on trial. Not here yet: Mac OS 9, a second processor, a real CD. These
-versions are for testers. They want an Intel or AMD processor with SSE4.1 (2008 and later). On an Apple silicon Mac, use
-Ptolemy itself.
+**Early days.** Mac OS X 10.4.11 Tiger runs, with Classic, one or two G4s, shared folders, real USB disks, the clipboard, a
+history of its disk, and the settings window of [ShapeShiftShaver](https://github.com/alollini/ShapeShiftShaver). The
+processor draws; a 3D card, drawn by this computer's own with OpenGL, is there on trial. Not here yet: Mac OS 9 by itself, a
+real CD. These versions are for testers. On Intel and AMD they want a processor with SSE4.1 (2008 and later).
 
 | Computer | State |
 |---|---|
 | Linux amd64 (Debian 13, Q4OS) | Tiger runs |
 | Windows 10 and 11, 64-bit | the same code; Tiger seen under Wine only |
 | Intel Macs, macOS 10.13 and later | the same code; Tiger seen through Rosetta 2, not on an Intel Mac yet |
+| Apple silicon Macs, macOS 15 and later | Ptolemy itself, with our folders, disks and settings; new, hardly tried |
 | Raspberry Pi 5, Debian 13 | planned |
 
 An Intel Mac with macOS 15 and an AMD graphics card can already use

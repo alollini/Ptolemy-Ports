@@ -1,7 +1,7 @@
 # Ptolemy-Ports (PP) - instructions for Claude
 
-Ports of dadanobel's Ptolemy to Linux amd64, Windows, Intel Macs and the
-Raspberry Pi 5, for Alex (GitHub: alollini). Read docs/manual.txt first: it
+Ports of dadanobel's Ptolemy to Linux amd64, Windows, Intel Macs, Apple
+silicon and the Raspberry Pi 5, for Alex (GitHub: alollini). Read docs/manual.txt first: it
 has the plan, the decisions and why, and what is known. Update it every
 round (the sections touched + one changelog line).
 
@@ -35,8 +35,7 @@ round (the sections touched + one changelog line).
 p1, p2, p3... The number is in ports/version.h; notes in
 docs/release-notes/pN.md; how, in docs/manual.txt, section 6. Before a push
 that carries a version, in the lab: ports/smoke.sh, ports/tests.sh,
-ports/lab/m4check.sh,
-ports/lab/banc-commun/banc.sh (each line 0.90 at least of the better of SSS
+ports/lab/m4check.sh, ports/lab/banc-commun/banc.sh (each line 0.90 at least of the better of SSS
 and PP, the probe at 0), then ports/lab/lab.sh crashes 8: none is the only
 good number.
 
