@@ -56,7 +56,7 @@ static const char FIRST[] =
         "# cpu: 750 (G3), 7400, 7447a or 7455 (G4).\n"
         "# screen: win/0/0 the room that a window has here, dga/0/0 full screen, or a size: win/1024/768.\n"
         "# modkeys: Ctrl, Alt and Windows (Command) keys give c Control, o Option, m Command: com, cmo...\n"
-        "# nogui true: no settings window at the start; Ctrl and the comma show it during a session.\n"
+        "# settingsatstart true: the settings window at each start; Ctrl and the comma show it during a session.\n"
         "# extfs, extfs2, extfs3... extfs8: folders of this computer that Mac OS X shows on its desktop, under their own names.\n"
         "# extfsall, extfs2all... true: a folder for work, with all that Mac OS keeps beside its files (types, labels, resource\n"
         "# forks); otherwise only what would be lost goes in it, the rest in \"beside\" next to this file: for Dropbox.\n"
@@ -74,8 +74,7 @@ static const char FIRST[] =
         "modkeys\n"
         "extfs\n"
         "ether slirp\n"
-        "nosound false\n"
-        "nogui false\n";
+        "nosound false\n";
 
 static char folder[PATH_MAX], settings[PATH_MAX + 16];
 
@@ -401,8 +400,7 @@ int main(int argc, char **argv) {
     int kind = argc > 1 ? kind_of(argv[1], 0) : PT_MEDIA_ATTACH; /* a disk dropped on the program's icon */
     if (kind != PT_MEDIA_ATTACH)
         pp_set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", argv[1]);
-    else if (!getenv("PP_NOGUI") && (!yes("nogui") || (!*pp_setting("disk", "") && !*pp_setting("cdrom", ""))) &&
-             !pp_settings_window(NULL, 0))
+    else if (!getenv("PP_NOGUI") && pp_settings_needed() && !pp_settings_window(NULL, 0))
         return 0;
 #ifdef PP_M4
     if (!getenv("PP_NOGUI")) { /* SDL has shown the settings: the engine, in Cocoa, gets a program without it */

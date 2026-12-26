@@ -18,7 +18,7 @@ static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "fa
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
 	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"},
-	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"jit", "true"}, {"jitcounters", "false"}, {"nogui", "false"}};
+	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"jit", "true"}, {"jitcounters", "false"}, {"settingsatstart", ""}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
 static const char *PrefsFindString(const char *name, int i = 0) { return i || now[name].empty() ? NULL : now[name].c_str(); }
@@ -32,6 +32,7 @@ static int PrefsFindInt32(const char *name)		// memory: bytes in the file, megab
 	const long long v = atoll(now[name].c_str());
 	return (int)(v > 8192 ? v >> 20 : v);
 }
+static bool PrefsFirstLaunch;	// the window comes by itself this once (r80 of ShapeShiftShaver: the same for the three programs)
 static void PrefsReplaceInt32(const char *name, int v) { now[name] = std::to_string((long long)v << 20); }
 static void SavePrefs(void)
 {
@@ -40,6 +41,8 @@ static void SavePrefs(void)
 	for (auto &a : all)
 		if (now[a[0]] != saved[a[0]])
 			pp_set(a[0], now[a[0]].c_str());
+	if (now["settingsatstart"].empty())
+		pp_set("settingsatstart", "false");
 	saved = now;
 }
 static const char *PrefsFilePath(void) { return pp_settings_file(); }
@@ -87,6 +90,7 @@ void pane_of_machine(void);
 	{ "Keyboard", pane_of_keyboard }, { "Network", pane_of_network }, { "Machine", pane_of_machine }
 #define PTOLEMY_PORTS_ABOUT "Ptolemy, a PowerPC Macintosh for Mac OS X 10.2 to 10.5 (dadanobel), on Linux, " \
 	"Windows and Intel Macs. The translator to Intel code: PsychoSync. Free software, GNU GPL v2 or later."
+#include "sss/screen_room.h"
 #include "sss/prefs_editor_imgui.cpp"
 
 // ---- the panes ---------------------------------------------------------------------------------------------------------
@@ -298,7 +302,8 @@ void pane_of_machine(void)
 	check("Translate the processor's code", "jit", false, "Off: one instruction after the other, 50 times slower, to compare when something goes wrong");
 	check("Count what the translator does, for log.txt", "jitcounters", false, "For a measure: at the end of the session, how often it came back to "
 		"the program, why, for which instructions, and what it forgot. A little slower. At the next start");
-	check("Show this window at each start", "nogui", true, "Off: Mac OS X starts at once; Ctrl and the comma show the window during a session");
+	check("Show this window when the program starts", "settingsatstart", false, "Off: Mac OS X starts at once. This window comes at the first launch, "
+		"when a setting must be fixed, and with Ctrl and the comma while Mac OS X runs");
 	if (ImGui::Button("Open the settings file"))
 		open_in_text_editor(PrefsFilePath());
 }
@@ -314,6 +319,10 @@ SDL_Rect pp_largest_screen(void)
 	best.h = std::min(best.h, 4096);
 	return best;
 }
+int pp_settings_needed(void)			// before the start: the first launch, the box, or no disk to start from
+{
+	return strcmp(pp_setting("settingsatstart", "true"), "false") || (!*pp_setting("disk", "") && !*pp_setting("cdrom", ""));
+}
 int pp_settings_window(const char *notice, int during)
 {
 	for (auto &a : all)
@@ -321,5 +330,6 @@ int pp_settings_window(const char *notice, int during)
 	number_of_states = -1;
 	here[0][0] = 0;
 	while_it_runs = during;
+	PrefsFirstLaunch = now["settingsatstart"].empty();
 	return during ? PrefsEditorNewSession() > 0 : PrefsEditorNew(notice) != PREFS_EDITOR_QUIT;
 }

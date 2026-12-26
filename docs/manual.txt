@@ -214,9 +214,9 @@ How many programs: one for each system.
   Windows 10 and 11, 64-bit: one. The Pi 5 will be a second Linux one.
 
 Settings: the window of SSS and Basilisk II (done, p3), third user of the
-  same source, same kind of text file ("name value"). It opens at each
-  start unless "nogui true", and with Ctrl and the comma. A copy of SSS's
-  file until its thread takes our lines (docs/threads.txt, REQUEST 1).
+  same source, same kind of text file ("name value"). It opens at the
+  first launch, when no disk is set, with "settingsatstart true", and with
+  Ctrl and the comma, as in SSS r80, whose file it is, whole.
   Dear ImGui is 3 MB of source, 1 MB of program: the price of one look.
   Default memory 1.5 GB, for every machine (ramsize 1610612736: SSS counts
   in bytes; the engine gets --ram-mb 1536, also the most Mac OS 9 can use).
