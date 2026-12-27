@@ -4,7 +4,7 @@
  * Host ABI and reserved registers inside JIT code:
  *   RBP : CPU *c
  *   R12 : X64Tlb *tlb
- *   R13 : int64_t execution budget (blocks/back-edges before IRQ & SMP yield)
+ *   R13 : the pages of the Mac's memory (SpaceEntry); in a virtual machine: int64_t execution budget (blocks/back-edges before IRQ & SMP yield)
  *   RBX, R14, R15, R8, R9, R10 : per-block cached guest GPRs
  *   RAX, RCX, RDX, RSI, RDI, R11 : scratch / ABI / multiply-divide / TLB temps
  *   RSP : 16-byte aligned before any C helper call
@@ -30,7 +30,6 @@ enum {
     X64_HT_SIZE = 1u << 21,
     X64_HT_PROBES = 16,
     X64_MAX_BLOCKS = 1u << 20,
-    X64_TLB_ENTRIES = 16384,
     X64_BUDGET = 32768,
     X64_HVF_BUDGET = 65536,
     X64_MAX_STUBS = 512,
@@ -47,38 +46,88 @@ enum {
     X64_EXIT_MMIO_BURST = 7
 };
 
-#define CPU_OFF(f) ((int32_t)offsetof(CPU, f))
+/* Ptolemy-Ports: RBP points 128 bytes into CPU (hvf_x86_64.c, not in our programs, would do the same): GPR, CR, LR, CTR, XER, FPSCR and the
+ * inputs of the last decimal are then within one byte's reach, 3 bytes less at each access. */
+#define CPU_BIAS 128
+#define CPU_OFF(f) ((int32_t)offsetof(CPU, f) - CPU_BIAS)
 
-typedef struct {
-    _Atomic uint64_t tag; /* Ptolemy-Ports: the page's address, and above it the epoch (rd_gen, wr_gen); TLB_NONE: nothing here */
-    intptr_t delta; /* host_page - (ea & ~0xFFF) */
-} X64TlbEntry;
-/* Not 0, as before: while no page is remembered the epoch is 0, and the Mac's first page then found an emptied entry good. */
-#define TLB_NONE 1u
-#define tlb_tag(ea) ((uint64_t)((ea) & ~0xFFFu))
-_Static_assert(sizeof(X64TlbEntry) == 16 && offsetof(X64TlbEntry, tag) == 0 && offsetof(X64TlbEntry, delta) == 8, "X64TlbEntry layout");
-
-/* Ptolemy-Ports: a table for each of the three ways to see memory: no translation (0), the system's (1), a program's (2). A
- * block knows its own, so the choice costs nothing; in a single table the pages that Tiger's kernel uses with and without
- * translation, at each interrupt and system call, took one another's place. used: the entries filled, by set (a tlbie clears a
- * set of 64, as in the G4; to look at all of them was long). */
+/* Ptolemy-Ports: where the Mac's pages are in this computer's memory. A table for each way to see memory: 0, no translation; then one for each
+ * set of segments, the system's side and the program's (vs_sr, vs_pr). A page has two words there, for loads and for stores: what to add to the
+ * Mac's address; 0: not known, or not allowed. One table is in use (rd_gen, and R13 in translated code), and a change of program
+ * changes the table: nothing is lost. Before, one place for every 16,384 pages, with the page's name in it to compare: 48 bytes and
+ * three loads at each access; now 25 and one. */
+typedef uint64_t SpaceEntry[2];
+enum { SPACES = 1 + X64_HV_DR1_SLOTS, SPACE_PAGES = 1 << 20, SPACE_BYTES = SPACE_PAGES * 16 };
+#ifdef _WIN32 /* what is mapped is counted as used there */
+enum { SPACE_ROOM = SPACE_BYTES, odd_places = 0 };
+#else
+/* An address that is not a multiple of the access's size looks into the room after the table, always empty (emit_host_page). */
+enum { SPACE_ROOM = SPACE_BYTES * 8, odd_places = 1 };
+#endif
 typedef struct {
     X64SharedArea sh;
-    X64TlbEntry rd[3][X64_TLB_ENTRIES];
-    X64TlbEntry wr[3][X64_TLB_ENTRIES];
-    uint64_t used[3][64][X64_TLB_ENTRIES / 64 / 64];
+    SpaceEntry *space[SPACES];
+    uint64_t touched[SPACES][SPACE_BYTES / 4096 / 64];
+    /* The pages that a tlbie forgets, by set of 64 as in the G4: which table (<< 20), which page */
+    struct {
+        uint32_t n, at[1023];
+    } set[64];
+    /* The card's memory, whose rights change under us (pt_hv_protect, from any thread) */
+    uint32_t cards, card[1 << 16];
 } X64Tlb;
-#define TLB_TABLE(c) ((c)->msr & MSR_DR ? 1 + !!((c)->msr & MSR_PR) : 0)
-#define TLB_INDEX(ea) ((ea) >> 12 & (X64_TLB_ENTRIES - 1u))
-static inline X64TlbEntry *tlb_entry(X64Tlb *t, const CPU *c, uint32_t ea, int write) {
-    return &(write ? t->wr : t->rd)[TLB_TABLE(c)][TLB_INDEX(ea)];
+static pthread_mutex_t card_lock = PTHREAD_MUTEX_INITIALIZER;
+static inline SpaceEntry *space_in_use(X64Tlb *t) {
+    return (SpaceEntry *)(uintptr_t)atomic_load_explicit(&t->sh.rd_gen, memory_order_relaxed);
 }
-static inline void tlb_fill(X64Tlb *t, const CPU *c, uint32_t ea, int write, const uint8_t *page, uint64_t gen) {
-    uint32_t i = TLB_INDEX(ea);
-    X64TlbEntry *e = tlb_entry(t, c, ea, write);
-    e->delta = (intptr_t)page - (intptr_t)(ea & ~0xFFFu);
-    atomic_store_explicit(&e->tag, tlb_tag(ea) | gen, memory_order_release);
-    t->used[TLB_TABLE(c)][i & 63][i >> 12] |= 1ull << (i >> 6 & 63);
+static void space_wipe(X64Tlb *t, int k) {
+    for (uint32_t w = 0; w < SPACE_BYTES / 4096 / 64; w++)
+        for (uint64_t u = t->touched[k][w]; t->touched[k][w] = 0, u; u &= u - 1)
+            memset((uint8_t *)t->space[k] + ((size_t)w * 64 + (size_t)__builtin_ctzll(u)) * 4096, 0, 4096);
+}
+static void card_forget(X64Tlb *t) {
+    for (uint32_t i = 0; i < t->cards; i++) {
+        uint64_t *e = t->space[t->card[i] >> 20][t->card[i] & (SPACE_PAGES - 1)];
+        __atomic_store_n(&e[0], 0, __ATOMIC_RELAXED), __atomic_store_n(&e[1], 0, __ATOMIC_RELAXED);
+    }
+    t->cards = 0;
+}
+static void tlb_invalidate_set(X64Tlb *t, uint32_t set);
+/* card: a page whose rights may change; gen: pt_hv_prot_gen() from before they were asked */
+static void tlb_fill(X64Tlb *t, uint32_t ea, int write, const uint8_t *page, int card, uint64_t gen) {
+    SpaceEntry *space = space_in_use(t);
+    if (!space)
+        return;
+    uint32_t q = ea >> 12, k = 0;
+    while (t->space[k] != space)
+        k++;
+    uint64_t *e = space[q];
+    int fresh = !(e[0] | e[1]);
+    if (card) {
+        pthread_mutex_lock(&card_lock);
+        if (pt_hv_prot_gen() != gen) {
+            pthread_mutex_unlock(&card_lock);
+            return;
+        }
+        if (fresh && t->cards == sizeof t->card / sizeof *t->card)
+            card_forget(t);
+        if (fresh)
+            t->card[t->cards++] = k << 20 | q;
+    }
+    if (fresh && k) {
+        if (t->set[q & 63].n == sizeof t->set[0].at / sizeof *t->set[0].at)
+            tlb_invalidate_set(t, q);
+        t->set[q & 63].at[t->set[q & 63].n++] = k << 20 | q;
+    }
+    t->touched[k][q >> 8 >> 6] |= 1ull << (q >> 8 & 63);
+    __atomic_store_n(&e[write], (uint64_t)((intptr_t)page - (intptr_t)(ea & ~0xFFFu)), __ATOMIC_RELEASE);
+    if (card)
+        pthread_mutex_unlock(&card_lock);
+}
+/* This computer's address of the Mac's, or NULL */
+static inline uint8_t *tlb_host(X64Tlb *t, uint32_t ea, int write) {
+    SpaceEntry *space = space_in_use(t);
+    uint64_t add = space ? __atomic_load_n(&space[ea >> 12][write], __ATOMIC_ACQUIRE) : 0;
+    return add ? (uint8_t *)(uintptr_t)(add + ea) : NULL;
 }
 
 _Static_assert(offsetof(X64Tlb, sh) == 0, "X64SharedArea must lead X64Tlb");
@@ -89,9 +138,8 @@ _Static_assert((offsetof(X64SharedArea, vmx) + offsetof(X64VmxConsts, sign64)) %
                "X64VmxConsts.sign64 must be 16-byte aligned");
 
 #define TLB_OFF(f) ((int32_t)offsetof(X64Tlb, f))
-#define SHARED_OFF(f) ((int32_t)offsetof(X64SharedArea, f))
-static PT_CPU_LOCAL int tlb_table; /* of the block in translation */
-#define TLB_PLACE(rw) (TLB_OFF(rw) + tlb_table * (int)sizeof(X64TlbEntry[X64_TLB_ENTRIES]))
+#define SHARED_BIAS 128 /* Ptolemy-Ports: R12 points so far into X64SharedArea: half of vmx's constants are a byte away */
+#define SHARED_OFF(f) ((int32_t)offsetof(X64SharedArea, f) - SHARED_BIAS)
 
 typedef struct {
     uint32_t pc;
@@ -175,10 +223,14 @@ typedef struct {
     int l1_kind;
     int exit_why;
     uint8_t keep_rdi;
+    uint8_t odd, write; /* emit_host_page: the bytes of the access, less one; 0: nothing to see */
+    uint32_t odd_at;
+    uint8_t *access;
     int8_t fp_xa, fp_xb, fp_xc, fp_xd;
     uint8_t fp_next_mode, fp_had_en_chk, fp_n_sgl_dbl;
     uint8_t *fp_hot_commit;
-    size_t fp_j_cold_fpscr, fp_j_hot_zero, fp_j_hot_range, fp_j_sgl_dbl[6];
+    size_t fp_j_cold_fpscr, fp_j_hot_out, fp_j_sgl_dbl[6];
+    uint8_t fp_asks, fp_leaves, fp_slot; /* it looks at XX and RN; and must leave the block if they are not the usual ones after it */
     uint8_t snap_guest[6];
     uint8_t snap_dirty[6];
     int8_t snap_vr_guest[X64_VR_CACHE_SLOTS];
@@ -197,6 +249,7 @@ typedef struct {
     int fp_checked;
     int vec_checked;
     uint8_t fp_enables_ok;
+    uint16_t fp_usual; /* XX is 1 and RN 0 from here on: the stub of the instruction that asked, + 1; 0: not known */
     uint8_t fp_unsaid_d; /* the instruction before that left its FPRF to the next one: its register + 1, where it is, its code */
     uint32_t fp_unsaid_pc;
     const uint8_t *fp_unsaid_code;
@@ -245,6 +298,10 @@ typedef struct {
 
 /* Runtime code buffer, tables, stats, and trampolines (protected by engine lock on translation). */
 static X64Buf code_buf;
+static size_t code_room(void) {
+    size_t a = (size_t)(code_buf.end - code_buf.p), b = code_buf.other ? (size_t)(code_buf.other_end - code_buf.other) : a;
+    return a < b ? a : b;
+}
 static uint8_t *code_start;
 static int (*enter_fn)(CPU *c, X64Tlb *tlb, void *code, int64_t budget);
 static uint8_t *exit_common_fn;
@@ -255,7 +312,7 @@ static uint8_t *ras_clear_fn;
 static uint8_t *exit_fault_fn;
 static uint8_t *exit_interp_fn;
 static uint8_t *exit_budget_fn, *exit_dead_fn, *exit_so_fn;
-static uint8_t *srsw_fn, *mfcr_fn, *mtcrf_fn;
+static uint8_t *srsw_fn, *mfcr_fn, *mtcrf_fn, *odd_fn[2];
 static uint8_t *jump_dyn_fn;
 static uint8_t *fp_settle_fn;
 static uint8_t *fp_settle_fprf_fn;
@@ -465,29 +522,26 @@ static inline int in_range(const CPU *c) {
     return range_hi && (c->msr & MSR_PR) && c->pc >= range_lo && c->pc < range_hi;
 }
 
-static void tlb_none(X64Tlb *t) { /* the only place of page 0, in each table */
-    for (int i = 0; i < 3; i++)
-        t->rd[i][0].tag = t->wr[i][0].tag = TLB_NONE;
-}
-static void tlb_forget(X64Tlb *t) {
+static void tlb_forget(X64Tlb *t) { /* every page, in every table */
     pp_forgot[1]++;
-    memset(t->rd, 0, sizeof t->rd);
-    memset(t->wr, 0, sizeof t->wr);
-    memset(t->used, 0, sizeof t->used);
-    tlb_none(t);
+    pthread_mutex_lock(&card_lock);
+    for (int k = 0; k < SPACES; k++)
+        space_wipe(t, k);
+    t->cards = 0;
+    pthread_mutex_unlock(&card_lock);
+    for (int k = 0; k < 64; k++)
+        t->set[k].n = 0;
 }
-static void invalidate_all_tlbs(void) {
+/* The rights of the card's memory have changed (any thread): its pages are asked again. */
+static void forget_cards(void) {
     pthread_mutex_lock(&tlb_reg_lock);
-    for (size_t i = 0; i < sizeof cpu_states / sizeof cpu_states[0]; i++) {
-        if (cpu_states[i].active && cpu_states[i].tlb) {
-            X64Tlb *t = cpu_states[i].tlb;
-            __atomic_store_n(&t->sh.vs_ok, 0ULL, __ATOMIC_RELEASE);
-            __atomic_store_n(&t->sh.real_cr3, 0ULL, __ATOMIC_RELEASE);
-            atomic_store_explicit(&t->sh.rd_gen, 0, memory_order_release);
-            atomic_store_explicit(&t->sh.wr_gen, 0, memory_order_release);
-        }
-    }
+    pthread_mutex_lock(&card_lock);
+    for (size_t i = 0; i < sizeof cpu_states / sizeof cpu_states[0]; i++)
+        if (cpu_states[i].active && cpu_states[i].tlb)
+            card_forget(cpu_states[i].tlb);
+    pthread_mutex_unlock(&card_lock);
     pthread_mutex_unlock(&tlb_reg_lock);
+    atomic_thread_fence(memory_order_seq_cst);
 }
 
 /* Ptolemy-Ports: the tables that every load, store and jump looks into, by pages of 2 MB where Linux has them: one place taken in the
@@ -511,7 +565,6 @@ static X64Tlb *alloc_tlb(void) {
         perror("mmap X64Tlb");
         exit(1);
     }
-    tlb_none(t);
     pt_x64_init_vmx_consts(&t->sh.vmx);
     t->sh.mxcsr_default = 0x1F80u;
     t->sh.mxcsr_rm[0] = 0x1F80u;
@@ -521,26 +574,32 @@ static X64Tlb *alloc_tlb(void) {
     return t;
 }
 
-static uint64_t alloc_asid_epoch(X64CpuState *st) {
-    uint32_t e = ++st->next_asid_epoch;
-    if (!e) {
-        tlb_forget(st->tlb);
-        st->tlb->sh.vs_ok = 0ULL;
-        memset(st->asid_used, 0, sizeof st->asid_used);
-        st->tlb->sh.real_cr3 = 0;
-        e = st->next_asid_epoch = 1;
-    }
-    return (uint64_t)e << 32;
+/* The empty table k of this processor. */
+static SpaceEntry *space_new(X64Tlb *t, int k) {
+    if (!t->space[k]) {
+        void *p = mmap(NULL, SPACE_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+        if (p == MAP_FAILED) {
+            perror("mmap x86_64 pages");
+            exit(1);
+        }
+#ifdef MADV_NOHUGEPAGE
+        (void)madvise(p, SPACE_ROOM, MADV_NOHUGEPAGE); /* 4 KB of it are used here and there */
+#endif
+        t->space[k] = p;
+    } else
+        space_wipe(t, k);
+    return t->space[k];
+}
+static void space_use(X64SharedArea *sh, uint64_t space) {
+    atomic_store_explicit(&sh->rd_gen, space, memory_order_release);
 }
 
 static void us_tlb_reset_all(X64CpuState *st) {
     pp_forgot[0]++;
     st->tlb->sh.vs_ok = 0ULL;
     memset(st->asid_used, 0, sizeof st->asid_used);
-    uint64_t r = alloc_asid_epoch(st);
-    st->tlb->sh.real_cr3 = r;
-    atomic_store_explicit(&st->tlb->sh.rd_gen, r, memory_order_release);
-    atomic_store_explicit(&st->tlb->sh.wr_gen, r, memory_order_release);
+    st->tlb->sh.real_cr3 = (uint64_t)(uintptr_t)space_new(st->tlb, 0);
+    space_use(&st->tlb->sh, st->tlb->sh.real_cr3);
 }
 
 static void us_tlb_select_asid(const CPU *c, X64CpuState *st) {
@@ -548,9 +607,7 @@ static void us_tlb_select_asid(const CPU *c, X64CpuState *st) {
     if (!sh->real_cr3)
         us_tlb_reset_all(st);
     if (!(c->msr & MSR_DR)) {
-        uint64_t ep = sh->real_cr3;
-        atomic_store_explicit(&sh->rd_gen, ep, memory_order_release);
-        atomic_store_explicit(&sh->wr_gen, ep, memory_order_release);
+        space_use(sh, sh->real_cr3);
         return;
     }
     uint32_t pr = !!(c->msr & MSR_PR);
@@ -560,9 +617,7 @@ static void us_tlb_select_asid(const CPU *c, X64CpuState *st) {
     for (int i = 0; i < X64_HV_DR1_SLOTS; i++) {
         if ((ok & (1ULL << i)) && sh->vs_pr[i] == pr && memcmp(sh->vs_sr[i], c->sr, 64) == 0) {
             st->asid_used[i] = ++st->asid_tick;
-            uint64_t ep = sh->vs_cr3[i];
-            atomic_store_explicit(&sh->rd_gen, ep, memory_order_release);
-            atomic_store_explicit(&sh->wr_gen, ep, memory_order_release);
+            space_use(sh, sh->vs_cr3[i]);
             sh->srgen_ok = c->srgen;
             return;
         }
@@ -572,40 +627,34 @@ static void us_tlb_select_asid(const CPU *c, X64CpuState *st) {
             best_tick = tick;
         }
     }
-    uint64_t ep = alloc_asid_epoch(st);
     pp_forgot[2]++;
     sh->vs_pr[best] = pr;
     memcpy(sh->vs_sr[best], c->sr, 64);
-    sh->vs_cr3[best] = ep;
+    sh->vs_cr3[best] = (uint64_t)(uintptr_t)space_new(st->tlb, 1 + best);
     st->asid_used[best] = ++st->asid_tick;
     sh->vs_ok |= (1ULL << best);
     sh->srgen_ok = c->srgen;
-    atomic_store_explicit(&sh->rd_gen, ep, memory_order_release);
-    atomic_store_explicit(&sh->wr_gen, ep, memory_order_release);
+    space_use(sh, sh->vs_cr3[best]);
 }
 
 static void tlb_invalidate_set(X64Tlb *t, uint32_t set) {
     pp_forgot[3]++;
-    uint32_t s = set & 63u;
-    for (int m = 1; m < 3; m++)
-        for (uint32_t w = 0; w < sizeof t->used[m][s] / 8; w++)
-            for (uint64_t u = t->used[m][s][w]; t->used[m][s][w] = 0, u; u &= u - 1) {
-                uint32_t i = w << 12 | (uint32_t)__builtin_ctzll(u) << 6 | s;
-                atomic_store_explicit(&t->rd[m][i].tag, TLB_NONE, memory_order_relaxed);
-                atomic_store_explicit(&t->wr[m][i].tag, TLB_NONE, memory_order_relaxed);
-            }
+    set &= 63u;
+    for (uint32_t i = 0; i < t->set[set].n; i++) {
+        uint32_t at = t->set[set].at[i];
+        memset(t->space[at >> 20][at & (SPACE_PAGES - 1)], 0, sizeof(SpaceEntry));
+    }
+    t->set[set].n = 0;
 }
 
 static void tlb_invalidate_range(X64Tlb *t, uint32_t base_page, uint32_t npages) {
-    if (npages >= X64_TLB_ENTRIES) {
-        tlb_forget(t);
-        return;
-    }
-    for (int m = 1; m < 3; m++)
-        for (uint32_t i = 0; i < npages; i++) {
-            uint32_t idx = (base_page + i) & (X64_TLB_ENTRIES - 1u);
-            atomic_store_explicit(&t->rd[m][idx].tag, TLB_NONE, memory_order_relaxed);
-            atomic_store_explicit(&t->wr[m][idx].tag, TLB_NONE, memory_order_relaxed);
+    for (int k = 1; k < SPACES; k++)
+        for (uint32_t q = base_page, end = base_page + npages; q < end;) {
+            uint32_t next = (q | 255) + 1, i = q & (SPACE_PAGES - 1); /* 256 pages: 4 KB of the table */
+            next = next < end ? next : end;
+            if (t->touched[k][i >> 14] >> (i >> 8 & 63) & 1)
+                memset(t->space[k][i], 0, (next - q) * sizeof(SpaceEntry));
+            q = next;
         }
 }
 
@@ -616,6 +665,7 @@ static void drain_us_pending_tlbie(X64CpuState *st) {
     uint64_t mask = atomic_exchange_explicit(&st->pending_tlbie_mask, 0, memory_order_seq_cst);
     if (all) {
         us_tlb_reset_all(st);
+        us_tlb_select_asid(st->cpu, st);
     } else if (mask) {
         while (mask) {
             uint32_t set = (uint32_t)__builtin_ctzll(mask);
@@ -655,14 +705,12 @@ static X64CpuState *get_cpu_state(CPU *c) {
                 cpu_states[i].tlb = alloc_tlb();
             else {
                 memset(cpu_states[i].tlb->sh.l1, 0, sizeof cpu_states[i].tlb->sh.l1);
-                memset(cpu_states[i].tlb->rd, 0, sizeof cpu_states[i].tlb->rd);
-                memset(cpu_states[i].tlb->wr, 0, sizeof cpu_states[i].tlb->wr);
+                tlb_forget(cpu_states[i].tlb);
             }
             cpu_states[i].tlb->sh.tlbie_sync_needed = 0;
             cpu_states[i].tlb->sh.vs_ok = 0;
             cpu_states[i].tlb->sh.real_cr3 = 0;
             cpu_states[i].tlb->sh.rd_gen = 0;
-            cpu_states[i].tlb->sh.wr_gen = 0;
             cpu_states[i].last_xgen = c->xgen;
             cpu_states[i].last_bgen = c->bgen;
             cpu_states[i].last_srgen = c->srgen;
@@ -737,9 +785,9 @@ static void emit_trampolines(void) {
     x64_push_r64(b, X64_R14);
     x64_push_r64(b, X64_R15);
     x64_sub_ri64(b, X64_RSP, 8); /* 16-byte stack alignment inside JIT code */
-    x64_mov_rr64(b, X64_RBP, X64_RDI);
-    x64_mov_rr64(b, X64_R12, X64_RSI);
-    x64_mov_rr64(b, X64_R13, X64_RCX);
+    x64_lea_rm64(b, X64_RBP, X64_RDI, CPU_BIAS);
+    x64_lea_rm64(b, X64_R12, X64_RSI, SHARED_BIAS);
+    x64_mov_rm64(b, X64_R13, X64_R12, SHARED_OFF(rd_gen));
     /* Ptolemy-Ports: calls and returns are the computer's own, so that its processor foresees where each return goes. bl leaves
      * the Mac's return address on the stack and calls (emit_guest_call); blr finds that address there and returns (emit_ras_return), or
      * looks its target up. The stack of calls is forgotten at each exit from translated code, at each change of address space
@@ -987,6 +1035,23 @@ static void emit_runtime_helpers(X64Buf *b) {
         x64_mov_mr64(b, X64_RBP, CPU_OFF(cr) + 8 * f, X64_RAX);
     }
     x64_ret(b);
+
+    for (int write = 0; write < 2; write++) { /* edi: the address; esi: the last place in a page where the access holds. r11, not Z: it is there */
+        odd_fn[write] = b->p;
+        x64_mov_rr32(b, X64_RDX, X64_RDI);
+        x64_and_ri32(b, X64_RDX, 0xFFF);
+        x64_cmp_rr32(b, X64_RDX, X64_RSI);
+        size_t j_two = x64_jcc_rel8(b, X64_CC_A, 0);
+        x64_mov_rr32(b, X64_RDX, X64_RDI);
+        x64_shr_ri32(b, X64_RDX, 12);
+        x64_add_rr32(b, X64_RDX, X64_RDX);
+        x64_mov_sib_rm64(b, X64_R11, X64_R13, X64_RDX, 3, 8 * write);
+        x64_test_rr64(b, X64_R11, X64_R11);
+        x64_ret(b);
+        x64_patch_rel8(b, j_two, b->p);
+        x64_cmp_rr32(b, X64_RDX, X64_RDX);
+        x64_ret(b);
+    }
 
     /* 2. srsw_fn: ESI = target PR (0/1). Preserves cached GPRs and XMM6..XMM15.
      * Returns CR3 in RAX and slot index in RCX on hit, RAX = 0 on miss. */
@@ -1323,6 +1388,10 @@ static void emit_runtime_helpers(X64Buf *b) {
     while (((uintptr_t)b->p & 15u) != 0)
         x64_nop(b);
     code_reset_ptr = b->p;
+    if (!hvf_mode) { /* one part for the code that runs, two for what rarely does */
+        b->other_end = b->end;
+        b->end = b->other = b->buf + X64_CODE_BYTES / 3;
+    }
 }
 
 static void init_jit(void) {
@@ -1402,7 +1471,7 @@ static void init_jit(void) {
             code_buf.has_fma3 = 0;
         emit_trampolines();
         emit_runtime_helpers(&code_buf);
-        pt_hv_set_protect_cb(invalidate_all_tlbs);
+        pt_hv_set_protect_cb(forget_cards);
     }
     size_t code_bytes = (size_t)(code_buf.end - code_start);
     g_max_mem_sites = code_bytes / X64_CODE_BYTES_PER_SITE;
@@ -1554,10 +1623,11 @@ static void flush_all_if_gen(uint32_t expected_gen) {
         memset(code_xl_n, 0, sizeof code_xl_n);
         atomic_store_explicit(&g_n_mem_sites, 0, memory_order_release);
         code_buf.p = code_reset_ptr;
+        if (code_buf.other)
+            code_buf.other = code_buf.end;
         code_buf.overflow = 0;
         bump_l2_gen_locked();
         atomic_fetch_add(&global_flush_gen, 1);
-        invalidate_all_tlbs();
         ras_clear_all();
         st_flushes++;
     }
@@ -1731,11 +1801,6 @@ static inline void tlb_miss_inc(void) {
     if (!st)
         return;
     st->tlb_misses++;
-    /* Ptolemy-Ports: a change of rights elsewhere (invalidate_all_tlbs: the card's memory, at every picture) has made this
-     * processor forget its pages. Take a new epoch here: until the next sync_cpu_state, thousands of blocks later, no page
-     * would be remembered and every access come this way. */
-    if (!hvf_mode && !atomic_load_explicit(&st->tlb->sh.rd_gen, memory_order_acquire))
-        us_tlb_select_asid(st->cpu, st);
 }
 
 static int x64_slow_ld(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t *out) {
@@ -1760,7 +1825,7 @@ static int x64_slow_ld(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t *ou
 
     uint32_t ra_page = ra & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
-    uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
+    uint64_t pg0 = pt_hv_prot_gen();
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
     int guarded = has_reg && !(prot & 1u);
 
@@ -1792,10 +1857,7 @@ static int x64_slow_ld(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t *ou
     if ((ea & 0xFFFu) + (uint32_t)bytes <= 0x1000u) {
         uint8_t *page_host = pmem_at(c, ra_page, 4096, 0);
         if (page_host) {
-            uint64_t rgen = atomic_load_explicit(&tlb->sh.rd_gen, memory_order_acquire);
-            if (rgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                tlb_fill(tlb, c, ea, 0, page_host, rgen);
-            }
+            tlb_fill(tlb, ea, 0, page_host, prot & 4, pg0);
             *out = read_be_buf(page_host + (ra & 0xFFFu), bytes);
             return 0;
         }
@@ -1837,7 +1899,7 @@ static int x64_slow_st(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t val
 
     uint32_t ra_page = ra & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
-    uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
+    uint64_t pg0 = pt_hv_prot_gen();
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
     int guarded = has_reg && !(prot & 2u);
 
@@ -1875,10 +1937,7 @@ static int x64_slow_st(CPU *c, X64Tlb *tlb, uint32_t ea, int bytes, uint64_t val
     if ((ea & 0xFFFu) + (uint32_t)bytes <= 0x1000u) {
         uint8_t *page_host = pmem_at(c, ra_page, 4096, 1);
         if (page_host) {
-            uint64_t wgen = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
-            if (wgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                tlb_fill(tlb, c, ea, 1, page_host, wgen);
-            }
+            tlb_fill(tlb, ea, 1, page_host, prot & 4, pg0);
             write_be_buf(page_host + (ra & 0xFFFu), bytes, val);
             return 0;
         }
@@ -1911,16 +1970,13 @@ static int x64_slow_vec_ld(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
     }
     uint32_t ra_page = ra & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
-    uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
+    uint64_t pg0 = pt_hv_prot_gen();
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
     int guarded = has_reg && !(prot & 1u);
     if (!guarded) {
         uint8_t *page_host = pmem_at(c, ra_page, 4096, 0);
         if (page_host) {
-            uint64_t rgen = atomic_load_explicit(&tlb->sh.rd_gen, memory_order_acquire);
-            if (rgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                tlb_fill(tlb, c, ea, 0, page_host, rgen);
-            }
+            tlb_fill(tlb, ea, 0, page_host, prot & 4, pg0);
             memcpy(c->vr[d], page_host + (ra & 0xFFFu), 16);
             return 0;
         }
@@ -1962,16 +2018,13 @@ static int x64_slow_vec_st(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
     }
     uint32_t ra_page = ra & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
-    uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
+    uint64_t pg0 = pt_hv_prot_gen();
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
     int guarded = has_reg && !(prot & 2u);
     if (!guarded) {
         uint8_t *page_host = pmem_at(c, ra_page, 4096, 1);
         if (page_host) {
-            uint64_t wgen = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
-            if (wgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                tlb_fill(tlb, c, ea, 1, page_host, wgen);
-            }
+            tlb_fill(tlb, ea, 1, page_host, prot & 4, pg0);
             memcpy(page_host + (ra & 0xFFFu), c->vr[d], 16);
             return 0;
         }
@@ -2067,7 +2120,7 @@ static int slow_stwcx(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t val) {
     }
     uint32_t ra_page = ra & ~0xFFFu;
     int has_reg = pt_hv_has_regions();
-    uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
+    uint64_t pg0 = pt_hv_prot_gen();
     unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
     int guarded = has_reg && !(prot & 2u);
     uint8_t *page_host = !guarded ? pmem_at(c, ra_page, 4096, 1) : NULL;
@@ -2078,10 +2131,7 @@ static int slow_stwcx(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t val) {
         if (lock_smp) pt_smp_run_begin();
         return (r == 1) ? -1 : (r == 0 ? 1 : 0);
     }
-    uint64_t wgen = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
-    if (wgen != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-        tlb_fill(tlb, c, ea, 1, page_host, wgen);
-    }
+    tlb_fill(tlb, ea, 1, page_host, prot & 4, pg0);
     uint32_t exp_be = __builtin_bswap32(c->reserve_val);
     uint32_t val_be = __builtin_bswap32(val);
     int ok = __atomic_compare_exchange_n((uint32_t *)(page_host + (ra & 0xFFFu)), &exp_be, val_be, 0,
@@ -2101,10 +2151,8 @@ static int lswx_run(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
     else
     if ((ea & 0xFFFu) + (uint32_t)n <= 0x1000u) {
         if (tlb) {
-            X64TlbEntry *e = tlb_entry(tlb, c, ea, 0);
-            uint64_t rgen = atomic_load_explicit(&tlb->sh.rd_gen, memory_order_acquire);
-            uint64_t tag = tlb_tag(ea) | rgen;
-            if (!rgen || atomic_load_explicit(&e->tag, memory_order_acquire) != tag) {
+            uint8_t *there = tlb_host(tlb, ea, 0);
+            if (!there) {
                 tlb_miss_inc();
                 uint32_t ra = ea;
                 int wr = 1;
@@ -2117,21 +2165,18 @@ static int lswx_run(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
                 }
                 uint32_t ra_page = ra & ~0xFFFu;
                 int has_reg = pt_hv_has_regions();
-                uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
+                uint64_t pg0 = pt_hv_prot_gen();
                 unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
                 if (!has_reg || (prot & 1u)) {
                     uint8_t *page_host = pmem_at(c, ra_page, 4096, 0);
                     if (page_host) {
                         memcpy(m, page_host + (ra & 0xFFFu), (size_t)n);
                         got = 1;
-                        uint64_t rgen2 = atomic_load_explicit(&tlb->sh.rd_gen, memory_order_acquire);
-                        if (rgen2 != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                            tlb_fill(tlb, c, ea, 0, page_host, rgen2);
-                        }
+                        tlb_fill(tlb, ea, 0, page_host, prot & 4, pg0);
                     }
                 }
             } else {
-                memcpy(m, (const uint8_t *)(e->delta + (intptr_t)ea), (size_t)n);
+                memcpy(m, there, (size_t)n);
                 got = 1;
             }
         } else {
@@ -2189,10 +2234,8 @@ static int stswx_run(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
     }
     if ((ea & 0xFFFu) + (uint32_t)n <= 0x1000u) {
         if (tlb) {
-            X64TlbEntry *e = tlb_entry(tlb, c, ea, 1);
-            uint64_t wgen = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
-            uint64_t tag = tlb_tag(ea) | wgen;
-            if (!wgen || atomic_load_explicit(&e->tag, memory_order_acquire) != tag) {
+            uint8_t *there = tlb_host(tlb, ea, 1);
+            if (!there) {
                 tlb_miss_inc();
                 uint32_t ra = ea;
                 int wr = 1;
@@ -2205,21 +2248,18 @@ static int stswx_run(CPU *c, X64Tlb *tlb, uint32_t ea, uint32_t d) {
                 }
                 uint32_t ra_page = ra & ~0xFFFu;
                 int has_reg = pt_hv_has_regions();
-                uint64_t pg0 = has_reg ? pt_hv_prot_gen() : 0;
+                uint64_t pg0 = pt_hv_prot_gen();
                 unsigned prot = has_reg ? pt_hv_page_prot(ra_page) : 3u;
                 if (!has_reg || (prot & 2u)) {
                     uint8_t *page_host = pmem_at(c, ra_page, 4096, 1);
                     if (page_host) {
                         memcpy(page_host + (ra & 0xFFFu), m, (size_t)n);
-                        uint64_t wgen2 = atomic_load_explicit(&tlb->sh.wr_gen, memory_order_acquire);
-                        if (wgen2 != 0 && (!has_reg || pt_hv_prot_gen() == pg0)) {
-                            tlb_fill(tlb, c, ea, 1, page_host, wgen2);
-                        }
+                        tlb_fill(tlb, ea, 1, page_host, prot & 4, pg0);
                         return 0;
                     }
                 }
             } else {
-                memcpy((uint8_t *)(e->delta + (intptr_t)ea), m, (size_t)n);
+                memcpy(there, m, (size_t)n);
                 return 0;
             }
         } else {
@@ -2610,7 +2650,6 @@ static void ctx_init(X64Ctx *ctx, X64Buf b, const CPU *c, uint32_t pc, uint32_t 
     ctx->pr = !!(c->msr & MSR_PR);
     ctx->ir = !!(c->msr & MSR_IR);
     ctx->dr = !!(c->msr & MSR_DR);
-    tlb_table = TLB_TABLE(c);
     ctx->sys = c->sys;
     ctx->has_vec = ppc_has_vec(c);
     ctx->is_7447a = ppc_7447a(c);
@@ -2724,9 +2763,6 @@ static void emit_ea_idx(X64Ctx *ctx, int a, int breg) {
     }
 }
 
-/* Ptolemy-Ports: the one way to memory, for every load and store. edi: the Mac's address; after it, [r11 + rdi] is the byte
- * itself (rdx and rsi are used, rax and rcx are not). The page memory is asked: the jump returned is taken when it does not know
- * the page, or when `bytes` bytes reach the next one. In the common engine's flat memory there is nothing to ask: 0, no jump. */
 static void x64_movq_xm_sib(X64Buf *b, int xmm, int base, int index) {
     x64_emit8(b, 0xF3);
     x64_rex(b, 0, xmm, index, base);
@@ -2741,26 +2777,39 @@ static void x64_movq_mx_sib(X64Buf *b, int base, int index, int xmm) {
     x64_emit8(b, 0xD6);
     x64_modrm_sib(b, xmm, base, index, 0, 0);
 }
-static size_t emit_host_page(X64Buf *b, int write, int bytes) {
+/* Ptolemy-Ports: the one way to memory, for every load and store. edi: the Mac's address; after it, [r11 + rdi] is the byte
+ * itself (rdx and rsi are used, rax and rcx are not). st: where to go when the page is not known, or when `bytes` bytes reach the next one.
+ * In the common engine's flat memory there is nothing to ask: no jump.
+ * An access of 2, 4 or 8 bytes at a multiple of its size never reaches the next page: the low bits of the address, if any, make it look
+ * into the room after the table, where nothing is known, without one instruction more. The stub then sees that it was only that (odd_fn), and
+ * notes the instruction, which is translated again with the exact question (odd_note): the 68k's programs do it all the time, others never. */
+static uint64_t odd[(1u << 20) / 64]; /* by physical address / 4 */
+#define ODD(at) ((at) >> 2 & ((1u << 20) - 1))
+static void emit_host_page(X64Ctx *ctx, X64Stub *st, int write, int bytes) {
+    X64Buf *b = &ctx->b;
     if (pt_jit_flat) {
         x64_mov_ri64(b, X64_R11, pt_jit_flat_base);
-        return 0;
+        return;
+    }
+    const uint32_t at = ctx->phys_page << 12 | (ctx->cur_pc & 0xFFFu);
+    int power = bytes == 2 || bytes == 4 || bytes == 8, asks = bytes > 1 && (!power || !odd_places || odd[ODD(at) >> 6] >> (ODD(at) & 63) & 1);
+    if (asks) {
+        x64_lea_rm32(b, X64_RSI, X64_RDI, bytes - 1);
+        x64_xor_rr32(b, X64_RSI, X64_RDI);
+        x64_test_ri32(b, X64_RSI, ~0xFFF);
+        st->has_jcc2 = 1;
+        st->jcc2 = x64_jcc_rel32(b, X64_CC_NZ);
     }
     x64_mov_rr32(b, X64_RDX, X64_RDI);
-    if (bytes > 1)
-        x64_lea_rm32(b, X64_RSI, X64_RDI, bytes - 1);
-    else
-        x64_mov_rr32(b, X64_RSI, X64_RDI);
-    x64_shr_ri32(b, X64_RDX, 8);
-    x64_and_ri32(b, X64_RDX, (X64_TLB_ENTRIES - 1) << 4);
-    x64_and_ri32(b, X64_RSI, ~0xFFF);
-    x64_or_rm64(b, X64_RSI, X64_R12, write ? SHARED_OFF(wr_gen) : SHARED_OFF(rd_gen));
-    x64_rex(b, 1, X64_RSI, X64_RDX, X64_R12); /* cmp [r12 + rdx + rd or wr], rsi */
-    x64_emit8(b, 0x39);
-    x64_modrm_sib(b, X64_RSI, X64_R12, X64_RDX, 0, write ? TLB_PLACE(wr) : TLB_PLACE(rd));
-    size_t miss = x64_jcc_rel32(b, X64_CC_NE);
-    x64_mov_sib_rm64(b, X64_R11, X64_R12, X64_RDX, 0, (write ? TLB_PLACE(wr) : TLB_PLACE(rd)) + 8);
-    return miss;
+    x64_and_ri32(b, X64_RDX, ~0xFFF | (asks ? 0 : bytes - 1));
+    x64_ror_ri32(b, X64_RDX, 11);
+    x64_mov_sib_rm64(b, X64_R11, X64_R13, X64_RDX, 3, 8 * write);
+    x64_test_rr64(b, X64_R11, X64_R11);
+    st->jcc1 = x64_jcc_rel32(b, X64_CC_Z);
+    st->odd = asks ? 0 : bytes - 1;
+    st->odd_at = at;
+    st->write = write;
+    st->access = b->p;
 }
 /* The slow path of an access; flat memory has none. */
 static X64Stub *add_mem_stub(X64Ctx *ctx, int kind) {
@@ -2882,13 +2931,14 @@ static uint8_t *emit_link_site(X64Ctx *ctx, uint32_t target) {
         uint8_t *site = b->p;
         uint8_t *disp_ptr = b->p + 1;
         size_t jmp_off = x64_jmp_rel32(b);
-        uint8_t *miss = b->p;
-        x64_patch_rel32(b, jmp_off, miss);
+        x64_aside(b);
+        x64_patch_rel32(b, jmp_off, b->p);
         x64_mov_mi32(b, X64_RBP, CPU_OFF(pc), target);
         x64_mov_ri64(b, X64_RAX, (uint64_t)(uintptr_t)disp_ptr);
         x64_mov_mr64(b, X64_RBP, CPU_OFF(jit_link), X64_RAX);
         x64_mov_mi32(b, X64_RBP, CPU_OFF(jit_exit), X64_EXIT_LINK_MISS);
         x64_jmp_to(b, exit_common_fn);
+        x64_aside(b);
         return site;
     }
     uint8_t *site = b->p;
@@ -2961,6 +3011,8 @@ static void emit_guest_call(X64Ctx *ctx, int indirect, uint32_t target, uint32_t
     x64_emit32(b, 0);
     x64_add_ri64(b, X64_RSP, 8);
     emit_link_site(ctx, guest_return);
+    if (near)
+        x64_aside(b);
     int32_t there = (int32_t)(b->p - (disp + 4));
     memcpy(disp, &there, 4);
     if (near) {
@@ -2973,10 +3025,12 @@ static void emit_guest_call(X64Ctx *ctx, int indirect, uint32_t target, uint32_t
         if (!indirect)
             x64_mov_ri32(b, X64_RAX, target);
         emit_exit_l1_rax(b);
+        x64_aside(b);
     }
     x64_patch_rel32(b, j_full, b->p);
     x64_mov_rm64(b, X64_RSP, X64_R12, CALLS_BASE);
     x64_jmp_to(b, go);
+    x64_aside(b);
 }
 
 /* --- Self-loop back-edges (branch to the block's own start_pc) --- */
@@ -3059,11 +3113,16 @@ static int emit_loop_backedge(X64Ctx *ctx, uint32_t done) {
         x64_emit8(b, 0xF3), x64_emit8(b, 0x90); /* pause */
         x64_mov_mi32(b, X64_RBP, CPU_OFF(waits_at), ctx->start_pc);
     }
-    x64_sub_ri64(b, X64_R13, ctx->waits ? X64_BUDGET / 128 : 1);
-    st->jcc1 = x64_jcc_rel32(b, X64_CC_LE);
+    if (hvf_mode || ctx->waits) {
+        if (hvf_mode)
+            x64_sub_ri64(b, X64_R13, ctx->waits ? X64_BUDGET / 128 : 1);
+        else
+            x64_sub_mi32(b, X64_RBP, CPU_OFF(waits_left), 1);
+        st->jcc2 = x64_jcc_rel32(b, X64_CC_LE);
+        st->has_jcc2 = 1;
+    }
     x64_cmp_mi32(b, X64_RBP, CPU_OFF(irq), 0);
-    st->has_jcc2 = 1;
-    st->jcc2 = x64_jcc_rel32(b, X64_CC_NE);
+    st->jcc1 = x64_jcc_rel32(b, X64_CC_NE);
     x64_jmp_to(b, ctx->loop_top);
     memcpy(st->snap_guest, ctx->loop_guest, sizeof st->snap_guest);
     memcpy(st->snap_dirty, ctx->loop_dirty, sizeof st->snap_dirty);
@@ -3285,7 +3344,7 @@ static int emit_guest_load(X64Ctx *ctx, int bytes, int sign_ext, int byte_rev, i
         return 0;
     }
 
-    st->jcc1 = emit_host_page(b, 0, bytes);
+    emit_host_page(ctx, st, 0, bytes);
     if (!is_fp) {
         if (bytes == 1)
             x64_movzx_r32_sib8(b, X64_RAX, X64_R11, X64_RDI, 0, 0);
@@ -3316,27 +3375,18 @@ static int emit_guest_load(X64Ctx *ctx, int bytes, int sign_ext, int byte_rev, i
         st->resume = b->p;
         ctx->vr_slot_dirty[fp_slot] = 1;
     } else {
-        /* lfs: check exp == 0xff cleanly so Inf/SNaN preserve exact sgl2dbl payload */
+        /* lfs: check exp == 0xff cleanly so Inf/SNaN preserve exact sgl2dbl payload (STUB_FP_SGL_LOAD_NAN) */
+        X64Stub *nan = add_stub(ctx, STUB_FP_SGL_LOAD_NAN);
+        if (!nan)
+            return -1;
         x64_movbe_load32_sib(b, X64_RAX, X64_R11, X64_RDI, 0, 0);
-        x64_mov_rr32(b, X64_RCX, X64_RAX);
-        x64_shl_ri32(b, X64_RCX, 1);
+        x64_lea_sib32(b, X64_RCX, X64_RAX, X64_RAX, 0, 0);
         x64_cmp_ri32(b, X64_RCX, (int32_t)0xFF000000u);
-        size_t jinf_nan = x64_jcc_rel32(b, X64_CC_AE);
+        nan->jcc1 = x64_jcc_rel32(b, X64_CC_AE);
+        nan->fp_xd = (int8_t)fp_xd;
         x64_movd_xr(b, X64_XMM0, X64_RAX);
         x64_cvtss2sd_xx(b, fp_xd, X64_XMM0);
-        size_t jdone = x64_jmp_rel32(b);
-        x64_patch_rel32(b, jinf_nan, b->p);
-        /* Bitwise sgl2dbl: sign << 63 | 0x7FF0000000000000 | ((w & 0x7FFFFF) << 29) */
-        x64_mov_rr32(b, X64_RCX, X64_RAX);
-        x64_and_ri32(b, X64_RAX, 0x7FFFFF);
-        x64_shl_ri64(b, X64_RAX, 29);
-        x64_shr_ri32(b, X64_RCX, 31);
-        x64_shl_ri64(b, X64_RCX, 63);
-        x64_or_rr64(b, X64_RAX, X64_RCX);
-        x64_mov_ri64(b, X64_RDX, UINT64_C(0x7FF0000000000000));
-        x64_or_rr64(b, X64_RAX, X64_RDX);
-        x64_movq_xr(b, fp_xd, X64_RAX);
-        x64_patch_rel32(b, jdone, b->p);
+        nan->resume = b->p;
         st->resume = b->p;
         ctx->vr_slot_dirty[fp_slot] = 1;
         ctx->fpr_single |= 1u << dst_reg;
@@ -3397,7 +3447,7 @@ static int emit_guest_store(X64Ctx *ctx, int bytes, int byte_rev, int is_fp, int
         return 0;
     }
 
-    st->jcc1 = emit_host_page(b, 1, bytes);
+    emit_host_page(ctx, st, 1, bytes);
     if (bytes == 1)
         x64_mov_sib_mr8(b, X64_R11, X64_RDI, 0, 0, X64_RCX);
     else if (bytes == 2) {
@@ -3474,10 +3524,45 @@ static void emit_fp_rc1(X64Buf *b);
 static void emit_fp_commit_rn_nonzero(X64Buf *b, int xd, int allow_fr);
 static void emit_fp_arith_op(X64Buf *b, int sgl, int xo5, int xa, int xb, int xc);
 
-static void emit_stubs(X64Ctx *ctx) {
+/* What FPSCR owes: the operands, and which operation. */
+static void emit_fp_keep(X64Buf *b, int sgl, int xo5, int xa, int xb, int xc) {
+    x64_movsd_mx(b, X64_RBP, CPU_OFF(fs_x) + 0, xa);
+    if (xb >= 0)
+        x64_movsd_mx(b, X64_RBP, CPU_OFF(fs_x) + 8, xb);
+    if (xc >= 0)
+        x64_movsd_mx(b, X64_RBP, CPU_OFF(fs_x) + 16, xc);
+    x64_mov_mi32(b, X64_RBP, CPU_OFF(fs_kind), (uint32_t)((sgl ? 0x20 : 0) | xo5));
+}
+/* Out of the block after this decimal instruction, whose result is in its register. */
+static void emit_fp_leave(X64Buf *b, const X64Stub *st) {
+    uint8_t dirty[X64_VR_CACHE_SLOTS];
+    memcpy(dirty, st->snap_vr_dirty, sizeof dirty);
+    dirty[st->fp_slot] = 1;
+    emit_flush_snapshot(b, st->snap_guest, st->snap_dirty);
+    emit_vr_flush_snapshot(b, st->snap_vr_guest, dirty, st->snap_xmm_is_fpr);
+    emit_icount_add(b, st->icount_done + 1);
+    x64_mov_ri32(b, X64_RAX, st->cur_pc + 4);
+    emit_exit_l1_rax(b);
+}
+
+/* The same, but only if XX and RN are not what the rest of the block counts on; else the jump returned goes on. */
+static size_t emit_fp_done(X64Buf *b, const X64Stub *st) {
+    if (!st->fp_leaves)
+        return x64_jmp_rel32(b);
+    x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(fpscr));
+    x64_and_ri32(b, X64_RAX, 0x02000003);
+    x64_cmp_ri32(b, X64_RAX, 0x02000000);
+    size_t j = x64_jcc_rel32(b, X64_CC_E);
+    emit_fp_leave(b, st);
+    return j;
+}
+
+static void emit_stubs(X64Ctx *ctx, int branches) { /* the ways out of taken branches, or the others */
     X64Buf *b = &ctx->b;
     for (int i = 0; i < ctx->nstubs; i++) {
         X64Stub *st = &ctx->stubs[i];
+        if ((st->kind == STUB_LINK_EXIT) != branches)
+            continue;
         if (st->kind == STUB_FP_ARITH_COLD) {
             uint32_t in = st->insn;
             int op = in >> 26, sgl = (op == 59), xo5 = (in >> 1) & 31, rc = in & 1;
@@ -3492,7 +3577,11 @@ static void emit_stubs(X64Ctx *ctx) {
             int n_jok = 0;
 
             /* 1. Hot zero path (from hot XX==1 && RN==0 path): validate exact 0.0 -> jmp fp_hot_commit */
-            x64_patch_rel32(b, st->fp_j_hot_zero, b->p);
+            x64_patch_rel32(b, st->fp_j_hot_out, b->p);
+            x64_movq_rx(b, X64_RCX, X64_XMM0);
+            x64_mov_rr64(b, X64_RSI, X64_RCX);
+            x64_shl_ri64(b, X64_RSI, 1);
+            size_t j_hot_range = x64_jcc_rel32(b, X64_CC_NZ);
             if (xo5 == 18) {
                 x64_movq_rx(b, X64_RSI, xa);
                 x64_shl_ri64(b, X64_RSI, 1);
@@ -3527,6 +3616,8 @@ static void emit_stubs(X64Ctx *ctx) {
             }
 
             /* 2. Cold FPSCR path (XX==0 || RN!=0; EAX holds fpscr & 0x02000003) */
+            size_t j_cold_range = 0;
+            if (st->fp_asks) {
             x64_patch_rel32(b, st->fp_j_cold_fpscr, b->p);
             x64_and_ri32(b, X64_RAX, 3);
 #ifdef PP_FIRST_INEXACT /* Ptolemy-Ports: XX==0 && RN==0 in double without MXCSR (ports/fma.h) */
@@ -3559,7 +3650,7 @@ static void emit_stubs(X64Ctx *ctx) {
             x64_shr_ri64(b, X64_RSI, 53);
             x64_sub_ri32(b, X64_RSI, lo_exp);
             x64_cmp_ri32(b, X64_RSI, hi_exp - lo_exp);
-            size_t j_cold_range = x64_jcc_rel32(b, X64_CC_A);
+            j_cold_range = x64_jcc_rel32(b, X64_CC_A);
             size_t j_cold_ok = x64_jmp_rel32(b);
 
             x64_patch_rel32(b, j_cold_zero, b->p);
@@ -3596,12 +3687,20 @@ static void emit_stubs(X64Ctx *ctx) {
             size_t j_rn_nz = x64_jcc_rel32(b, X64_CC_NZ);
             /* XX==0 && RN==0: latch XX|FX if PE set in jit_tmp, put post-neg RCX in XMM0, and reuse hot commit */
             x64_test_mi32(b, X64_RBP, CPU_OFF(jit_tmp), 0x20);
-            size_t j_exact = x64_jcc_rel32(b, X64_CC_Z);
-            x64_or_mi32(b, X64_RBP, CPU_OFF(fpscr), (int32_t)0x82000000u);
-            x64_patch_rel32(b, j_exact, b->p);
             if (is_neg)
                 x64_movq_xr(b, X64_XMM0, X64_RCX);
+            size_t j_exact = x64_jcc_rel32(b, X64_CC_Z);
+            x64_or_mi32(b, X64_RBP, CPU_OFF(fpscr), (int32_t)0x82000000u);
             x64_jmp_to(b, st->fp_hot_commit);
+            x64_patch_rel32(b, j_exact, b->p);
+            if (st->fp_leaves) { /* XX is still 0 */
+                emit_fp_keep(b, sgl, xo5, xa, xb, xc);
+                x64_movaps_xx(b, xd, X64_XMM0);
+                if (rc)
+                    emit_fp_rc1(b);
+                emit_fp_leave(b, st);
+            } else
+                x64_jmp_to(b, st->fp_hot_commit);
 
             x64_patch_rel32(b, j_rn_nz, b->p);
             x64_test_mi32(b, X64_RBP, CPU_OFF(jit_tmp), 0x1F);
@@ -3609,11 +3708,13 @@ static void emit_stubs(X64Ctx *ctx) {
             emit_fp_commit_rn_nonzero(b, xd, 1);
             if (rc)
                 emit_fp_rc1(b);
-            jok_list[n_jok++] = x64_jmp_rel32(b);
+            jok_list[n_jok++] = emit_fp_done(b, st);
+            }
 
             if (sgl) {
-                jf[n_jf++] = st->fp_j_hot_range;
-                jf[n_jf++] = j_cold_range;
+                jf[n_jf++] = j_hot_range;
+                if (st->fp_asks)
+                    jf[n_jf++] = j_cold_range;
                 if (st->fp_n_sgl_dbl > 0) {
                     for (uint8_t k = 0; k < st->fp_n_sgl_dbl; k++)
                         x64_patch_rel32(b, st->fp_j_sgl_dbl[k], b->p);
@@ -3662,7 +3763,7 @@ static void emit_stubs(X64Ctx *ctx) {
                     x64_movaps_xx(b, xd, X64_XMM0);
                     if (rc)
                         emit_fp_rc1(b);
-                    jok_list[n_jok++] = x64_jmp_rel32(b);
+                    jok_list[n_jok++] = emit_fp_done(b, st);
 #ifdef PP_SUM_EXACT
                     if (xo5 == 20 || xo5 == 21) {
                         /* Ptolemy-Ports: the double's last bits are 0: a single, if the sum lost nothing. So does each whole number
@@ -3697,14 +3798,15 @@ static void emit_stubs(X64Ctx *ctx) {
                         x64_movaps_xx(b, xd, X64_XMM0);
                         if (rc)
                             emit_fp_rc1(b);
-                        jok_list[n_jok++] = x64_jmp_rel32(b);
+                        jok_list[n_jok++] = emit_fp_done(b, st);
                     } else
 #endif
                         jf[n_jf++] = j_whole;
                 }
             } else {
-                x64_patch_rel32(b, st->fp_j_hot_range, b->p);
-                x64_patch_rel32(b, j_cold_range, b->p);
+                x64_patch_rel32(b, j_hot_range, b->p);
+                if (st->fp_asks)
+                    x64_patch_rel32(b, j_cold_range, b->p);
                 x64_mov_rr64(b, X64_RSI, X64_RCX);
                 x64_shl_ri64(b, X64_RSI, 1);
                 x64_mov_ri64(b, X64_RDX, UINT64_C(0xFFE0000000000000));
@@ -3763,7 +3865,7 @@ static void emit_stubs(X64Ctx *ctx) {
                 x64_movq_xr(b, xd, X64_RCX);
                 if (rc)
                     emit_fp_rc1(b);
-                jok_list[n_jok++] = x64_jmp_rel32(b);
+                jok_list[n_jok++] = emit_fp_done(b, st);
             }
 
             uint8_t *slow_bridge = b->p;
@@ -3778,13 +3880,18 @@ static void emit_stubs(X64Ctx *ctx) {
                 x64_mov_ri32(b, X64_R11, X64_VMCALL_FP_HELPER);
                 x64_vmcall(b);
             } else {
-                x64_mov_rr64(b, X64_RDI, X64_RBP);
+                x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
                 x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fp_helper_after);
                 x64_call_r64(b, X64_R11);
             }
             /* Ptolemy-Ports: an exception enabled: the block ends here, for the rest of it counts on none (a register that this
              * instruction, stopped, has not written would be taken for a single; FEX would not follow XX) */
-            x64_test_mi32(b, X64_RBP, CPU_OFF(fpscr), 0xF8);
+            if (st->fp_leaves) { /* nor if XX and RN are not the usual ones */
+                x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(fpscr));
+                x64_and_ri32(b, X64_RAX, 0x020000FB);
+                x64_cmp_ri32(b, X64_RAX, 0x02000000);
+            } else
+                x64_test_mi32(b, X64_RBP, CPU_OFF(fpscr), 0xF8);
             size_t j_none = x64_jcc_rel32(b, X64_CC_Z);
             emit_icount_add(b, st->icount_done + 1);
             x64_mov_ri32(b, X64_RAX, st->cur_pc + 4);
@@ -3800,6 +3907,15 @@ static void emit_stubs(X64Ctx *ctx) {
         x64_patch_rel32(b, st->jcc1, b->p);
         if (st->has_jcc2)
             x64_patch_rel32(b, st->jcc2, b->p);
+        if (st->odd) {
+            x64_test_ri32(b, X64_RDI, st->odd);
+            size_t j_page = x64_jcc_rel8(b, X64_CC_Z, 0);
+            x64_mov_mi32(b, X64_R12, SHARED_OFF(odd_at), st->odd_at);
+            x64_mov_ri32(b, X64_RSI, 4095u - st->odd);
+            x64_call_to(b, odd_fn[st->write]);
+            x64_patch_rel32(b, x64_jcc_rel32(b, X64_CC_NZ), st->access);
+            x64_patch_rel8(b, j_page, b->p);
+        }
 
         if (st->kind == STUB_SLOW_LD || st->kind == STUB_SLOW_ST) {
             int is_load = (st->kind == STUB_SLOW_LD);
@@ -3829,8 +3945,8 @@ static void emit_stubs(X64Ctx *ctx) {
                 x64_vmcall(b);
             } else {
                 x64_mov_rr32(b, X64_RDX, X64_RDI);     /* arg3: ea */
-                x64_mov_rr64(b, X64_RDI, X64_RBP);     /* arg1: CPU * */
-                x64_mov_rr64(b, X64_RSI, X64_R12);     /* arg2: X64Tlb * */
+                x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);     /* arg1: CPU * */
+                x64_lea_rm64(b, X64_RSI, X64_R12, -SHARED_BIAS);     /* arg2: X64Tlb * */
                 x64_mov_ri32(b, X64_RCX, (uint32_t)st->bytes); /* arg4: bytes */
                 if (is_load)
                     x64_lea_rm64(b, X64_R8, X64_RBP, CPU_OFF(jit_link)); /* arg5: &c->jit_link */
@@ -3885,25 +4001,23 @@ static void emit_stubs(X64Ctx *ctx) {
             x64_patch_rel32(b, jfault, b->p);
             x64_mov_ri32(b, X64_RAX, st->icount_done + 1);
             x64_jmp_to(b, exit_fault_fn);
+        } else if (st->kind == STUB_FP_SGL_LOAD_NAN) {
+            /* Bitwise sgl2dbl: sign << 63 | 0x7FF0000000000000 | ((w & 0x7FFFFF) << 29) */
+            x64_mov_rr32(b, X64_RCX, X64_RAX);
+            x64_and_ri32(b, X64_RAX, 0x7FFFFF);
+            x64_shl_ri64(b, X64_RAX, 29);
+            x64_shr_ri32(b, X64_RCX, 31);
+            x64_shl_ri64(b, X64_RCX, 63);
+            x64_or_rr64(b, X64_RAX, X64_RCX);
+            x64_mov_ri64(b, X64_RDX, UINT64_C(0x7FF0000000000000));
+            x64_or_rr64(b, X64_RAX, X64_RDX);
+            x64_movq_xr(b, st->fp_xd, X64_RAX);
+            x64_jmp_to(b, st->resume);
         } else if (st->kind == STUB_LINK_EXIT) {
             emit_flush_snapshot(b, st->snap_guest, st->snap_dirty);
             emit_vr_flush_snapshot(b, st->snap_vr_guest, st->snap_vr_dirty, st->snap_xmm_is_fpr);
             emit_icount_add(b, st->icount_done);
-            if (!nolink && (!ctx->ir || ((st->tgt_pc ^ ctx->start_pc) >> 12) == 0)) {
-                while (((uintptr_t)b->p & 3u) != 3u)
-                    x64_nop(b);
-                uint8_t *disp_ptr = b->p + 1;
-                size_t joff = x64_jmp_rel32(b);
-                x64_patch_rel32(b, joff, b->p);
-                x64_mov_mi32(b, X64_RBP, CPU_OFF(pc), st->tgt_pc);
-                x64_mov_ri64(b, X64_RAX, (uint64_t)(uintptr_t)disp_ptr);
-                x64_mov_mr64(b, X64_RBP, CPU_OFF(jit_link), X64_RAX);
-                x64_mov_mi32(b, X64_RBP, CPU_OFF(jit_exit), X64_EXIT_LINK_MISS);
-                x64_jmp_to(b, exit_common_fn);
-            } else {
-                x64_mov_ri32(b, X64_RAX, st->tgt_pc);
-                emit_exit_l1_rax(b);
-            }
+            emit_link_site(ctx, st->tgt_pc);
         } else if (st->kind == STUB_SO_EXIT) {
             emit_flush_snapshot(b, st->snap_guest, st->snap_dirty);
             emit_vr_flush_snapshot(b, st->snap_vr_guest, st->snap_vr_dirty, st->snap_xmm_is_fpr);
@@ -3932,7 +4046,7 @@ static void emit_stubs(X64Ctx *ctx) {
                 x64_mov_ri32(b, X64_R11, X64_VMCALL_FP_HELPER);
                 x64_vmcall(b);
             } else {
-                x64_mov_rr64(b, X64_RDI, X64_RBP);
+                x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
                 x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fp_helper_after);
                 x64_call_r64(b, X64_R11);
             }
@@ -3948,7 +4062,7 @@ static void emit_stubs(X64Ctx *ctx) {
                 x64_mov_ri32(b, X64_R11, X64_VMCALL_DBL2SGL);
                 x64_vmcall(b);
             } else {
-                x64_mov_rr64(b, X64_RDI, X64_RBP);
+                x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
                 x64_mov_rm64(b, X64_RSI, X64_RBP, CPU_OFF(fpr) + 8 * st->fp_reg);
                 x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)host_dbl2sgl);
                 x64_call_r64(b, X64_R11);
@@ -3966,8 +4080,8 @@ static void emit_stubs(X64Ctx *ctx) {
                 x64_movdqa_mx(b, X64_RBP, VR_OFF(st->dst_reg), X64_XMM0);
             x64_mov_mi32(b, X64_RBP, CPU_OFF(pc), st->cur_pc);
             x64_mov_rr32(b, X64_RDX, X64_RDI);
-            x64_mov_rr64(b, X64_RDI, X64_RBP);
-            x64_mov_rr64(b, X64_RSI, X64_R12);
+            x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
+            x64_lea_rm64(b, X64_RSI, X64_R12, -SHARED_BIAS);
             x64_mov_ri32(b, X64_RCX, (uint32_t)st->dst_reg);
             x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)(is_load ? (void *)x64_slow_vec_ld : (void *)x64_slow_vec_st));
             x64_call_r64(b, X64_R11);
@@ -3986,8 +4100,8 @@ static void emit_stubs(X64Ctx *ctx) {
             emit_vr_flush_snapshot(b, st->snap_vr_guest, st->snap_vr_dirty, st->snap_xmm_is_fpr);
             x64_mov_mi32(b, X64_RBP, CPU_OFF(pc), st->cur_pc);
             x64_mov_rr32(b, X64_RDX, X64_RDI); /* arg3: ea */
-            x64_mov_rr64(b, X64_RDI, X64_RBP); /* arg1: CPU * */
-            x64_mov_rr64(b, X64_RSI, X64_R12); /* arg2: X64Tlb * */
+            x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS); /* arg1: CPU * */
+            x64_lea_rm64(b, X64_RSI, X64_R12, -SHARED_BIAS); /* arg2: X64Tlb * */
             /* ECX already holds arg4: rs */
             x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_slow_stwcx);
             x64_call_r64(b, X64_R11);
@@ -4013,7 +4127,7 @@ static void emit_stubs(X64Ctx *ctx) {
                 x64_mov_ri32(b, X64_R11, X64_VMCALL_VMX_HELPER);
                 x64_vmcall(b);
             } else {
-                x64_mov_rr64(b, X64_RDI, X64_RBP);
+                x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
                 x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)pt_x64_jit_vmx_helper);
                 x64_call_r64(b, X64_R11);
             }
@@ -4053,7 +4167,7 @@ static void emit_call_fp_helper(X64Ctx *ctx, uint32_t in) {
         x64_mov_ri32(b, X64_R11, X64_VMCALL_FP_HELPER);
         x64_vmcall(b);
     } else {
-        x64_mov_rr64(b, X64_RDI, X64_RBP);
+        x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
         x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fp_helper_after);
         x64_call_r64(b, X64_R11);
     }
@@ -4063,6 +4177,7 @@ static void emit_call_fp_helper(X64Ctx *ctx, uint32_t in) {
             x64_mov_rm32(b, kPool[s], X64_RBP, CPU_OFF(gpr) + 4 * ctx->slot_guest[s]);
     emit_vr_reload_snapshot(b, ctx->vr_slot_guest, ctx->xmm_is_fpr);
     ctx->fp_enables_ok = 0;
+    ctx->fp_usual = 0;
     ctx->fpr_single &= ~(1u << (in >> 21 & 31)), ctx->fpr_computed &= ~(1u << (in >> 21 & 31));
 }
 
@@ -4362,39 +4477,43 @@ static int emit_fp_arith_fast(X64Ctx *ctx, uint32_t in, const uint8_t *page_host
     st->fp_n_sgl_dbl = asked ? 1 : 0;
 
     /* Fast path for XX==1 && RN==0 (EAX==0x02000000); cold path out-of-line handles XX==0 || RN!=0. */
-    x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(fpscr));
-    x64_and_ri32(b, X64_RAX, 0x02000003);
-    x64_cmp_ri32(b, X64_RAX, 0x02000000);
-    st->fp_j_cold_fpscr = x64_jcc_rel32(b, X64_CC_NE);
+    /* Ptolemy-Ports: asked once in a block: what follows counts on it, and the cold path leaves the block if it is still not so. */
+    st->fp_slot = (uint8_t)d_slot;
+    if (!ctx->fp_usual || hvf_mode) {
+        x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(fpscr));
+        x64_and_ri32(b, X64_RAX, 0x02000003);
+        x64_cmp_ri32(b, X64_RAX, 0x02000000);
+        st->fp_j_cold_fpscr = x64_jcc_rel32(b, X64_CC_NE);
+        st->fp_asks = 1;
+        ctx->fp_usual = (uint16_t)ctx->nstubs; /* this stub's number, + 1 */
+    } else
+        ctx->stubs[ctx->fp_usual - 1].fp_leaves = 1;
 
     emit_fp_arith_op(b, sgl ? 2 : 0, xo5, xa, xb, xc);
-    if (sgl)
+    /* An ordinary result? Its exponent, from lo to the greatest, by one comparison; a zero goes out too. */
+    const uint32_t lo = xo5 == 20 || xo5 == 21 ? 1 : 2, unit = sgl ? 1u << 24 : 1u << 21, most = sgl ? 255 : 2047;
+    if (sgl) {
+        x64_movd_rx(b, X64_RSI, X64_XMM0);
         x64_cvtss2sd_xx(b, X64_XMM0, X64_XMM0);
+    }
     if (is_neg)
         x64_xorpd_xm(b, X64_XMM0, X64_R12, SHARED_OFF(vmx) + (int32_t)offsetof(X64VmxConsts, sign64));
-    x64_movq_rx(b, X64_RCX, X64_XMM0);
-
-    int addsub = (xo5 == 20 || xo5 == 21);
-    int lo_exp = sgl ? (addsub ? 897 : 898) : (addsub ? 1 : 2);
-    int hi_exp = sgl ? 1150 : 2046;
-
-    x64_mov_rr64(b, X64_RSI, X64_RCX);
-    x64_shl_ri64(b, X64_RSI, 1);
-    st->fp_j_hot_zero = x64_jcc_rel32(b, X64_CC_Z);
-    x64_shr_ri64(b, X64_RSI, 53);
-    x64_sub_ri32(b, X64_RSI, lo_exp);
-    x64_cmp_ri32(b, X64_RSI, hi_exp - lo_exp);
-    st->fp_j_hot_range = x64_jcc_rel32(b, X64_CC_A);
+    if (sgl)
+        x64_lea_sib32(b, X64_RSI, X64_RSI, X64_RSI, 0, -(int32_t)(lo * unit));
+    else {
+        x64_sse_xx(b, 0x66, 0xC5, X64_RSI, X64_XMM0), x64_emit8(b, 3); /* pextrw */
+        x64_shl_ri32(b, X64_RSI, 17);
+        x64_sub_ri32(b, X64_RSI, (int32_t)(lo * unit));
+    }
+    x64_cmp_ri32(b, X64_RSI, (int32_t)((most - lo) * unit));
+    st->fp_j_hot_out = x64_jcc_rel32(b, X64_CC_AE);
 
     st->fp_hot_commit = b->p;
-    if (next_mode == 0) {
-        x64_movsd_mx(b, X64_RBP, CPU_OFF(fs_x) + 0, xa);
-        if (use_b)
-            x64_movsd_mx(b, X64_RBP, CPU_OFF(fs_x) + 8, xb);
-        if (use_c)
-            x64_movsd_mx(b, X64_RBP, CPU_OFF(fs_x) + 16, xc);
-        x64_mov_mi32(b, X64_RBP, CPU_OFF(fs_kind), (uint32_t)((sgl ? 0x20 : 0) | xo5));
-    } else if (next_mode == 2) {
+    if (next_mode == 2)
+        x64_movq_rx(b, X64_RCX, X64_XMM0);
+    if (next_mode == 0)
+        emit_fp_keep(b, sgl, xo5, xa, xb, xc);
+    else if (next_mode == 2) {
         /* Next op is fctiw/fctiwz: inline 5-bit FPRF from RCX and clear fs_kind = 0 */
         x64_mov_rr64(b, X64_RSI, X64_RCX);
         x64_shl_ri64(b, X64_RSI, 1);
@@ -4530,7 +4649,7 @@ static void emit_switch_mmu_and_jump(X64Ctx *ctx, int tgt_mode, uint32_t imm_tgt
             x64_test_rr64(b, X64_RDX, X64_RDX);
             j_miss[n_miss++] = x64_jcc_rel32(b, X64_CC_Z);
             x64_mov_mr64(b, X64_R12, SHARED_OFF(rd_gen), X64_RDX);
-            x64_mov_mr64(b, X64_R12, SHARED_OFF(wr_gen), X64_RDX);
+            x64_mov_rr64(b, X64_R13, X64_RDX);
         } else {
             x64_test_ri32(b, X64_RAX, MSR_DR);
             size_t j_dr0 = x64_jcc_rel32(b, X64_CC_Z);
@@ -4554,7 +4673,7 @@ static void emit_switch_mmu_and_jump(X64Ctx *ctx, int tgt_mode, uint32_t imm_tgt
             x64_test_rr64(b, X64_RAX, X64_RAX);
             j_miss[n_miss++] = x64_jcc_rel32(b, X64_CC_Z);
             x64_mov_mr64(b, X64_R12, SHARED_OFF(rd_gen), X64_RAX);
-            x64_mov_mr64(b, X64_R12, SHARED_OFF(wr_gen), X64_RAX);
+            x64_mov_rr64(b, X64_R13, X64_RAX);
             x64_mov_rm32(b, X64_RDX, X64_RBP, CPU_OFF(srgen));
             x64_cmp_mr32(b, X64_R12, SHARED_OFF(srgen_ok), X64_RDX);
             size_t j_sr_same = x64_jcc_rel32(b, X64_CC_E);
@@ -4569,7 +4688,7 @@ static void emit_switch_mmu_and_jump(X64Ctx *ctx, int tgt_mode, uint32_t imm_tgt
             x64_test_rr64(b, X64_RDX, X64_RDX);
             j_miss[n_miss++] = x64_jcc_rel32(b, X64_CC_Z);
             x64_mov_mr64(b, X64_R12, SHARED_OFF(rd_gen), X64_RDX);
-            x64_mov_mr64(b, X64_R12, SHARED_OFF(wr_gen), X64_RDX);
+            x64_mov_rr64(b, X64_R13, X64_RDX);
             x64_mov_rm32(b, X64_RDX, X64_RBP, CPU_OFF(srgen));
             x64_cmp_mr32(b, X64_R12, SHARED_OFF(srgen_ok), X64_RDX);
             size_t j_real_sr_same = x64_jcc_rel32(b, X64_CC_E);
@@ -4698,7 +4817,7 @@ static int emit_string_word_imm(X64Ctx *ctx, int is_load, int d, int a, int breg
         x64_cmp_ri32(b, X64_RAX, 4096 - n);
         st->jcc1 = x64_jcc_rel32(b, X64_CC_A);
     } else
-        st->jcc1 = emit_host_page(b, !is_load, n);
+        emit_host_page(ctx, st, !is_load, n);
 
     for (int i = 0; i < n; i += 4) {
         int rem = n - i;
@@ -4825,6 +4944,9 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
     if (PP_LEAVE(pc, in, page_host))
         return -1;
 #endif
+    uint32_t fp_xo = op == 63 ? in >> 1 & 0x3FF : 0;
+    if (fp_xo == 38 || fp_xo == 64 || fp_xo == 70 || fp_xo == 134 || fp_xo == 711) /* mtfsb1, mcrfs, mtfsb0, mtfsfi, mtfsf: XX, RN */
+        ctx->fp_usual = 0;
     switch (op) {
     case 4:
         return vmx_translate_op4(ctx, in);
@@ -5956,7 +6078,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                 x64_test_rr64(b, X64_RAX, X64_RAX);
                 j_cold[n_cold++] = x64_jcc_rel32(b, X64_CC_Z);
                 x64_mov_mr64(b, X64_R12, SHARED_OFF(rd_gen), X64_RAX);
-                x64_mov_mr64(b, X64_R12, SHARED_OFF(wr_gen), X64_RAX);
+                x64_mov_rr64(b, X64_R13, X64_RAX);
                 x64_mov_rm32(b, X64_RDX, X64_RBP, CPU_OFF(srgen));
                 x64_mov_mr32(b, X64_R12, SHARED_OFF(srgen_ok), X64_RDX);
                 x64_mov_ri64(b, X64_RCX, UINT64_C(0x10000000000));
@@ -6068,7 +6190,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                     x64_mov_ri32(b, X64_R11, X64_VMCALL_MFTB);
                     x64_vmcall(b);
                 } else {
-                    x64_mov_rr64(b, X64_RDI, X64_RBP);
+                    x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
                     x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_us_mftb);
                     x64_call_r64(b, X64_R11);
                 }
@@ -6170,7 +6292,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                     x64_mov_ri32(b, X64_R11, X64_VMCALL_MTDEC);
                     x64_vmcall(b);
                 } else {
-                    x64_mov_rr64(b, X64_RDI, X64_RBP);
+                    x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
                     x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_us_mtdec);
                     x64_call_r64(b, X64_R11);
                     for (int s = 0; s < 6; s++)
@@ -6229,8 +6351,8 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                     x64_mov_rr32(b, X64_RCX, X64_RAX);
                     emit_flush_snapshot(b, sg, sd);
                     emit_vr_flush_snapshot(b, vsg, vsd, ctx->xmm_is_fpr);
-                    x64_mov_rr64(b, X64_RDI, X64_RBP);
-                    x64_mov_rr64(b, X64_RSI, X64_R12);
+                    x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
+                    x64_lea_rm64(b, X64_RSI, X64_R12, -SHARED_BIAS);
                     x64_mov_ri32(b, X64_RDX, (uint32_t)spr);
                     x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fast_mtdbat);
                     x64_call_r64(b, X64_R11);
@@ -6384,7 +6506,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                 }
                 x64_mov_mr32(b, X64_RBP, CPU_OFF(jit_tmp), X64_RDI);
                 x64_xor_rr32(b, X64_RCX, X64_RCX);
-                st->jcc1 = emit_host_page(b, 1, 1);
+                emit_host_page(ctx, st, 1, 1);
                 x64_pxor_xx(b, X64_XMM0, X64_XMM0);
                 x64_movdqu_mx_sib(b, X64_R11, X64_RDI, 0, 0, X64_XMM0);
                 x64_movdqu_mx_sib(b, X64_R11, X64_RDI, 0, 16, X64_XMM0);
@@ -6428,8 +6550,8 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             } else {
                 x64_mov_rr32(b, X64_RDX, rb);
                 rc_flush_all(ctx);
-                x64_mov_rr64(b, X64_RDI, X64_RBP);
-                x64_mov_rr64(b, X64_RSI, X64_R12);
+                x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
+                x64_lea_rm64(b, X64_RSI, X64_R12, -SHARED_BIAS);
                 x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fast_tlbie);
                 x64_call_r64(b, X64_R11);
                 for (int s = 0; s < 6; s++)
@@ -6469,10 +6591,11 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                     x64_mov_ri32(b, X64_R11, X64_VMCALL_TLBSYNC);
                     x64_vmcall(b);
                 } else {
-                    x64_mov_rr64(b, X64_RDI, X64_RBP);
-                    x64_mov_rr64(b, X64_RSI, X64_R12);
+                    x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS);
+                    x64_lea_rm64(b, X64_RSI, X64_R12, -SHARED_BIAS);
                     x64_mov_ri64(b, X64_R11, (uint64_t)(uintptr_t)x64_fast_tlbsync);
                     x64_call_r64(b, X64_R11);
+                    x64_mov_rm64(b, X64_R13, X64_R12, SHARED_OFF(rd_gen)); /* it may have forgotten all */
                     for (int s = 0; s < 6; s++)
                         if (ctx->slot_guest[s] >= 0)
                             x64_mov_rm32(b, kPool[s], X64_RBP, CPU_OFF(gpr) + 4 * ctx->slot_guest[s]);
@@ -6505,8 +6628,8 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
             } else {
                 x64_mov_mi32(b, X64_RBP, CPU_OFF(pc), pc);
                 x64_mov_rr32(b, X64_RDX, X64_RDI); /* arg3: ea */
-                x64_mov_rr64(b, X64_RDI, X64_RBP); /* arg1: CPU * */
-                x64_mov_rr64(b, X64_RSI, X64_R12); /* arg2: X64Tlb * */
+                x64_lea_rm64(b, X64_RDI, X64_RBP, -CPU_BIAS); /* arg1: CPU * */
+                x64_lea_rm64(b, X64_RSI, X64_R12, -SHARED_BIAS); /* arg2: X64Tlb * */
                 x64_mov_ri32(b, X64_RCX, (uint32_t)d); /* arg4: d */
                 x64_mov_ri64(b, X64_R11,
                              (uint64_t)(uintptr_t)(is_load ? (void *)x64_fast_lswx : (void *)x64_fast_stswx));
@@ -6583,7 +6706,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                     X64Stub *st_tlb = add_mem_stub(ctx, STUB_SLOW_STWCX);
                     x64_test_ri32(b, X64_RDI, 3);
                     st_align->jcc1 = x64_jcc_rel32(b, X64_CC_NZ);
-                    st_tlb->jcc1 = emit_host_page(b, 1, 1);
+                    emit_host_page(ctx, st_tlb, 1, 1);
                     emit_resv_place(b, X64_RDI); /* resv_take */
                     x64_mov_rm32(b, X64_RAX, X64_R12, SHARED_OFF(resv_seen));
                     x64_lea_rm32(b, X64_RDX, X64_RAX, 1);
@@ -6799,6 +6922,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
                 m &= ctx->target_7447a ? ~0x60000800u : ~0x60000000u;
                 if (m & 0xF8u)
                     ctx->fp_enables_ok = 0;
+                    ctx->fp_usual = 0;
                 x64_mov_rm32(b, X64_RAX, X64_RBP, CPU_OFF(fpscr));
                 if (xo == 38 && (m & 0x1FF80700u)) {
                     /* fp_raise: if bit wasn't already set in EXC, set FX */
@@ -7488,18 +7612,13 @@ static void sync_cpu_state(CPU *c, X64CpuState *st) {
 
     uint64_t fgen = atomic_load(&global_flush_gen);
     if (fgen != st->last_flush_gen) {
-        if (!hvf_mode)
-            us_tlb_reset_all(st);
         bump_l1 = 1;
         st->last_flush_gen = fgen;
     }
 
     uint64_t pgen = pt_hv_prot_gen();
-    if (pgen != st->last_prot_gen) {
-        if (!hvf_mode)
-            us_tlb_reset_all(st);
+    if (pgen != st->last_prot_gen)
         st->last_prot_gen = pgen;
-    }
 
     if (c->cgen != st->last_cgen) {
         uint32_t n = c->icbi_n;
@@ -7617,12 +7736,15 @@ static int compile_pass(X64Ctx *ctx, const uint8_t *page_host, uint8_t **out_ent
 #ifdef PP_WAITS
     ctx->waits = PP_WAITS(page_host, pc);
 #endif
-    while (((uintptr_t)ctx->b.p & 15u) != 0)
+    while (((uintptr_t)ctx->b.p & 15u) > 8) /* the processor reads code by 16 bytes */
         x64_nop(&ctx->b);
     uint8_t *entry = ctx->b.p;
 
-    x64_sub_ri64(&ctx->b, X64_R13, 1);
-    size_t jbudget = x64_jcc_rel32(&ctx->b, X64_CC_LE);
+    size_t jbudget = 0;
+    if (hvf_mode) { /* Ptolemy-Ports: elsewhere irq alone says when to leave: 10 bytes for each block instead of 24 */
+        x64_sub_ri64(&ctx->b, X64_R13, 1);
+        jbudget = x64_jcc_rel32(&ctx->b, X64_CC_LE);
+    }
     x64_cmp_mi32(&ctx->b, X64_RBP, CPU_OFF(irq), 0);
     size_t jirq = x64_jcc_rel32(&ctx->b, X64_CC_NE);
     if (pt_jit_pc)
@@ -7657,13 +7779,17 @@ static int compile_pass(X64Ctx *ctx, const uint8_t *page_host, uint8_t **out_ent
         emit_exit_direct_or_link(ctx, ctx->cur_pc, ctx->insns);
     }
 
+    emit_stubs(ctx, 1);
+    x64_aside(&ctx->b);
     uint8_t *dead_exit = ctx->b.p;
-    x64_patch_rel32(&ctx->b, jbudget, dead_exit);
+    if (jbudget)
+        x64_patch_rel32(&ctx->b, jbudget, dead_exit);
     x64_patch_rel32(&ctx->b, jirq, dead_exit);
     x64_mov_ri32(&ctx->b, X64_RAX, pc);
     x64_jmp_to(&ctx->b, exit_budget_fn);
 
-    emit_stubs(ctx);
+    emit_stubs(ctx, 0);
+    x64_aside(&ctx->b);
     if (ctx->b.overflow)
         return -1;
     *out_entry = entry;
@@ -7674,7 +7800,7 @@ static int compile_pass(X64Ctx *ctx, const uint8_t *page_host, uint8_t **out_ent
 static uint8_t *compile_block(CPU *c, uint32_t pc, uint32_t phys_page, uint32_t mode, uint8_t **out_dead,
                               uint16_t *out_ppc_bytes, uint64_t *out_sum) {
     (void)mode;
-    if ((size_t)(code_buf.end - code_buf.p) < (96u << 10))
+    if (code_room() < (96u << 10))
         return NULL;
     uint8_t *page_host = pmem(c, phys_page << 12, 4096);
     if (!page_host)
@@ -7719,7 +7845,7 @@ static uint8_t *compile_block(CPU *c, uint32_t pc, uint32_t phys_page, uint32_t 
         memcpy(&g_mem_sites[prev_sites], ctx.mem_sites, (size_t)ctx.n_mem_sites * sizeof ctx.mem_sites[0]);
         atomic_store_explicit(&g_n_mem_sites, prev_sites + (size_t)ctx.n_mem_sites, memory_order_release);
     }
-    code_buf.p = ctx.b.p;
+    code_buf.p = ctx.b.p, code_buf.other = ctx.b.other;
     uint32_t pbytes = (ctx.insns ? ctx.insns : 1u) * 4u; /* 0: the instruction left to the interpreter, if it changes */
     *out_dead = dead_exit;
     *out_ppc_bytes = (uint16_t)pbytes;
@@ -7804,7 +7930,7 @@ static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
                 empty = (int)idx;
         }
         size_t cur_sites = atomic_load_explicit(&g_n_mem_sites, memory_order_relaxed);
-        int code_full = (size_t)(code_buf.end - code_buf.p) < (128u << 10);
+        int code_full = code_room() < (128u << 10);
         int sites_full = cur_sites + 256u > g_max_mem_sites;
         int meta_full = nblk >= X64_MAX_BLOCKS || (!free_jump && n_jumps >= sizeof jump_tab / sizeof *jump_tab);
         if (code_full || sites_full || meta_full) {
@@ -7821,7 +7947,7 @@ static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
         uint64_t code_sum = 0;
         uint8_t *entry = compile_block(c, pc, phys_page, mode, &dead_exit, &ppc_bytes, &code_sum);
         cur_sites = atomic_load_explicit(&g_n_mem_sites, memory_order_relaxed);
-        code_full = (size_t)(code_buf.end - code_buf.p) < (256u << 10);
+        code_full = code_room() < (256u << 10);
         sites_full = cur_sites + 256u > g_max_mem_sites;
         if (!entry && (code_full || sites_full)) {
             if (sites_full)
@@ -7866,6 +7992,21 @@ static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
     return NULL;
 }
 
+/* The instruction at this physical address: translated with the exact question from now on (emit_host_page). */
+static void odd_note(uint32_t at) {
+    odd[ODD(at) >> 6] |= 1ull << (ODD(at) & 63);
+    uint32_t q = at >> 12, i = at & 0xFFFu;
+    pt_smp_stop_world();
+    pthread_mutex_lock(&jit_compile_lock);
+    for (int32_t bi = pp_gen[q] == code_gen ? pp_head[q] : -1; bi >= 0; bi = blk_meta[bi].ppnext) {
+        uint32_t from = blk_meta[bi].pc & 0xFFFu;
+        if (!blk_meta[bi].isdead && i >= from && i < from + blk_meta[bi].ppc_bytes)
+            kill_block_locked(bi);
+    }
+    pthread_mutex_unlock(&jit_compile_lock);
+    pt_smp_start_world();
+}
+
 /* Ptolemy-Ports: after one instruction done here, on with the translated code at once, when that instruction has changed nothing that
  * sync_cpu_state looks at (was: before it) and no other processor has. */
 typedef struct {
@@ -7874,8 +8015,7 @@ typedef struct {
 static uint8_t *straight_on(const CPU *c, const X64CpuState *st, const Before *was) {
     const X64SharedArea *sh = &st->tlb->sh;
     if (c->msr != was->msr || c->so != was->so || c->srgen != was->srgen || c->cgen != st->last_cgen || c->xgen != st->last_xgen ||
-        c->bgen != st->last_bgen || c->tlbie_n || atomic_load(&global_flush_gen) != st->last_flush_gen || pt_hv_prot_gen() != st->last_prot_gen ||
-        atomic_load_explicit(&l2_gen, memory_order_relaxed) != st->l2_gen)
+        c->bgen != st->last_bgen || c->tlbie_n || atomic_load(&global_flush_gen) != st->last_flush_gen || atomic_load_explicit(&l2_gen, memory_order_relaxed) != st->l2_gen)
         return NULL;
     const X64L1Entry *e = &sh->l1[((c->pc >> 2) ^ (c->pc >> 15)) & (X64_L1_ENTRIES - 1u)];
     return e->key == (c->pc | sh->l1_epoch) ? (uint8_t *)(uintptr_t)e->code : NULL;
@@ -7963,6 +8103,7 @@ void jit_run(CPU *c) {
                 atomic_store_explicit(&st->in_guest, 1, memory_order_seq_cst);
                 drain_us_pending_tlbie(st);
             }
+            c->waits_left = 128;
             why = enter_fn(c, st->tlb, code, X64_BUDGET);
             gen_ran = code_gen; /* Ptolemy-Ports: before run_end, where the other processor may empty the code: no link into it then */
             if (pt_smp_cpus() > 1) {
@@ -7973,6 +8114,10 @@ void jit_run(CPU *c) {
         }
         if (prof)
             st->vcpu_loop_ticks += mach_absolute_time() - tv0;
+        if (st->tlb->sh.odd_at) {
+            odd_note(st->tlb->sh.odd_at);
+            st->tlb->sh.odd_at = 0;
+        }
         if (fallback_prof_on && (unsigned)why < 8u)
             atomic_fetch_add_explicit(&st_exits[why], 1, memory_order_relaxed);
         switch (why) {

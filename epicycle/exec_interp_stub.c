@@ -183,7 +183,7 @@ unsigned pt_hv_page_prot(uint64_t ipa) {
         if (!r->active || ipa < r->base || ipa - r->base >= r->size)
             continue;
         size_t idx = (size_t)((ipa - r->base) / PT_INTERP_PAGE_SIZE);
-        res = r->page_prot[idx];
+        res = r->page_prot[idx] | (r->base ? 4u : 0u); /* Ptolemy-Ports: 4, rights that may change; the Mac's memory, at 0, keeps its own */
         break;
     }
     pthread_mutex_unlock(&region_lock);

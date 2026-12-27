@@ -48,7 +48,10 @@ typedef struct CPU {
     uint64_t cr[8];
     uint32_t lr, ctr, pc;
     uint32_t ca, so, ov, xer_bc; // XER split into its fields
-    uint32_t fpscr, reserve, reserve_addr;
+    uint32_t fpscr;
+    uint16_t fs_kind, fs_pad; /* see fs_x */
+    _Atomic uint32_t
+            irq; // the environment requests an interrupt check: the JIT polls it on block entry and on backward branches
     /* PT_FP_LAZY: the FPSCR status (FR, FI, FPRF) of the JIT's last fast FP operation is owed, not
      * stored: fs_kind (op 59: 0x20 | xo5, op 63: xo5; 0 = fpscr is complete) and its inputs fs_x[0..2] (A, B, C);
      * with 0x40 in fs_kind the inputs were all singles, stored as their bits at bytes 0, 4 and 8 of fs_x.
@@ -57,8 +60,9 @@ typedef struct CPU {
     double fs_x[4];
     uint64_t fs_lr;
     uint32_t fs_save;
-    uint16_t fs_kind, fs_pad;
+    uint32_t reserve;
     uint32_t waits_at; /* Ptolemy-Ports: the loop that only waits where this CPU was last (ports/waits.h) */
+    int32_t waits_left; /* how many turns of such loops until it leaves translated code */
     double fpr[32];
     uint8_t *mem;
     uint64_t icount; // for the interpreter/statistics
@@ -101,8 +105,7 @@ typedef struct CPU {
                         uint32_t v); // DEC, TB (268/269/284/285); NULL: the default clock (interp.c)
     uint32_t (*env_irq)(struct CPU *c, uint32_t ack); // pending PEND_* after clearing ack; NULL: the default DEC
     void (*env_idle)(struct CPU *c); // MSR.POW: wait for an interrupt
-    _Atomic uint32_t
-            irq; // the environment requests an interrupt check: the JIT polls it on block entry and on backward branches
+    uint32_t reserve_addr;
     uint32_t pend_masked,
             jit_tmp; // an interrupt waits for MSR.EE (mtmsr in the JIT exits only then); jit_tmp: scratch word for JIT code
     uint32_t cgen, icbi_n,

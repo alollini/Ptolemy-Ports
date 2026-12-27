@@ -222,6 +222,7 @@ typedef struct {
     uint64_t ras_host[16];
     uint32_t ras_idx;
     uint32_t resv_seen; /* Ptolemy-Ports, two CPUs: pp_resv's count when lwarx read (jit_x86_64.c) */
+    uint32_t odd_at; /* Ptolemy-Ports: an instruction (its physical address) whose access was not at a multiple of its size; 0: none */
 } X64SharedArea;
 
 typedef struct {

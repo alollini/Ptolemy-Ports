@@ -8,7 +8,7 @@
 #ifndef PT_VMX_X86_64_H
 #define PT_VMX_X86_64_H
 
-#define VMX_CONST_OFF(f) ((int32_t)(32u + offsetof(X64VmxConsts, f)))
+#define VMX_CONST_OFF(f) ((int32_t)(32u + offsetof(X64VmxConsts, f)) - SHARED_BIAS)
 #define VR_OFF(r) ((int32_t)(CPU_OFF(vr) + 16 * (r)))
 
 static const int kVrPool[X64_VR_CACHE_SLOTS] = {
@@ -420,7 +420,7 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
             ctx->vr_slot_dirty[slot] = 1;
         } else {
             st->dst_reg = d;
-            st->jcc1 = emit_host_page(b, 0, 1);
+            emit_host_page(ctx, st, 0, 1);
             x64_movdqu_xm_sib(b, X64_XMM0, X64_R11, X64_RDI, 0, 0);
             st->resume = b->p;
             int xd = vr_write(ctx, d);
@@ -444,7 +444,7 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
                 return -1;
             st->dst_reg = d;
             x64_movdqa_xx(b, X64_XMM0, xs);
-            st->jcc1 = emit_host_page(b, 1, 1);
+            emit_host_page(ctx, st, 1, 1);
             x64_movdqu_mx_sib(b, X64_R11, X64_RDI, 0, 0, X64_XMM0);
             st->resume = b->p;
         }
@@ -497,7 +497,7 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
                 x64_mov_mr32(b, X64_RDI, 0, X64_RCX);
             record_mem_site(ctx, before, b->p, 0, bytes, 0, 1, 0, 0, 0);
         } else {
-            st->jcc1 = emit_host_page(b, 1, 1);
+            emit_host_page(ctx, st, 1, 1);
             if (bytes == 1)
                 x64_mov_sib_mr8(b, X64_R11, X64_RDI, 0, 0, X64_RCX);
             else if (bytes == 2)
@@ -517,7 +517,7 @@ static int vmx_translate_mem(X64Ctx *ctx, uint32_t in) {
                 x64_mov_rm32(b, X64_RAX, X64_RDI, 0);
             record_mem_site(ctx, before, b->p, 1, bytes, 0, 1, 0, 0, 0);
         } else {
-            st->jcc1 = emit_host_page(b, 0, 1);
+            emit_host_page(ctx, st, 0, 1);
             if (bytes == 1)
                 x64_movzx_r32_sib8(b, X64_RAX, X64_R11, X64_RDI, 0, 0);
             else if (bytes == 2)

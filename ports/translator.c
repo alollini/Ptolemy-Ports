@@ -78,12 +78,13 @@ static void pp_emptied(uint32_t page) { /* special.h */
 /* For threads.c: the PowerPC block that a place of the translated code is from; bit 0: a program's, not the system's. */
 int pp_guest_at(uint64_t place, uint32_t *pc) {
     const uint8_t *at = (const uint8_t *)(uintptr_t)place;
-    if (!code_start || at < code_start || at >= code_buf.end)
+    if (!code_start || at < code_start || at >= code_start + X64_CODE_BYTES)
         return 0;
-    uint32_t lo = 0, hi = nblk; /* blocks lie in the order they were made */
+    uint32_t lo = 0, hi = nblk; /* blocks lie in the order they were made, and so do the parts that rarely run */
+    int aside = at >= code_buf.end;
     while (lo < hi) {
         uint32_t m = (lo + hi) / 2;
-        if ((const uint8_t *)blk_meta[m].code <= at)
+        if ((const uint8_t *)(aside ? blk_meta[m].dead_exit : blk_meta[m].code) <= at)
             lo = m + 1;
         else
             hi = m;

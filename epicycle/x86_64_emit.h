@@ -81,6 +81,7 @@ typedef struct {
     uint8_t *buf;
     uint8_t *p;
     uint8_t *end;
+    uint8_t *other, *other_end; /* Ptolemy-Ports: the place for code that rarely runs, far from the rest (x64_aside); NULL: none */
     int overflow;
     int has_movbe;
     int has_ssse3;
@@ -131,10 +132,20 @@ static inline void x64_buf_init(X64Buf *b, void *mem, size_t cap) {
     b->p = (uint8_t *)mem;
     b->end = (uint8_t *)mem + cap;
     b->overflow = 0;
+    b->other = b->other_end = NULL;
     b->has_movbe = x64_cpu_has_movbe();
     b->has_ssse3 = x64_cpu_has_ssse3();
     b->has_sse41 = x64_cpu_has_sse41();
     b->has_fma3 = x64_cpu_has_fma3();
+}
+
+/* To the place aside, and back. A processor has 32 KB for the code it runs: what rarely runs must not sit in between. */
+static inline void x64_aside(X64Buf *b) {
+    if (!b->other)
+        return;
+    uint8_t *p = b->p, *end = b->end;
+    b->p = b->other, b->end = b->other_end;
+    b->other = p, b->other_end = end;
 }
 
 static inline size_t x64_pos(const X64Buf *b) {
@@ -1194,7 +1205,7 @@ static inline void x64_movsd_xx(X64Buf *b, int d, int s) {
         x64_sse_xx(b, 0xF2, 0x10, d, s);
 }
 static inline void x64_movsd_xm(X64Buf *b, int d, int p, int32_t o) { x64_sse_xm(b, 0xF2, 0x10, d, p, o); }
-static inline void x64_movsd_mx(X64Buf *b, int p, int32_t o, int s) { x64_sse_mx(b, 0xF2, 0x11, p, o, s); }
+static inline void x64_movsd_mx(X64Buf *b, int p, int32_t o, int s) { x64_sse_mx(b, 0, 0x13, p, o, s); } /* movlps: the same store, a byte less */
 static inline void x64_movss_xx(X64Buf *b, int d, int s) {
     if (d != s)
         x64_sse_xx(b, 0xF3, 0x10, d, s);
