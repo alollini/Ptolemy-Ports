@@ -709,6 +709,23 @@ at his):
   the same question.
   Not explained: one core busy at 100 % for no program, seen once until
   Linux started again.
+ONE, TWO, FOUR G4s (p8, 27 Dec, lab: two cores)
+                                               1       2       4
+  Tiger's start, seconds                      12.3    12.5    17
+  the same, one core taken by another program    -    16      24
+  its end                                      8       8       8
+  Classic's start (with the card)             11 (9)  11 (12) 17 (20)
+  at rest, % of one core (Classic running)    10      14      16
+  starts without a crash report               12/12   12/12   12/12
+  ports/lab/stress.py, 240 s                  right   right   right
+THE COMMON BENCH, 27 Dec, p8's engine against SSS r82's: 1.1 to 5.6 times
+  its speed, but for a call and return (0.92) and two lines under 0.90:
+  "stfd puis lfd, enchaines" 0.49: the lab's processor hands a value just
+    stored back in a general register for nothing (2 cycles, 14 in an SSE
+    one); older ones do not, and copying by lfd and stfd is 1.5 times SSS's;
+  "fmadds independants, simples" 0.85 with FMA3 (5.6 without): three
+    conversions each time, for the last bit.
+  The probe: 0 differences.
 CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
 32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
 the card, p6 39.3, p7 17.8. Alex's Mac Pro
