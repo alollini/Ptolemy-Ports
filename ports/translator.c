@@ -98,6 +98,26 @@ int pp_guest_at(uint64_t place, uint32_t *pc) {
     *pc = (lo ? blk_meta[lo - 1].pc : 0) | (c && c->msr & MSR_PR);
     return 1;
 }
+/* For threads.c: the name of the program that this G4 works for, as Mac OS X 10.4.11 has it: its kernel's current thread (SPRG1), the
+ * thread's task, the task's process. NULL: not known, or another system. Its kernel's segment n is VSID n << 14. */
+static const uint8_t *in_kernel(CPU *c, uint32_t ea) {
+    const uint32_t sdr1 = c->spr[25], vsid = (ea >> 28) << 14, page = ea >> 12 & 0xffff;
+    for (uint32_t second = 0; second < 2; second++)
+        for (uint32_t i = 0; i < 8; i++) {
+            const uint32_t h = second ? ~(vsid ^ page) : vsid ^ page;
+            const uint8_t *p = pmem(c, (sdr1 & 0xffff0000) | (h & ((sdr1 & 0x1ff) << 10 | 0x3ff)) << 6 | i * 8, 8);
+            if (p && be32(p) == (0x80000000u | vsid << 7 | second << 6 | page >> 10))
+                return pmem(c, (be32(p + 4) & ~4095u) | (ea & 4095), 4);
+        }
+    return NULL;
+}
+const char *pp_guest_who(void) {
+    CPU *c = cpu_states[pt_smp_self()].cpu;
+    const uint8_t *p = c ? in_kernel(c, c->spr[273] + 604) : NULL;
+    p = p ? in_kernel(c, be32(p) + 404) : NULL;
+    p = p ? in_kernel(c, be32(p) + 195) : NULL;
+    return p && *p > ' ' && *p < 127 ? (const char *)p : NULL;
+}
 /* The setting "jitcounters" (PT_PROFILE): what the translator did since the last time, a line in log.txt. It came back to C for
  * the reasons link to burst; miss: a page looked for; all to l1: what was forgotten (pp_forgot). The sums, and the instructions
  * left to the interpreter, come at the end: pt_x64_jit_stats(). Where the Mac was: threads.c. */

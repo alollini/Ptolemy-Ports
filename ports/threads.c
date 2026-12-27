@@ -17,7 +17,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 
-enum { MOST = 64, LATE = 150 /* ms */, REPORTS = 12, WATCHED = 16, SPOTS = 4096, PARTS = 160 };
+enum { MOST = 64, LATE = 150 /* ms */, REPORTS = 12, WATCHED = 16, SPOTS = 4096, PARTS = 160, PROGRAMS = 128 };
 static _Atomic uint64_t seen;
 
 static uint64_t now_ms(void) {
@@ -50,7 +50,8 @@ static int all(int *id) {
 void pp_thread(const char *name) { prctl(PR_SET_NAME, name); }
 
 /* Where the time goes. A thread that works is looked at every 4 ms of its own processor time (Linux looks no more often): in translated code,
- * which PowerPC block, u for a program's; elsewhere, the place in this program (+) or in a library. ports/lab/prof.py names them. */
+ * which PowerPC block, u for a program's; elsewhere, the place in this program (+) or in a library. ports/lab/prof.py names them. And for
+ * which of the Mac's programs a G4 works: a system call of it counts too. */
 static struct watched {
     int id;
     char name[16];
@@ -59,6 +60,10 @@ static struct watched {
         uint64_t key; /* bits 40 up: 1 the Mac's, 2 this program, 3... a library */
         uint32_t n, before;
     } spot[SPOTS];
+    struct program {
+        char name[17];
+        uint32_t n, before;
+    } program[PROGRAMS];
 } *watched[WATCHED];
 static struct {
     uint64_t from, to, base;
@@ -77,6 +82,7 @@ static int each_part(struct dl_phdr_info *o, size_t size, void *unused) {
     return 0;
 }
 int pp_guest_at(uint64_t place, uint32_t *pc) __attribute__((weak)); /* translator.c: that block of translated code; bit 0: a program's */
+const char *pp_guest_who(void) __attribute__((weak)); /* translator.c: the Mac's program, NULL when it is not known */
 static void look(int sig, siginfo_t *si, void *context) {
     struct watched *w = si->si_value.sival_ptr;
 #ifdef __x86_64__
@@ -94,6 +100,12 @@ static void look(int sig, siginfo_t *si, void *context) {
     for (uint32_t n = 0, i = (uint32_t)((key ^ key >> 17) * 0x9E3779B97F4A7C15u >> 52); n < 64; n++, i = (i + 1) % SPOTS)
         if (!w->spot[i].key || w->spot[i].key == key) {
             w->spot[i].key = key, w->spot[i].n++;
+            break;
+        }
+    const char *who = pp_guest_who && *w->name == 'G' ? pp_guest_who() : NULL;
+    for (int i = 0; who && i < PROGRAMS; i++)
+        if (!*w->program[i].name || !strncmp(w->program[i].name, who, 16)) {
+            strncpy(w->program[i].name, who, 16), w->program[i].n++;
             break;
         }
     w->looks++, (void)sig;
@@ -116,6 +128,19 @@ static void look_at(int id, const char *name) {
         timer_settime(t, 0, &(struct itimerspec){{0, 4000000}, {0, 4000000}}, NULL);
     n++;
 }
+static void programs(struct watched *w, uint32_t sum, int all) {
+    char line[600];
+    int at = snprintf(line, sizeof line, "%s: %s works for", all ? "profile" : "places", w->name), none = at;
+    for (int i = 0; i < PROGRAMS && *w->program[i].name && at < 560; i++) {
+        struct program *p = &w->program[i];
+        const uint32_t n = p->n - (all ? 0 : p->before);
+        p->before = p->n;
+        if (n * 100 >= sum * 2)
+            at += snprintf(line + at, sizeof line - (size_t)at, " %.16s %.0f %%,", p->name, 100.0 * n / sum);
+    }
+    if (at > none)
+        fprintf(stderr, "%.*s\n", at - 1, line);
+}
 static int more(const void *a, const void *b) { return (((const struct spot *)a)->n < ((const struct spot *)b)->n) - (((const struct spot *)a)->n > ((const struct spot *)b)->n); }
 static void spots(struct watched *w, int most, int all) {
     static struct spot s[SPOTS];
@@ -136,6 +161,7 @@ static void spots(struct watched *w, int most, int all) {
         at += snprintf(line + at, sizeof line - (size_t)at, ":%.1f", 100.0 * s[i].n / sum);
     }
     fprintf(stderr, "%s\n", line);
+    programs(w, sum, all);
 }
 void pp_threads_end(void) {
     for (int i = 0; i < WATCHED && watched[i]; i++)

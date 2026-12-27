@@ -402,13 +402,13 @@ Shared folders (p3, several since p5; settings "extfs", "extfs2"...): an
   links. A Finder window shows what the computer added when it is clicked.
   Would also answer upstream's request 26.
   "._x" whose x is gone (deleted on this side, or on another computer of
-  Dropbox): at each start, in every shared folder and the folders in it,
-  SSS's rules and SSS's place, extfs_tidy of its r78 to r82 (companion.cpp,
-  pp_companion_tidy): alone here for a week, it goes to .macos/Lost
-  companions as "x.appledouble"; nothing is deleted but a companion that
-  says nothing beside its file, in a folder "for Dropbox". Asked by
-  Coordination on 27 Dec; SSS's r83 does it at its start too: compare when
-  it is there.
+  Dropbox): at each start, in every shared folder, by SSS's own file taken
+  as it is (ports/sss/extfs_alone.h, its r83; alone.cpp calls it; asked by
+  Coordination on 27 Dec). Its head has the rules: a day alone, then aside
+  in .macos/Lost companions, back by itself with its file, deleted after 30
+  days. What it noted is in "alone N.txt", beside our settings; the log
+  says what it moved. Changed only in SSS: its test is there too
+  (tools/extfs_ad/alone_test.cpp; ours to compile with companion.h).
 
 Windows' clock (p8; compat/win/events.c). A wait with a limit ends there at a
   whole millisecond, or one later: the G4's alarms too. The engine's events
@@ -464,7 +464,8 @@ waits.h          several G4s: a loop that only waits lets the others go first
 nohv.c           "no virtual machine": short answers for the translator, the
                  card's memory seen directly, the clock
 net.c, nfs.c     upstream's net_user.c + the shared folders; marks.h:
-                 accents; companion.cpp: which "._" file matters
+                 accents; companion.cpp: which "._" file matters;
+                 alone.cpp: those whose file is gone (SSS's code)
 block.c          upstream's block.c + real disks, no room left, a pause
 usbdisk.cpp      the USB disk; history.c: the earlier states of the disk
 web.c            the secure web for Safari; hote_web/: Plume's module, whole
@@ -682,7 +683,9 @@ left to the interpreter (op, xo as in the PowerPC books).
 Linux, with the same setting (threads.c, gl/context.cpp), every ten seconds:
   threads: each thread's share of a processor, how often it ran; places:
   where each G4 was, looked at every 4 ms of its own time (a PowerPC block,
-  u in a program; +place in our C; library+place); card: how often its
+  u in a program; +place in our C; library+place), and for which of the
+  Mac's programs it worked (Mac OS X 10.4.11: its kernel's current thread,
+  that one's task, the task's process: translator.c); card: how often its
   thread was asked for an answer, the wait, the time in OpenGL's functions.
   At the end, "profile:", the 80 first places of each G4 and of the card's
   two threads; ports/lab/prof.py names them. Until 27 Dec "at" noted where
