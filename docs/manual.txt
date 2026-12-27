@@ -709,7 +709,9 @@ TIGER'S SETTINGS (lab, 26 Dec, one at a time on a copy of Tiger-installed,
   delayed_ack 0, larger  16.3     5.2     26      4.3     worse
   buffers, more vnodes
   Classic without its hardware extensions (ATI, NVIDIA, USB, FireWire...):
-                         no processor time gained: leave the folder alone.
+                         no processor time gained at rest. Its start, with
+                         the useful ones only: 5.4 to 6.2 s of processor
+                         instead of 10 to 15 ("Classic's components")
   Classic, whole: up in 8.6 s; at rest it takes 12 % of the G4 all the time.
 Tiger-installed has Shuriken's Updates (14 packages, Unlockupd), not its
 Optimizations (Spotlight and Beam Sync are as Apple left them).
@@ -732,6 +734,16 @@ at his):
   the same question.
   Not explained: one core busy at 100 % for no program, seen once until
   Linux started again.
+  Seen at his, 27 Dec, p8: 13.3 to 13.8, whatever the mouse does; 40 to 55
+  in the lab, I had promised him "more than 40": wrong. What it is not:
+  - the card or OpenGL: the same day, same computer, Classic's OpenGL does
+    6,100 exchanges a second, 10,000 triangles in 1.9 ms (Gaia's bench);
+  - a thread that wakes late: 60 us added to each waking of the three
+    (radeon-cp, card, who asks): 52 -> 43 in the lab;
+  - system calls of the G4s: 110 a picture.
+  What is strange: 100 ms of G4 for each picture (72 + 65 %), 9 in the lab,
+  for a processor twice as slow. Somebody turns round. Since the second
+  trial the log says where, and for which of the Mac's programs.
 ONE, TWO, FOUR G4s (p8, 27 Dec, lab: two cores)
                                                1       2       4
   Tiger's start, seconds                      12.3    12.5    17
@@ -749,6 +761,32 @@ THE COMMON BENCH, 27 Dec, p8's engine against SSS r82's: 1.1 to 5.6 times
   "fmadds independants, simples" 0.85 with FMA3 (5.6 without): three
     conversions each time, for the last bit.
   The probe: 0 differences.
+TIGER'S END, 8 s, or 100 (27 Dec, lab, two G4s: 1 in 8, 3 in 20 in all). Not
+ours, as far as I can see (75 %): the kernel (proc_shutdown) asks each
+process to leave and waits 30 s, then 60, for one that cannot:
+mDNSResponder. Its main thread closes a socket and waits in the kernel
+(fileproc_drain, event proc + 0x1c0) for its other thread to come out of
+select(); that one is told so only if it sleeps already (wait_queue_wakeup_all
+on the thread's own set), and between its look at the sockets and its sleep
+nobody can tell it. Two processors make that moment likely. Seen with
+ports/lab/guest.py, which reads Tiger's processes and threads in this
+program's memory while it runs. An idea, not done: 10.4.13's patch could end
+mDNSResponder by force before the shutdown.
+CLASSIC'S COMPONENTS (27 Dec, lab, Alex's 9.2.2: he asked which, and which
+versions). What Classic takes from Tiger, whole and in the user's language:
+Classic Startup.app/Contents/Resources/UniversalForks/X (data and common
+resources) + <language>.lproj/SystemFiles[/OptionalFiles]/X (texts), by its
+"Update". The optional ones (LaserWriter 8, PrintingLib, OpenGLLibrary,
+QuickDraw 3D RAVE, QuickTime, Extensions Manager...) only when an older one
+is there: a file of version 0.1 is enough to have the true one.
+  - RAVE draws with Classic RAVE + OpenGLLibrary + OpenGLUtility +
+    OpenGLMemory; not Engine nor Renderer, never ATI's nor NVIDIA's.
+  - An extension that lost its resources in a copy (Linux, Dropbox, zip) is
+    a trap: PrintingLib without its texts keeps Classic from finishing its
+    start (Classic Support is launched again for ever); OpenGLLibrary
+    without them: error -2804, no RAVE.
+  - The useful set and the tool that does it, "Classic propre.command":
+    ports/tiger/, with what it was tried on.
 CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
 32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
 the card, p6 39.3, p7 17.8. Alex's Mac Pro
@@ -1025,6 +1063,11 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-27  p8, second trial, after Alex's test of the first on the Mac Pro
+            2013: the log in "debug" at each start, with the places and the
+            programs; OpenGL's points three times faster (Gaia); SSS r83's
+            "._" file taken whole; Classic's components, and the tool that
+            sorts them; why Tiger's end takes 100 s now and then.
 2026-12-27  p8 (branch p8-work): up to four G4s, also on two cores; Safari's
             secure web; the Tools' disc; sound without clicks (issue 2);
             Windows' clock and log; FPRF after a stopped operation (SSS's

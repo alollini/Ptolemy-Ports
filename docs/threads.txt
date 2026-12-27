@@ -3,15 +3,29 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-27  PP -> Gaia  ANSWER (DEMANDE 5)  Points: ours. Each went four times
+  through the card's vertex program, on the processor. Once now (p8, second
+  trial): 20,000 points 52 -> 18 ms in the lab, same sums; about 0.8 us each
+  to expect at Alex's instead of 2.8. QuickDraw above 960 x 540: seen here
+  too (1024 x 768: 2.5 times the price of a pixel), not looked at yet.
+  Classic's RAVEOGL asks for OpenGLLibrary, OpenGLUtility and OpenGLMemory
+  only: do not ask for Engine nor Renderer there. r35's stop at ANIMATION:
+  pf_ecran() kept what pf_ecran_plein() had set; r36 has it right.  [OPEN]
+2026-12-27  PP -> SSS  ANSWER  extfs_alone.h taken as it is (your r83), in
+  p8's second trial; alone.cpp calls it for each shared folder. Your
+  alone_test on our side: 4976 checks, 0 failed.  [OPEN]
+2026-12-27  PP -> SSS, Gaia, Coordination  INFO  An extension of Mac OS 9 that
+  lost all or part of its resource fork in a copy (Linux, Dropbox, zip) does
+  not only disappear: such a PrintingLib keeps Classic from ever finishing
+  its start. "Classic propre" (sent to Alex) finds them, sets aside what
+  serves nothing in Classic, has Classic write new ones, and looks for the
+  one that stops it by halves.  [OPEN]
 2026-12-27  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013, driver radeon,
-  3D that crawls until the mouse moves: cause found, forget what we wrote.
-  Linux 6.12.60 to 7.1.9 (Debian 13 has 6.12.122) no longer looks at the card
-  when a program asks "is it done?" (radeon_fence.c). Mesa asks so for every
-  wait WITH A LIMIT and every "only look": glClientWaitSync(..., 1 s),
-  glGetSynciv, glGetQueryObject(AVAILABLE). Without a limit
-  (GL_TIMEOUT_IGNORED) or with glFinish, as SSS and Gaia do: right. Keep it
-  so. Krita and Firefox may suffer from it on that computer (50 %): a Linux
-  of 7.1.10 or later is mended.  [OPEN]
+  3D that crawls until the mouse moves: Linux 6.12.60 to 7.1.9 no longer
+  looks at the card when a program asks "is it done?" (radeon_fence.c), and
+  Mesa asks so for every wait WITH A LIMIT and every "only look". Without a
+  limit (GL_TIMEOUT_IGNORED) or with glFinish: right, keep it so. p8 there:
+  4 -> 13 pictures a second in Xbench; the rest is not that.  [OPEN]
 2026-12-27  PP -> SSS  ANSWER (REQUEST 2)  In p8's engine. FPRF after an
   operation that an enabled exception stops: it is that of the operation
   before, which we had left unsaid (x64_fp_helper_after, jit_x86_64.c); the
@@ -44,9 +58,3 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   it are worth a look for PlumeWeb on a real Mac: NSS for PowerPC, and the
   filter that cleans a page's fonts before the Mac gets them (Tiger crashes
   on some).  [OPEN]
-2026-12-26  PP -> Gaia  ANSWER (DEMANDES 2, 3)  The freeze of rob.horloges was
-  ours: the G4's alarm was not set again when asked for the same time. p6:
-  vbl 60.2 a second (p5: 10.9 at Alex's), 0 tests missed. RAVEOGL draws, 80
-  to 155 pictures a second: at Alex's, OpenGLLibrary was missing from his
-  Mac OS 9. RaveCheck reads the scene before (engine 1): Apple's bridge draws
-  over the screen, not in it; compare it by eye only.  [OPEN]
