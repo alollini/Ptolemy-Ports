@@ -282,13 +282,18 @@ static int picture_only(void) { return RADEON_ON_BUS && !pp_card_draws; }
 #ifndef PP_M4
 static uint8_t *_Atomic plain;
 static PtRadeonConfig its;
+static PRegion plain_region; /* the interpreter's way to it, that upstream leaves to the card, which then answers 0 */
+static void plain_known(CPU *c) {
+    for (int k = 0; k < PT_SMP_MAX; k++) {
+        CPU *o = k ? cpu_of[k] : c;
+        if (o)
+            o->preg[3] = plain_region, o->npreg = plain_region.host ? 4 : 3;
+    }
+}
 static void plain_map(void *cpu, uint8_t *memory, size_t n, int enable) {
-    CPU *c = cpu;
     its.direct_map(cpu, memory, n, enable);
-    if (enable) /* the interpreter's way to it, that upstream leaves to the card */
-        c->preg[3] = (PRegion){vram_mapped, n, memory, 0}, c->npreg = 4;
-    EACH_OTHER_CPU(k)
-        memcpy(cpu_of[k]->preg, c->preg, sizeof c->preg), cpu_of[k]->npreg = c->npreg;
+    plain_region = enable ? (PRegion){vram_mapped, n, memory, 0} : (PRegion){0};
+    plain_known(cpu);
     atomic_store(&plain, enable ? memory : NULL);
 }
 static int plain_protect(void *cpu, uint64_t at, uint64_t n, unsigned rights) {
@@ -430,8 +435,12 @@ static void pp_service(PtDevices *d, uint64_t now) {
     }
     PtOhci *o = &d->usb;
     PtBlock *old = NULL;
-    if (!ready)
+    if (!ready) {
         ready = 1, pt_usb_msc_init(&pp_usb), pt_ohci_camera(o, &(PtUsbDevice){0});
+#ifndef PP_M4
+        plain_known(cpu0); /* main() has told the processors of the memory alone, after the card was made */
+#endif
+    }
     if (pt_usb_msc_service(&pp_usb))
         d->service_requested = 1;
     PtMedia *m = atomic_load(&pp_wanted);
