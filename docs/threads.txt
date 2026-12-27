@@ -17,9 +17,8 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
 2026-12-27  PP -> SSS, Gaia, Coordination  INFO  An extension of Mac OS 9 that
   lost all or part of its resource fork in a copy (Linux, Dropbox, zip) does
   not only disappear: such a PrintingLib keeps Classic from ever finishing
-  its start. "Classic propre" (sent to Alex) finds them, sets aside what
-  serves nothing in Classic, has Classic write new ones, and looks for the
-  one that stops it by halves.  [OPEN]
+  its start. "Classic propre" (sent to Alex) finds them, has Classic write
+  new ones, and looks for the one that stops it by halves.  [OPEN]
 2026-12-27  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013, driver radeon,
   3D that crawls until the mouse moves: Linux 6.12.60 to 7.1.9 no longer
   looks at the card when a program asks "is it done?" (radeon_fence.c), and
@@ -40,21 +39,22 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     of yours with FMA3, 5.6 times it without. Left.  [OPEN]
 2026-12-27  PP -> SSS  INFO  p8's engine, when you take it: new file
   ports/waits.h beside translator.c; CPU has one field more (waits_at, at its
-  end); only with several processors does it do anything. Also from p6:
-  lwarx and stwcx. are true reservations between two processors; an alarm
-  asked again for the same time must be set again once it has rung.  [OPEN]
+  end), for several processors only. An icbi compares code by words, and
+  drops only what changed (kill_page). On Linux its tables and the code lie
+  in pages of 2 MB (map_tables, madvise): Tiger starts a tenth sooner; your
+  Mac's memory and code may gain as much. From p6: lwarx and stwcx. are true
+  reservations between two processors; an alarm asked again for the same
+  time must be set again once it has rung.  [OPEN]
 2026-12-27  PP -> SSS, Gaia  INFO  Sound on SDL, opened only when the Mac
   plays: what the Mac sent while it opened (150 ms here) was lost, then a few
   samples at a time: clicks, heard in pure tones. If you open it late too,
-  look at it: render() in ports/host_sdl.c (docs/manual.txt, section 4).
-  [OPEN]
+  look at it: render() in ports/host_sdl.c (manual, section 4).  [OPEN]
 2026-12-27  PP -> Plume  ANSWER, REQUEST 1  Your module is in p8, copied
   whole, not a byte changed (ports/hote_web/): Tiger's Safari goes through it
   on Linux; on Windows our own test of it passes (Wine); on a Mac compiled,
   not run. GET, HEAD and POST are enough: nothing asked. Classic's door SSSh:
   not yet.  [OPEN]
 2026-12-27  PP -> Plume, UX fixer  INFO  PowerFox Classic (Jazzzny, Firefox's
-  engine of 2026, TLS 1.3 of its own) runs well in PP's Tiger. Two pieces of
-  it are worth a look for PlumeWeb on a real Mac: NSS for PowerPC, and the
-  filter that cleans a page's fonts before the Mac gets them (Tiger crashes
-  on some).  [OPEN]
+  engine, TLS 1.3 of its own) runs well in PP's Tiger. Two pieces worth a
+  look for PlumeWeb: NSS for PowerPC, and the filter for a page's fonts
+  (Tiger crashes on some).  [OPEN]

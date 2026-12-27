@@ -1299,6 +1299,9 @@ static void *cpu_thread(void *p) {
     pt_smp_attach(n);
     if (!atomic_load(&machine_stop)) {
         fprintf(stderr, "ptolemy: CPU %d released from reset\n", n + 1);
+#ifdef PP_RELEASED /* Ptolemy-Ports: ports/machine.c */
+        PP_RELEASED(c);
+#endif
         jit_run(c);
         if (!atomic_load(&machine_stop)) { /* it stopped by itself (an engine error): the machine stops */
             fprintf(stderr, "ptolemy: CPU %d stopped at pc=%08x, code %d\n", n + 1, c->pc, c->exit_code);

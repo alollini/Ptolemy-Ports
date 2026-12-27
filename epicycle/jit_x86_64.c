@@ -480,8 +480,23 @@ static void invalidate_all_tlbs(void) {
     pthread_mutex_unlock(&tlb_reg_lock);
 }
 
+/* Ptolemy-Ports: the tables that every load, store and jump looks into, by pages of 2 MB where Linux has them: one place taken in the
+ * processor's own table of pages, instead of four hundred. The same for the translated code. Tiger's start: 14.4 -> 12.4 s (lab). */
+static void *map_tables(size_t bytes) {
+#ifdef MADV_HUGEPAGE
+    const size_t large = 2u << 20, room = (bytes + large - 1) & ~(large - 1);
+    uint8_t *p = mmap(NULL, room + large, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (p == MAP_FAILED)
+        return p;
+    p += -(uintptr_t)p & (large - 1);
+    (void)madvise(p, room, MADV_HUGEPAGE);
+    return p;
+#else
+    return mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+#endif
+}
 static X64Tlb *alloc_tlb(void) {
-    X64Tlb *t = mmap(NULL, sizeof(X64Tlb), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    X64Tlb *t = map_tables(sizeof(X64Tlb));
     if (t == MAP_FAILED) {
         perror("mmap X64Tlb");
         exit(1);
@@ -668,7 +683,7 @@ static X64CpuState *get_cpu_state(CPU *c) {
                 memset(cpu_states[i].l2_tab, 0, l2_sz);
             } else {
                 if (!cpu_states[i].l2_tab) {
-                    cpu_states[i].l2_tab = mmap(NULL, l2_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+                    cpu_states[i].l2_tab = map_tables(l2_sz);
                     if (cpu_states[i].l2_tab == MAP_FAILED) {
                         perror("mmap x86_64 L2 jump cache");
                         exit(1);
@@ -1314,6 +1329,9 @@ static void init_jit(void) {
             perror("mmap x86_64 JIT code cache");
             exit(1);
         }
+#ifdef MADV_HUGEPAGE
+        (void)madvise(mem, X64_CODE_BYTES, MADV_HUGEPAGE);
+#endif
         code_start = (uint8_t *)mem;
         x64_buf_init(&code_buf, mem, X64_CODE_BYTES);
         if (env_on("PT_NO_FMA3"))
@@ -1353,49 +1371,73 @@ static void bump_l2_gen_locked(void) {
     atomic_store_explicit(&l2_gen, ng, memory_order_release);
 }
 
-static inline uint64_t x64_code_sum(const uint8_t *p, uint32_t n) {
+static inline uint64_t x64_code_sum(const uint8_t *p, uint32_t n) { /* Ptolemy-Ports: by instructions, no more by bytes */
     uint64_t h = 14695981039346656037ULL;
-    for (uint32_t i = 0; i < n; i++)
-        h = (h ^ p[i]) * 1099511628211ULL;
+    for (uint32_t w, i = 0; i < n; i += 4) {
+        memcpy(&w, p + i, 4);
+        h = (h ^ w) * 1099511628211ULL;
+    }
     return h;
 }
 
-static void kill_phys_locked(CPU *c, uint32_t q, uint32_t *killed_out) { /* c NULL: all of the page's blocks, whatever it holds */
-    uint32_t killed_before = *killed_out;
-    codemap[q] = 0;
+static void kill_block_locked(int32_t bi) {
+    blk_meta[bi].isdead = 1;
+    uint8_t *jp = blk_meta[bi].code;
+    int32_t rel = (int32_t)(blk_meta[bi].dead_exit - (jp + 5));
+    jp[0] = 0xE9;
+    memcpy(jp + 1, &rel, 4);
+    uint8_t *out = blk_meta[bi].dead_exit + 5; /* after "mov eax, pc" */
+    rel = (int32_t)(exit_dead_fn - (out + 5));
+    memcpy(out + 1, &rel, 4);
+    uint32_t hidx = blk_meta[bi].ht_idx;
+    if (ht[hidx].gen == code_gen && ht[hidx].code == jp)
+        ht[hidx].gen = 0;
+    atomic_fetch_add(&st_icbi_killed, 1);
+}
+/* The blocks of a page that are no longer what memory says (m NULL: all of them), as many as there is room for; how many there are. The dead leave
+ * the page's list. */
+static uint32_t stale_blocks_locked(const uint8_t *m, uint32_t q, int32_t *which, uint32_t room) {
+    uint32_t n = 0, kept = 0;
+    int32_t *from = &pp_head[q];
     if (pp_gen[q] != code_gen)
-        return;
-    const uint8_t *m = c ? pmem(c, q << 12, 0x1000u) : NULL;
-    int32_t keep = -1;
-    for (int32_t bi = pp_head[q], next; bi >= 0; bi = next) {
-        next = blk_meta[bi].ppnext;
-        if (blk_meta[bi].isdead)
-            continue;
-        if (m && x64_code_sum(m + (blk_meta[bi].pc & 0xFFFu), blk_meta[bi].ppc_bytes) == blk_meta[bi].code_sum) {
-            blk_meta[bi].ppnext = keep;
-            keep = bi;
-            atomic_fetch_add(&st_icbi_kept, 1);
+        return 0;
+    for (int32_t bi; (bi = *from) >= 0;) {
+        if (blk_meta[bi].isdead) {
+            *from = blk_meta[bi].ppnext;
             continue;
         }
-        blk_meta[bi].isdead = 1;
-        uint8_t *jp = blk_meta[bi].code;
-        int32_t rel = (int32_t)(blk_meta[bi].dead_exit - (jp + 5));
-        jp[0] = 0xE9;
-        memcpy(jp + 1, &rel, 4);
-        uint8_t *out = blk_meta[bi].dead_exit + 5; /* after "mov eax, pc" */
-        rel = (int32_t)(exit_dead_fn - (out + 5));
-        memcpy(out + 1, &rel, 4);
-        uint32_t hidx = blk_meta[bi].ht_idx;
-        if (ht[hidx].gen == code_gen && ht[hidx].code == jp)
-            ht[hidx].gen = 0;
-        atomic_fetch_add(&st_icbi_killed, 1);
-        (*killed_out)++;
+        if (m && x64_code_sum(m + (blk_meta[bi].pc & 0xFFFu), blk_meta[bi].ppc_bytes) == blk_meta[bi].code_sum)
+            kept++;
+        else if (n++ < room)
+            which[n - 1] = bi;
+        from = &blk_meta[bi].ppnext;
     }
-    pp_head[q] = keep;
-    if (keep >= 0)
-        codemap[q] = 1;
-    if (*killed_out != killed_before)
-        ras_clear_all();
+    if (pp_head[q] < 0)
+        codemap[q] = 0;
+    atomic_fetch_add(&st_icbi_kept, kept);
+    return n;
+}
+/* Ptolemy-Ports: that takes a look at sixty blocks for one that has changed (Classic's own translator); the other CPUs stop only for the change. */
+static void kill_page(CPU *c, uint32_t q) { /* c NULL: all of its blocks, whatever it holds */
+    int32_t which[64];
+    for (uint32_t n = 65; n > 64;) {
+        pthread_mutex_lock(&jit_compile_lock);
+        uint32_t gen = code_gen;
+        n = stale_blocks_locked(c ? pmem(c, q << 12, 0x1000u) : NULL, q, which, 64);
+        pthread_mutex_unlock(&jit_compile_lock);
+        if (!n)
+            return;
+        pt_smp_stop_world();
+        pthread_mutex_lock(&jit_compile_lock);
+        if (code_gen == gen) {
+            for (uint32_t i = 0; i < n && i < 64; i++)
+                if (!blk_meta[which[i]].isdead)
+                    kill_block_locked(which[i]);
+            ras_clear_all();
+        }
+        pthread_mutex_unlock(&jit_compile_lock);
+        pt_smp_start_world();
+    }
 }
 
 static void flush_all_if_gen(uint32_t expected_gen) {
@@ -7393,27 +7435,11 @@ static void sync_cpu_state(CPU *c, X64CpuState *st) {
             flush_all();
             bump_l1 = 1;
         } else {
-            int any_hit = 0;
-            for (uint32_t i = 0; i < n; i++) {
-                if (codemap[(c->icbi_ea[i] >> 12) & 0xFFFFFu]) {
-                    any_hit = 1;
-                    break;
-                }
-            }
-            if (any_hit) {
-                uint32_t killed_now = 0;
-                pt_smp_stop_world();
-                pthread_mutex_lock(&jit_compile_lock);
-                for (uint32_t i = 0; i < n; i++) {
-                    uint32_t q = (c->icbi_ea[i] >> 12) & 0xFFFFFu;
-                    if (codemap[q])
-                        kill_phys_locked(c, q, &killed_now);
-                }
-                /* Ptolemy-Ports: L1 and L2 keep the other blocks, and find the new ones by themselves (exit_dead_fn). To forget
-                 * all was ten to twenty thousand times in each start of Classic, and millions of searches after them. */
-                pthread_mutex_unlock(&jit_compile_lock);
-                pt_smp_start_world();
-            }
+            /* Ptolemy-Ports: L1 and L2 keep the other blocks, and find the new ones by themselves (exit_dead_fn). To forget all was ten to
+             * twenty thousand times in each start of Classic, and millions of searches after them. */
+            for (uint32_t i = 0; i < n; i++)
+                if (codemap[(c->icbi_ea[i] >> 12) & 0xFFFFFu])
+                    kill_page(c, (c->icbi_ea[i] >> 12) & 0xFFFFFu);
         }
     }
     if (c->xgen != st->last_xgen) {

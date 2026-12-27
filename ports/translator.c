@@ -72,14 +72,8 @@ static inline void pp_rdtsc(X64Buf *b, int32_t tsc_base) {
 #include "waits.h"
 #include "../epicycle/jit_x86_64.c"
 static void pp_emptied(uint32_t page) { /* special.h */
-    uint32_t killed = 0;
-    if (!codemap[page & 0xFFFFFu])
-        return;
-    pt_smp_stop_world();
-    pthread_mutex_lock(&jit_compile_lock);
-    kill_phys_locked(NULL, page & 0xFFFFFu, &killed);
-    pthread_mutex_unlock(&jit_compile_lock);
-    pt_smp_start_world();
+    if (codemap[page & 0xFFFFFu])
+        kill_page(NULL, page & 0xFFFFFu);
 }
 /* For threads.c: the PowerPC block that a place of the translated code is from; bit 0: a program's, not the system's. */
 int pp_guest_at(uint64_t place, uint32_t *pc) {

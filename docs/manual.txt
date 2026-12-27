@@ -687,6 +687,13 @@ Linux, with the same setting (threads.c, gl/context.cpp), every ten seconds:
   Mac's programs it worked (Mac OS X 10.4.11: its kernel's current thread,
   that one's task, the task's process: translator.c); card: how often its
   thread was asked for an answer, the wait, the time in OpenGL's functions.
+  processor: what each G4 costs this computer's own processor, by the
+  processor's counters: instructions a cycle, the share of the time spent
+  waiting for code, page tables, loads, after wrongly foreseen jumps; what
+  comes from which cache. Linux keeps them from ordinary accounts on Debian
+  until "sudo sysctl kernel.perf_event_paranoid=2" (lost when the computer
+  starts again). Whole list for Ivy Bridge (Mac Pro 2013, minis of 2012),
+  eight numbers elsewhere; none in the lab, whose machine is not a real one.
   At the end, "profile:", the 80 first places of each G4 and of the card's
   two threads; ports/lab/prof.py names them. Until 27 Dec "at" noted where
   the Mac was when its alarm rang: that is where interrupts end, not where
@@ -715,6 +722,17 @@ TIGER'S SETTINGS (lab, 26 Dec, one at a time on a copy of Tiger-installed,
   Classic, whole: up in 8.6 s; at rest it takes 12 % of the G4 all the time.
 Tiger-installed has Shuriken's Updates (14 packages, Unlockupd), not its
 Optimizations (Spotlight and Beam Sync are as Apple left them).
+AN OLD PROCESSOR (27 Dec; Gaia's complete bench, p8, Alex's Mac Pro 2013
+against the lab, a processor of 2024). Plain calculation, loads, stores: 2
+times slower, as its age says. Our own C code (translating a block): as fast
+as the lab. But what jumps about: Mac OS 9's calls 3.4 to 5.5 times slower
+(TextWidth 5.4, menus 4.5, resources 4.5, a 68k trap 5.9), Xbench's
+"Allocate" 4.7. Two G4s or four are not the reason: the lab with four loses
+1.2 to 1.5 times on two cores. So: jumps that an old processor foresees
+badly, its small caches (32 KB of code, 256 KB), or its table of pages (8
+places for code in pages of 2 MB, which Debian gives by itself). The line
+"processor:" of the log was made to choose between them. A stwcx. with more
+than one G4: 20 ns there, 15 here, 2.6 with one G4.
 3D SLOW UNTIL THE MOUSE MOVES (Alex's Mac Pro 2013, driver radeon; p6, p7).
 Xbench's OpenGL: 4.4 pictures a second, 12.6 while the mouse moves, 50 in the
 lab without any card. Cause found on 27 Dec, in the sources (90 %; to be seen
@@ -741,9 +759,11 @@ at his):
   - a thread that wakes late: 60 us added to each waking of the three
     (radeon-cp, card, who asks): 52 -> 43 in the lab;
   - system calls of the G4s: 110 a picture.
-  What is strange: 100 ms of G4 for each picture (72 + 65 %), 9 in the lab,
-  for a processor twice as slow. Somebody turns round. Since the second
-  trial the log says where, and for which of the Mac's programs.
+  What is strange: 100 ms of G4 for each picture (p7, 72 + 65 %, the mouse
+  moving, which takes some 25 % by itself), 9 to 13 in the lab. Either
+  somebody turns round, or it is the old processor (just above): each of the
+  2,250 drawings of a picture is a long walk through Apple's OpenGL. The log
+  says it since the second and third trials (places, works for, processor).
 ONE, TWO, FOUR G4s (p8, 27 Dec, lab: two cores)
                                                1       2       4
   Tiger's start, seconds                      12.3    12.5    17
@@ -753,6 +773,11 @@ ONE, TWO, FOUR G4s (p8, 27 Dec, lab: two cores)
   at rest, % of one core (Classic running)    10      14      16
   starts without a crash report               12/12   12/12   12/12
   ports/lab/stress.py, 240 s                  right   right   right
+PAGES OF 2 MB (p8, 27 Dec): the tables that each load and jump looks into,
+  the translated code, the Mac's memory (madvise, Linux). Tiger's start with
+  two G4s, lab: 14.4 to 14.9 s without, 12.1 to 13.2 the tables alone, 12.4
+  all three; processor time 17.9 -> 16.2 s. Debian gives such pages to all
+  large blocks by itself, Ubuntu (and the lab) only when asked.
 THE COMMON BENCH, 27 Dec, p8's engine against SSS r82's: 1.1 to 5.6 times
   its speed, but for a call and return (0.92) and two lines under 0.90:
   "stfd puis lfd, enchaines" 0.49: the lab's processor hands a value just
@@ -761,17 +786,33 @@ THE COMMON BENCH, 27 Dec, p8's engine against SSS r82's: 1.1 to 5.6 times
   "fmadds independants, simples" 0.85 with FMA3 (5.6 without): three
     conversions each time, for the last bit.
   The probe: 0 differences.
-TIGER'S END, 8 s, or 100 (27 Dec, lab, two G4s: 1 in 8, 3 in 20 in all). Not
-ours, as far as I can see (75 %): the kernel (proc_shutdown) asks each
-process to leave and waits 30 s, then 60, for one that cannot:
-mDNSResponder. Its main thread closes a socket and waits in the kernel
-(fileproc_drain, event proc + 0x1c0) for its other thread to come out of
-select(); that one is told so only if it sleeps already (wait_queue_wakeup_all
-on the thread's own set), and between its look at the sockets and its sleep
-nobody can tell it. Two processors make that moment likely. Seen with
-ports/lab/guest.py, which reads Tiger's processes and threads in this
-program's memory while it runs. An idea, not done: 10.4.13's patch could end
-mDNSResponder by force before the shutdown.
+TIGER'S END, 8 s, or 100 (27 Dec, lab, two G4s: 1 in 8, 3 in 20 in all).
+Mended in p8. The kernel (proc_shutdown) asks each process to leave and
+waits 30 s, then 60, for one that cannot: mDNSResponder. Its main thread
+closes a socket and waits in the kernel (fileproc_drain, event proc +
+0x1c0) for its other thread to come out of select(); that one is told so
+only if it sleeps already (wait_queue_wakeup_all on the thread's own set),
+and between its look at the sockets and its sleep nobody can tell it. Two
+processors make that moment likely; any program that closes a file while it
+watches it may stop so, for good. Seen with ports/lab/guest.py, which reads
+Tiger's processes and threads in this program's memory while it runs.
+  The cure (mend_close, machine.c): fileproc_drain() asks again each time
+its msleep() ends; that wait gets 0.57 ms where it had no limit. One word of
+the kernel changed, in memory, when a G4 starts, only if 30 words there are
+10.4.11's to the letter. ports/lab/guest/closesel.py: 2 closes in 16,920
+waited a second, now 0 in 18,448, the longest 1 ms.
+TIGER'S START, 86 s MORE (27 Dec, lab: 1 in 10 with four G4s, once twice in
+the same start). All G4s idle; gdb: the last alarm that the second and third
+G4 had set was the longest there is (0x7fffffff, 85.9 s), and a thread was in
+mutex_pause(), a wait of 1 ms. A starting G4 gets its tick last
+(slave_machine_init: cpu_machine_init, then sysclk_init). Before that, its
+"next tick" (per_proc + 328) is 0: clock_set_timer_deadline() takes it for
+sooner than any alarm, and sets none. A thread that waits there for a
+millisecond waits until the decrementer has gone round.
+  The cure (mend_start): when a G4 leaves its reset, its next tick becomes
+"never", as cpu_start() has just written of its next alarm (+88). Found
+through the reset handler's words at 0xf0; checked before it is written.
+PP_MEND=0: both as Apple left them.
 CLASSIC'S COMPONENTS (27 Dec, lab, Alex's 9.2.2: he asked which, and which
 versions). What Classic takes from Tiger, whole and in the user's language:
 Classic Startup.app/Contents/Resources/UniversalForks/X (data and common
@@ -1063,6 +1104,11 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-27  p8, third trial: two faults of Tiger's kernel with several G4s
+            mended in memory (its end took 100 s, its start 86 s more, now
+            and then); memory by pages of 2 MB; an icbi stops the other G4s
+            only when code has changed; the processor's own counters in the
+            log.
 2026-12-27  p8, second trial, after Alex's test of the first on the Mac Pro
             2013: the log in "debug" at each start, with the places and the
             programs; OpenGL's points three times faster (Gaia); SSS r83's

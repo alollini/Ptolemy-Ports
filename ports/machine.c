@@ -88,6 +88,12 @@ static int pp_display_mode(PtRadeon *d, unsigned w, unsigned h, unsigned depth, 
 static void pp_signal(PtEvent *e);
 #define pt_event_signal pp_signal
 #endif
+#ifdef MADV_HUGEPAGE /* the Mac's memory by pages of 2 MB, also where Linux gives them only when asked (Ubuntu) */
+#define pt_nvram_init(n) (madvise(ram, guest_ram_bytes, MADV_HUGEPAGE), pt_nvram_init(n))
+#endif
+struct CPU;
+static void pp_released(struct CPU *c);
+#define PP_RELEASED pp_released
 #define pt_block_open pp_block_open
 #define pt_devices_storage(d, block, read_only, old) pt_devices_storage(d, block, (read_only) && !((block) && (block) == pp_written), old)
 #define main pt_engine_main
@@ -187,6 +193,46 @@ static int pp_wait(PtEvent *e, uint64_t seen, uint64_t ns) {
 #else
 #define pp_wait pt_event_wait
 #endif
+
+/* Two faults of Mac OS X 10.4.11's kernel that two real G4s hardly ever meet, and ours do; mended in memory when a G4 starts, and only in a kernel
+ * that is that one to the letter. PP_MEND=0: as Apple left it. */
+static uint32_t word(CPU *c, uint32_t at) {
+    const uint8_t *p = pmem(c, at, 4);
+    return p ? be32(p) : 0;
+}
+/* A thread that closes a file which another one watches in select() wakes that one, if it sleeps: but it may be just about to, and nobody will tell it
+ * again. Both then wait for ever, and the shutdown for them, 100 s: mDNSResponder, one time in six. fileproc_drain() asks once more whenever its
+ * msleep() ends; the time it gives, none, becomes two words of the kernel that say 0.57 ms. */
+static int mend_close(CPU *c) {
+    enum { DRAIN = 0x2608c4, WORDS = 30, HOW_LONG = DRAIN + 4 * 25, TIME = 0x334c48 };
+    uint64_t sum = UINT64_C(14695981039346656037);
+    for (uint32_t i = 0; i < WORDS; i++)
+        sum = (sum ^ word(c, DRAIN + 4 * i)) * UINT64_C(1099511628211);
+    if (sum != UINT64_C(0xfb88880c095c8e56) || word(c, TIME) || word(c, TIME + 4) != 567216)
+        return 0;
+    wbe32(pmem(c, HOW_LONG, 4), 0x38fa0000 | (TIME & 0xffff)); /* li r7,0: addi r7,r26,..., which holds 0x330000 */
+    c->icbi_ea[0] = DRAIN, c->icbi_n = 1, c->cgen++;
+    return 1;
+}
+/* A G4 that has just started has no next tick (sysclk_init comes last): the kernel reads 0, "sooner than any alarm", and does not set the alarm of a
+ * thread that wants to sleep for a millisecond there. It sleeps until the G4's decrementer has gone all the way round, 86 s, and Tiger's start with
+ * it: one time in ten with four G4s. Its next tick becomes "never", as cpu_start() has just written of its next alarm. */
+static int mend_start(CPU *c) {
+    uint32_t entry = word(c, 0xf8), own = word(c, 0xf0) == 1 && word(c, 0xf4) == 0x92160 && !word(c, entry) ? word(c, entry + 4) : 0; /* ResetHandler; PerProcTable */
+    if (!own || ~word(c, own + 88) || ~word(c, own + 92) || word(c, own + 328) || word(c, own + 332))
+        return 0;
+    memset(pmem(c, own + 328, 8), 0xff, 8);
+    return 1;
+}
+static void pp_released(CPU *c) {
+    const char *no = getenv("PP_MEND");
+    if (no && !atoi(no))
+        return;
+    int start = mend_start(c), close = mend_close(c);
+    if (start || close)
+        fprintf(stderr, "machine: Tiger's kernel, mended in memory:%s%s\n", start ? " this G4 has its alarms from its first moment" : "",
+            close ? "; who closes a file wakes who watches it" : "");
+}
 
 /* The setting "jitcounters": also how long the G4 slept, and a line every ten seconds (translator.c). */
 #ifdef __x86_64__

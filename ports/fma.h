@@ -103,7 +103,7 @@ ASM_FN(fmadd_four_exact) { __asm__(FMA_FOUR_EXACT); }
     "vaddpd %ymm4, %ymm3, %ymm3\n\tvandpd pp_fma_low29(%rip), %ymm3, %ymm4\n\tvorpd pp_fma_one(%rip), %ymm4, %ymm4\n\t"       \
     "vcmpeqpd pp_fma_half(%rip), %ymm4, %ymm4\n\tvtestpd %ymm4, %ymm4\n\tjnz 1f\n\t"                                         \
     "vcvtpd2psy %ymm3, %xmm0\n\tvzeroupper\n\tret\n\t"                                                                      \
-    "1: movaps %xmm0, %xmm3\n\tcall 2f\n\tmovaps %xmm3, %xmm0\n\tret\n\t2: " FMA_FOUR_EXACT
+    "1: vzeroupper\n\tmovaps %xmm0, %xmm3\n\tcall 2f\n\tmovaps %xmm3, %xmm0\n\tret\n\t2: " FMA_FOUR_EXACT
 ASM_FN(fmadd_four) { __asm__(FMA_FOUR); }
 #define MINUS_B4 "pcmpeqd %xmm4, %xmm4\n\tpslld $31, %xmm4\n\tpxor %xmm4, %xmm1\n\t"
 ASM_FN(fmsub_four) { __asm__(MINUS_B4 FMA_FOUR); }
