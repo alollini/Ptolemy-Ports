@@ -17,10 +17,12 @@
 #include "ppc.h"
 #include "smp.h"
 #include "vmx_neon.h"
+#include <errno.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <time.h>
 #ifdef __linux__
@@ -28,6 +30,53 @@
 #include <sys/time.h>
 #include <ucontext.h>
 #endif
+/* A user-mode host on Darwin (macOS, iOS; PT_SOFTMMU without HVF): x18 is the platform register. Code memory on macOS
+ * is MAP_JIT, writable or executable per thread (jit_write); iOS has no per-thread switch, so there (and on macOS with
+ * PT_JIT_MIRROR=1) the code is written through one mapping and runs from a second, read-execute mapping of the same
+ * pages, jit_delta bytes away - the arrangement the VM already has (jit_mirror). The HVF engine writes its code through
+ * its own mapping. */
+#if defined(__APPLE__) && !defined(PT_HVF)
+#include <TargetConditionals.h>
+#include <libkern/OSCacheControl.h>
+#include <mach/mach.h>
+#include <pthread.h>
+#define PT_DARWIN_USER 1
+#if TARGET_OS_IPHONE
+#include <unistd.h>
+#define PT_MAP_JIT 0
+#define PT_JIT_MIRROR_DEFAULT 1
+static void jit_write(int on) {
+    (void)on;
+}
+#else
+#define PT_MAP_JIT MAP_JIT
+#define PT_JIT_MIRROR_DEFAULT 0
+static int jit_mirror;
+static void jit_write(int on) {
+    if (!jit_mirror)
+        pthread_jit_write_protect_np(!on);
+}
+#endif
+#else
+#define PT_DARWIN_USER 0
+#define PT_MAP_JIT 0
+#define PT_JIT_MIRROR_DEFAULT 0
+static void jit_write(int on) {
+    (void)on;
+}
+#endif
+#if !defined(__APPLE__) || defined(PT_HVF) || TARGET_OS_IPHONE
+static int jit_mirror; // code written at buf, run at buf + jit_delta (a second mapping; not the VM's)
+#endif
+
+/* The iPhoneOS toolchain may emit an unavailable __clear_cache runtime symbol. */
+static void clear_code_cache(char *start, char *end) {
+#if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+    sys_icache_invalidate(start, (size_t)(end - start));
+#else
+    __builtin___clear_cache(start, end);
+#endif
+}
 
 enum {
     X_LINK = 1,
@@ -177,6 +226,185 @@ static uint32_t jc_set(uint32_t x) { // the first cell of the set of x = pc ^ SR
 void *jit_vm_buf;
 size_t jit_vm_size;
 int64_t jit_delta;
+/* jit_mirror: n bytes written here and executed jit_delta bytes away - an anonymous read-write mapping and a second,
+ * read-execute mapping of its pages (vm_remap, as QEMU's split W^X on Darwin). MAP_FAILED when the host refuses code
+ * (an iOS process without JIT permission). */
+#if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+/* iOS 26 on TXM hardware (A15 and later phones): a debugged process still may not make its own pages executable;
+ * the debugger has to. StikDebug's universal.js script handles brk #0xf00d with x16 = the command: 1 prepares a
+ * region (x0 = 0: it allocates x1 bytes read-execute, writes each page through the debugger so that TXM takes them
+ * as the debugger's, and returns the address in x0), 0 detaches the debugger. */
+__asm__(".text\n.p2align 2\n"
+        "_pt_jit26_prepare:\n\tmov x16, #1\n\tbrk #0xf00d\n\tret\n"
+        "_pt_jit26_detach:\n\tmov x16, #0\n\tbrk #0xf00d\n\tret\n");
+void *pt_jit26_prepare(void *addr, size_t len) __asm__("_pt_jit26_prepare");
+void pt_jit26_detach(void) __asm__("_pt_jit26_detach");
+int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize);
+/* JIT permission: CS_DEBUGGED (a debugger attached once, e.g. StikDebug's "Enable JIT"). */
+int pt_jit_debugged(void) {
+    uint32_t f = 0;
+    return csops(getpid(), 0 /* CS_OPS_STATUS */, &f, sizeof f) == 0 && (f & 0x10000000u);
+}
+#define PT_JIT_TXM 1
+#include <sys/sysctl.h>
+#include <sys/utsname.h>
+/* TXM, by StikDebug's rule (ProcessInfo+TXM.swift): iOS 27 on all but iPad8,11/12; iOS 26 on iPhone15,2 (iPad14,5)
+ * and later. There mprotect may answer RX and the kernel still kill the process when the code runs, so the
+ * debugger's region is asked for at once. PT_JIT_TXM=0/1 decides instead. */
+/* A debugger attached right now (P_TRACED): on TXM, StikDebug stays attached while universal.js runs, until the
+ * engine detaches it; CS_DEBUGGED alone only says one attached once. */
+int pt_jit_traced(void) {
+    struct kinfo_proc kp;
+    size_t len = sizeof kp;
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+    memset(&kp, 0, sizeof kp);
+    if (sysctl(mib, 4, &kp, &len, NULL, 0))
+        return 0;
+    return (kp.kp_proc.p_flag & 0x00000800 /* P_TRACED */) != 0;
+}
+int pt_jit_txm(void) { /* once per process; the app asks too */
+    static int known = -1;
+    if (known >= 0)
+        return known;
+    const char *o = getenv("PT_JIT_TXM");
+    if (o && *o)
+        return known = atoi(o) != 0;
+    char ver[32] = {0};
+    size_t len = sizeof ver - 1;
+    int major = sysctlbyname("kern.osproductversion", ver, &len, NULL, 0) ? 0 : atoi(ver);
+    struct utsname u;
+    if (uname(&u))
+        return major >= 27;
+    const char *m = u.machine;
+    int txm = 0;
+    if (major >= 27)
+        txm = strcmp(m, "iPad8,11") && strcmp(m, "iPad8,12");
+    else if (major == 26) {
+        int ipad = !strncmp(m, "iPad", 4), a = 0, b = 0;
+        if (sscanf(m + (ipad ? 4 : 6), "%d,%d", &a, &b) == 2) {
+            double div = 1;
+            for (int k = b; k > 0; k /= 10)
+                div *= 10;
+            txm = a + b / div >= (ipad ? 14.5 : 14.2);
+        }
+    }
+    fprintf(stderr, "ptolemy: TXM %s (iOS %s, %s)\n", txm ? "yes" : "no", ver, m);
+    return known = txm;
+}
+#endif
+#ifdef PT_JIT_TXM
+/* The new code mapping answers: mov w0, #42; ret, run at the execute address. */
+static int mirror_test(uint32_t *rw, int64_t delta) {
+    fprintf(stderr, "ptolemy: JIT test: run code at %p\n", (void *)((char *)rw + delta));
+    fflush(stderr);
+    rw[0] = 0x52800540;
+    rw[1] = 0xD65F03C0;
+    clear_code_cache((char *)rw + delta, (char *)rw + delta + 8);
+    int r = ((int (*)(void))(void *)((char *)rw + delta))();
+    rw[0] = rw[1] = 0;
+    return r == 42;
+}
+#endif
+static uint32_t *mirror_alloc(size_t n) {
+#ifdef __APPLE__
+    void *rw = mmap(0, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (rw == MAP_FAILED)
+        return MAP_FAILED;
+    vm_address_t rx = 0;
+    vm_prot_t cur, max;
+    kern_return_t k = vm_remap(mach_task_self(), &rx, n, 0, VM_FLAGS_ANYWHERE, mach_task_self(), (vm_address_t)rw, FALSE,
+                               &cur, &max, VM_INHERIT_NONE);
+    if (k != KERN_SUCCESS) {
+        fprintf(stderr, "ptolemy: JIT code mirror: vm_remap %d\n", (int)k);
+        return MAP_FAILED;
+    }
+    int txm = 0; /* TXM and a debugger: its region at once, mprotect not tried */
+#ifdef PT_JIT_TXM
+    txm = pt_jit_debugged() && pt_jit_txm();
+#endif
+    if (!txm && mprotect((void *)rx, n, PROT_READ | PROT_EXEC) == 0) {
+        jit_delta = (int64_t)rx - (int64_t)(uintptr_t)rw;
+        fprintf(stderr, "ptolemy: JIT code written at %p, run at %p\n", rw, (void *)rx);
+        return rw;
+    }
+#ifdef PT_JIT_TXM
+    int e = txm ? 0 : errno;
+    vm_deallocate(mach_task_self(), rx, n);
+    munmap(rw, n);
+    if (!pt_jit_debugged()) {
+        fprintf(stderr, "ptolemy: no JIT: execute permission refused (%s) and no debugger has attached. Enable JIT "
+                        "for Ptolemy in StikDebug (on iOS 26 with TXM: with the script universal.js).\n",
+                strerror(e));
+        return MAP_FAILED;
+    }
+    fprintf(stderr,
+            "ptolemy: %s%s%s: asking the debugger (StikDebug, universal.js) for %zu MiB of JIT code; this takes a few "
+            "seconds.\n",
+            txm ? "TXM" : "execute permission refused (", txm ? "" : strerror(e), txm ? "" : ") though JIT is on", n >> 20);
+    fflush(stderr);
+    if (!pt_jit_traced()) { /* the request would be a breakpoint nobody catches: the process killed */
+        fprintf(stderr, "ptolemy: no debugger is attached now: StikDebug enabled JIT without running universal.js "
+                        "for Ptolemy (StikDebug: Settings > Always Run Scripts, and universal.js as Ptolemy's script)\n");
+        return MAP_FAILED;
+    }
+    void *x = pt_jit26_prepare(NULL, n);
+    if (!x) {
+        fprintf(stderr, "ptolemy: the debugger gave no JIT region (is StikDebug running universal.js for Ptolemy?)\n");
+        return MAP_FAILED;
+    }
+    vm_address_t w = 0;
+    k = vm_remap(mach_task_self(), &w, n, 0, VM_FLAGS_ANYWHERE, mach_task_self(), (vm_address_t)x, FALSE, &cur, &max,
+                 VM_INHERIT_NONE);
+    if (k != KERN_SUCCESS) {
+        fprintf(stderr, "ptolemy: JIT region %p: vm_remap %d\n", x, (int)k);
+        return MAP_FAILED;
+    }
+    k = vm_protect(mach_task_self(), w, n, FALSE, VM_PROT_READ | VM_PROT_WRITE);
+    if (k != KERN_SUCCESS) {
+        fprintf(stderr, "ptolemy: JIT region %p: no write mapping, vm_protect %d (max %d)\n", x, (int)k, (int)max);
+        return MAP_FAILED;
+    }
+    jit_delta = (int64_t)(uintptr_t)x - (int64_t)w;
+    fprintf(stderr, "ptolemy: JIT code written at %p, run at %p (the debugger's region)\n", (void *)w, x);
+    /* The software MMU raises SIGSEGV often; with a debugger attached each one would stop the process. */
+    const char *d = getenv("PT_JIT_DETACH");
+    if (!d || atoi(d)) {
+        if (!mirror_test((uint32_t *)w, jit_delta)) {
+            fprintf(stderr, "ptolemy: JIT test returned the wrong value\n");
+            return MAP_FAILED;
+        }
+        fprintf(stderr, "ptolemy: JIT test passed; detaching the debugger\n");
+        fflush(stderr);
+        pt_jit26_detach();
+        if (!mirror_test((uint32_t *)w, jit_delta)) {
+            fprintf(stderr, "ptolemy: JIT test after detaching returned the wrong value\n");
+            return MAP_FAILED;
+        }
+        fprintf(stderr, "ptolemy: JIT test after detaching passed\n");
+    }
+    return (uint32_t *)w;
+#else
+    fprintf(stderr, "ptolemy: JIT code mirror: no execute permission: %s (is JIT enabled for this app?)\n",
+            strerror(errno));
+    return MAP_FAILED;
+#endif
+#else
+    (void)n;
+    fprintf(stderr, "ptolemy: PT_JIT_MIRROR is for Darwin hosts\n");
+    return MAP_FAILED;
+#endif
+}
+static uint32_t *jit_tramp_w; // the trampoline where it was written (jit_tramp, set before mirror_enter is used)
+/* enter() with jit_mirror: the trampoline and the block at their run addresses. */
+static int mirror_enter(CPU *c, void *code) {
+    int (*t)(CPU *, void *) = (int (*)(CPU *, void *))(void *)((char *)jit_tramp_w + jit_delta);
+    return t(c, (char *)code + jit_delta);
+}
+/* The instruction cache for code written at [a, b): where it runs (jit_mirror: the execute mapping). */
+static void jit_flush(void *a, void *b) {
+    int64_t d = jit_mirror ? jit_delta : 0;
+    clear_code_cache((char *)a + d, (char *)b + d);
+}
 PT_CPU_LOCAL JC *jit_vm_jc;
 PT_CPU_LOCAL uint64_t jit_vm_jc_va;
 uint8_t *jit_vm_cm;
@@ -1017,9 +1245,84 @@ static int ea_x(int a, int b) {
     op3(ADDw, T0, ra, rb);
     return T0;
 }
+/* PT_SOFTMMU (softmmu.c): guest data through a software TLB instead of host mappings (HVF tables, the stand's EA
+ * windows), for hosts with neither a hypervisor nor 4 KiB pages (iOS). x28 holds the TLB of the current mode (real,
+ * DR PR=0, DR PR=1), x24 and x25 leave the register pool. Each access looks up its page: an entry {read tag, write
+ * tag, host addend} hits when 0 <= EA - tag <= 4096 - size, and then the host address is addend + EA, the access the
+ * same instruction as before with x24 for x28. A miss (or an access across a page) puts the poison base in x24: the
+ * access faults in a 4 GiB PROT_NONE reservation and the environment fills the entry and retries, emulates a device or
+ * a page-crossing access, or delivers the DSI (softmmu.c). */
+int jit_softmmu;
+unsigned jit_sm_bits = 12; // 2^bits entries per table (8 <= bits <= 20)
+/* The environment's fill of a miss (softmmu.c sm_miss): the addend for EA's page, or the poison base. NULL: no stub,
+ * every miss faults. */
+uint64_t (*jit_sm_miss)(CPU *c, uint32_t ea, uint32_t info, const uint8_t *frame);
+static uint32_t *sm_stub; // saves the JIT's registers, calls jit_sm_miss (sm_stub_emit)
+enum {
+    SMB = 24,
+    SMT = 25
+};
+/* x24 = the host base for an access of sz bytes at the EA in w<e> (st: a store); the access is then [x24, w<e>, uxtw]
+ * (or [x24 + EA]). v: the register a store takes its bytes from - 0..31 a GPR (31: zeroes), 32 + n the vector register
+ * n - so that the stub can do a device store itself; -1: none (such a store goes the fault's way). Returns the base
+ * register: x24, or x28 without PT_SOFTMMU. */
+static int sm_base(int e, int sz, int st, int v) {
+    if (!jit_softmmu)
+        return MEM;
+    E(0xD3400000u | 12u << 16 | (12u + jit_sm_bits - 1) << 10 | (uint32_t)e << 5 | SMT); // ubfx x25, x<e>, #12, #bits
+    E(0x8B000000u | SMT << 16 | 4u << 10 | MEM << 5 | SMT); // add x25, x28, x25, lsl #4
+    ldrx(SMB, SMT, 8); // x24 = addend
+    ldrw(SMT, SMT, st ? 4 : 0); // w25 = tag
+    E(0x4B000000u | SMT << 16 | (uint32_t)e << 5 | SMT); // sub w25, w<e>, w25
+    E(0x7100001Fu | (uint32_t)(4096 - sz) << 10 | SMT << 5); // cmp w25, #(4096 - sz)
+    if (!sm_stub) {
+        E(0x54000040u | LS); // b.ls +8
+        E(0xF85F8000u | MEM << 5 | SMB); // ldur x24, [x28, #-8]: the poison base
+        return SMB;
+    }
+    /* A miss: w24 = EA, x25 = the info word (store | size << 1 | v << 8 | v known << 14), into the stub, which returns
+     * past the word with the addend (or the poison base, or a scratch page for a device access) in x24. Every other
+     * register stays as it was. */
+    E(0x540000A0u | LS); // b.ls +20
+    E(0x2A0003E0u | (uint32_t)e << 16 | SMB); // mov w24, w<e>
+    E(0x10000040u | SMT); // adr x25, +8
+    b_to(sm_stub);
+    E((uint32_t)sz << 1 | (uint32_t)!!st | (v >= 0 ? (uint32_t)v << 8 | 1u << 14 : 0));
+    return SMB;
+}
+/* The miss stub: every register (x0-x30, q0-q31) in a frame on the host stack - the environment reads a device store's
+ * bytes there (softmmu.c sm_frame_x/q) -, x0 = CPU, w1 = EA, w2 = the info word at x25, x3 = the frame;
+ * jit_sm_miss's result goes into x24's slot, everything comes back, and on at x25 + 4. Frame (768 bytes): q0..q31 from
+ * the bottom (q2k at 480 - 32k), x30 at 512, then x<2p>, x<2p+1> at 752 - 16p. */
+static void sm_stub_emit(void) {
+    sm_stub = cp;
+    for (unsigned r = 0; r < 30; r += 2)
+        E(0xA9800000u | 0x7Eu << 15 | (r + 1) << 10 | 31u << 5 | r); // stp x<r>, x<r+1>, [sp, #-16]!
+    E(0xA9800000u | 0x7Eu << 15 | 31u << 10 | 31u << 5 | 30); // stp x30, xzr, [sp, #-16]!
+    for (unsigned q = 0; q < 32; q += 2)
+        E(0xAD800000u | 0x7Eu << 15 | (q + 1) << 10 | 31u << 5 | q); // stp q<q>, q<q+1>, [sp, #-32]!
+    E(0xAA0003E0u | (uint32_t)ENV << 16 | 0); // mov x0, x27
+    E(0x2A0003E0u | (uint32_t)SMB << 16 | 1); // mov w1, w24
+    ldrw(2, SMT, 0); // w2 = info
+    E(0x910003E3u); // mov x3, sp
+    uint64_t f = (uint64_t)(uintptr_t)jit_sm_miss;
+    E(0xD2800000u | (uint32_t)(f & 0xffff) << 5 | T0);
+    for (unsigned h = 1; h < 4; h++)
+        E(0xF2800000u | h << 21 | (uint32_t)(f >> 16 * h & 0xffff) << 5 | T0); // movz/movk x16, f
+    E(0xD63F0000u | T0 << 5); // blr x16
+    E(0xF9000000u | (560u / 8) << 10 | 31u << 5 | 0); // str x0, [sp, #560]: x24's slot (752 - 16 * 12)
+    for (int q = 30; q >= 0; q -= 2)
+        E(0xACC00000u | 2u << 15 | (uint32_t)(q + 1) << 10 | 31u << 5 | (uint32_t)q); // ldp q, q, [sp], #32
+    E(0xA8C00000u | 2u << 15 | 31u << 10 | 31u << 5 | 30); // ldp x30, xzr, [sp], #16
+    for (int r = 28; r >= 0; r -= 2)
+        E(0xA8C00000u | 2u << 15 | (uint32_t)(r + 1) << 10 | 31u << 5 | (uint32_t)r); // ldp x<r>, x<r+1>, [sp], #16
+    E(0x91001000u | SMT << 5 | SMT); // add x25, x25, #4
+    E(0xD61F0000u | SMT << 5); // br x25
+}
 /* A load or store at [x28, w<ea>, uxtw]: guest memory from its base register. */
 static void ldst(uint32_t op, int t, int ea) {
-    E(op | ea << 16 | MEM << 5 | t);
+    int b = sm_base(ea, 1 << (op >> 30), !(op >> 22 & 1), t);
+    E(op | ea << 16 | (uint32_t)b << 5 | t);
 }
 // Address: zbase -> [x<base>, #off]; otherwise base = a register holding the 32-bit EA, access [x28, w<base>, uxtw].
 typedef struct {
@@ -1478,7 +1781,7 @@ fload(int sgl, int d,
         if (zbase)
             E(0xF9400000 | ea << 5 | T1);
         else
-            E(0xF8604800 | ea << 16 | MEM << 5 | T1);
+            E(0xF8604800 | ea << 16 | (uint32_t)sm_base(ea, 8, 0, -1) << 5 | T1);
         E(0xDAC00C00 | T1 << 5 | T1);
         fbits_store(d, T1);
         return;
@@ -1525,7 +1828,7 @@ static void fstore(int sgl, int s, int ea) { // stfs/stfd: stfs per Book I (bits
         if (zbase)
             E(0xF9000000 | ea << 5 | T1);
         else
-            E(0xF8204800 | ea << 16 | MEM << 5 | T1);
+            E(0xF8204800 | ea << 16 | (uint32_t)sm_base(ea, 8, 1, T1) << 5 | T1);
         return;
     }
     E(0xD3400000 | 52u << 16 | 62u << 10 | T1 << 5 | T2);
@@ -3253,7 +3556,7 @@ static void srsw_gen(void) {
     E(0x9E660000 | 24u << 5 | T1);
     E(0x9E660000 | 0u << 5 | T2);
     E(0xD65F03C0); // fmov x17, d24; fmov x30, d0; ret
-    __builtin___clear_cache((char *)srsw_fn, (char *)cp);
+    jit_flush(srsw_fn, cp);
     code0 = cp;
 }
 /* After "cmp srgen, srgen_ok" at an rfi/mtmsr into DR=1: the branch to patch to the environment exit, taken when the SRs
@@ -3345,7 +3648,7 @@ static void settle_gen(void) {
                 fp_fma_fast(in, 0, (int)sgl);
             b_to(ok);
         }
-    __builtin___clear_cache((char *)settle_fn, (char *)cp);
+    jit_flush(settle_fn, cp);
     code0 = cp;
     fpr_at = at;
     fp_hoist = hoist;
@@ -4139,7 +4442,8 @@ static int r_emit(uint32_t in, uint32_t pc, int probe) {
         }
         logi(ANDi, ANDw, T0, e, ~15u);
         if (!zbase)
-            E(0x8B204000 | T0 << 16 | MEM << 5 | T0); // add x16, x28, w16, uxtw
+            E(0x8B204000 | T0 << 16 | (uint32_t)sm_base(T0, 16, !ld, -1) << 5 |
+              T0); // add x16, x28, w16, uxtw (a store's bytes are not ready at the lookup: a device store faults)
         /* One 16-byte access and a byte reversal through v15 (2 instructions; two 8-byte accesses, rev and the moves
          * between GPRs and the vector register took 6): a vector loop of dav1d's shape ran 26-29% faster (b6-c260,
          * vmx-prep fixture). A device access has no syndrome (ISV) then: hvf.c does an LDR/STR Q to a device as two
@@ -6106,7 +6410,8 @@ static int tr(uint32_t in, uint32_t pc) {
             uint32_t vo = OFF(vr) + 16u * D;
             logi(ANDi, ANDw, T0, e, ~15u);
             if (!zbase)
-                E(0x8B204000 | T0 << 16 | MEM << 5 | T0); // add x16, x28, w16, uxtw
+                E(0x8B204000 | T0 << 16 | (uint32_t)sm_base(T0, 16, !(xo == 103 || xo == 359), -1) << 5 |
+                  T0); // add x16, x28, w16, uxtw
             if (xo == 103 || xo == 359) {
                 E(0xF9400000 | T0 << 5 | T1);
                 E(0xF9400400 | T0 << 5 | T2);
@@ -6452,7 +6757,7 @@ static int tr(uint32_t in, uint32_t pc) {
                 ldrw(T1, ENV, OFF(reserve_val));
                 E(REVw | T1 << 5 | T1);
                 if (!zbase)
-                    E(0x8B204000 | T2 << 16 | MEM << 5 | T2); // add x30, x28, w30, uxtw
+                    E(0x8B204000 | T2 << 16 | (uint32_t)sm_base(T2, 4, 1, -1) << 5 | T2); // add x30, x28, w30, uxtw
                 E(0x88E0FC00 | T1 << 16 | T2 << 5 | T0); // casal w17, w16, [x30]: w17 = what was there
                 ldrw(T0, ENV, OFF(reserve_val));
                 E(REVw | T0 << 5 | T0);
@@ -6479,11 +6784,12 @@ static int tr(uint32_t in, uint32_t pc) {
         case 1014: { // dcbz: 32 zero bytes
             int e = ea_x(A, B);
             logi(ANDi, ANDw, T2, e, ~31u);
+            int db = zbase ? MEM : sm_base(T2, 32, 1, 31); // one page: the four stores share the lookup
             for (int k = 0; k < 4; k++) {
                 if (zbase)
                     E(0xF9000000 | (uint32_t)k << 10 | T2 << 5 | ZR); // str xzr, [x30, #8k]
                 else {
-                    E(0xF8204800 | T2 << 16 | MEM << 5 | ZR);
+                    E(0xF8204800 | T2 << 16 | (uint32_t)db << 5 | ZR);
                     if (k < 3)
                         E(0x11002000 | T2 << 5 | T2);
                 } // str xzr, [x28, w30, uxtw]; +8
@@ -6747,11 +7053,11 @@ static void link_old_entries(uint32_t key, uint32_t pg, uint32_t *start) {
     int32_t a = blk[d].anchor;
     blk[nblk].anchor = a;
     b_at(blk[a].code, start);
-    __builtin___clear_cache((char *)blk[a].code, (char *)(blk[a].code + 1));
+    jit_flush(blk[a].code, blk[a].code + 1);
     if (d != a) {
         ++st_shortcuts;
         b_at(blk[d].code, blk[a].code);
-        __builtin___clear_cache((char *)blk[d].code, (char *)(blk[d].code + 1));
+        jit_flush(blk[d].code, blk[d].code + 1);
     }
 }
 uint64_t jit_now(void);
@@ -6938,7 +7244,7 @@ static uint32_t *translate(CPU *c, uint32_t pc0, uint32_t ra0) { // ra0: physica
     cwr = 0;
     rwr = 0; // before the prologue the VR registers hold another block's values: nothing to store
     exit_why(pc0, X_LOOKUP); // exit before the prologue: the block's first instruction becomes a b here
-    __builtin___clear_cache((char *)blk_start, (char *)cp);
+    jit_flush(blk_start, cp);
     insert(pc0 | KF, blk_pg, blk_start);
     st_blocks++;
     link_old_entries(pc0 | KF, blk_pg, blk_start);
@@ -7057,13 +7363,22 @@ static void init(CPU *c) {
         b_to(exit_common);
         enter = jit_vm_enter;
     } else {
-        buf = mmap(0, 64 << 20, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        /* PT_JIT_CODE_MB (16..128, default 64; 128 with PT_SOFTMMU, whose blocks are larger - the VM's default): a
+         * direct b reaches +-128 MiB. */
+        int mb = getenv("PT_JIT_CODE_MB") ? atoi(getenv("PT_JIT_CODE_MB")) : jit_softmmu ? 128 : 64;
+        if (mb < 16 || mb > 128)
+            mb = 64;
+        jit_mirror = envi("PT_JIT_MIRROR", PT_JIT_MIRROR_DEFAULT);
+        buf = jit_mirror ? mirror_alloc((size_t)mb << 20)
+                         : mmap(0, (size_t)mb << 20, PROT_READ | PROT_WRITE | PROT_EXEC,
+                                MAP_PRIVATE | MAP_ANONYMOUS | PT_MAP_JIT, -1, 0);
+        jit_write(1);
         if (buf == MAP_FAILED) {
             perror("jit mmap");
             exit(1);
         }
-        bufend = buf + (64 << 20) / 4;
-        cp = jit_tramp = buf;
+        bufend = buf + ((size_t)mb << 20) / 4;
+        cp = jit_tramp = jit_tramp_w = buf;
         E(0xA9800000 | (uint32_t)(-20 & 0x7f) << 15 | 30u << 10 | 31u << 5 | 29); // stp x29,x30,[sp,#-160]!
         for (int i = 0; i < 5; i++)
             E(0xA9000000 | (uint32_t)(2 + 2 * i) << 15 | (uint32_t)(20 + 2 * i) << 10 | 31u << 5 |
@@ -7076,7 +7391,7 @@ static void init(CPU *c) {
         load_guest();
         E(0xD61F0000 | T1 << 5); // br x17
         exit_common = cp;
-        jit_fault_exit = cp;
+        jit_fault_exit = (char *)cp + (jit_mirror ? jit_delta : 0); // where a fault handler resumes: run address
         store_guest();
         ldrw(0, ENV, OFF(jit_exit));
         for (int i = 0; i < 5; i++)
@@ -7086,12 +7401,19 @@ static void init(CPU *c) {
             E(0x6D400000 | (12 + 2 * i) << 15 | (9 + 2 * i) << 10 | 31u << 5 | (8 + 2 * i));
         E(0xA8C00000 | 20u << 15 | 30u << 10 | 31u << 5 | 29);
         E(0xD65F03C0); // ldp x29,x30,[sp],#160; ret
-        enter = (int (*)(CPU *, void *))(void *)jit_tramp;
+        enter = jit_mirror ? mirror_enter : (int (*)(CPU *, void *))(void *)jit_tramp;
     }
     init_cpu(c);
-    zbase = jit_zbase >= 0 ? jit_zbase : (!c->mem && !env_on("PT_NOZB"));
+    zbase = jit_softmmu ? 0 : jit_zbase >= 0 ? jit_zbase : (!c->mem && !env_on("PT_NOZB"));
     if (zbase)
         POOL[NPOOL++] = MEM;
+    if (jit_softmmu || PT_DARWIN_USER) { // x24/x25: the TLB lookup's; x18: Darwin's platform register
+        int n = 0;
+        for (int i = 0; i < NPOOL; i++)
+            if (!(jit_softmmu && (POOL[i] == SMB || POOL[i] == SMT)) && !(PT_DARWIN_USER && POOL[i] == 18))
+                POOL[n++] = POOL[i];
+        NPOOL = n;
+    }
     flush_all();
     if (!range_parse(getenv("PT_INTERP_RANGE")) || (range_hi && env_on("PT_CHECK"))) {
         fprintf(stderr, "PT_INTERP_RANGE: expected lo-hi, hex, whole pages, without PT_CHECK\n");
@@ -7154,6 +7476,9 @@ static void init(CPU *c) {
     lvsl_tab = cp;
     for (uint32_t k = 0; k < 8; k++)
         E(k < 4 ? 0x03020100u + 0x04040404u * k : 0x0c0d0e0fu - 0x04040404u * (k - 4));
+    if (jit_softmmu && jit_sm_miss && !jit_vm_buf)
+        sm_stub_emit(); // before the first block: sm_base branches to it
+    jit_flush(buf, cp); // the trampoline, the exits and the stub
     code0 = cp;
     if (!check && ((fp_lazy_enabled && !fp_old) || (jit_vm_buf && jsys))) {
         if (fp_lazy_enabled && !fp_old)
@@ -7421,7 +7746,7 @@ static void kill_block(
     blk[i].isdead = 1;
     dead_ix[hix(blk[i].key, blk[i].ppg) & 0xffff] = i + 1;
     b_at(blk[i].code, blk[i].dead);
-    __builtin___clear_cache((char *)blk[i].code, (char *)(blk[i].code + 1)); // jump-cache cells and links
+    jit_flush(blk[i].code, blk[i].code + 1); // jump-cache cells and links
     for (uint32_t h = hix(blk[i].key, blk[i].ppg); ht[h].epoch == gen;
          h = (h + 1) & (HT - 1)) // to it now reach the "dead" exit
         if (ht[h].code == blk[i].code) {
@@ -8312,7 +8637,9 @@ void jit_run(
         if (c->bgen != seen_bgen)
             c->vs_ok = 0; // BATs changed in real mode: no published slot may be installed before the pass above
         uint64_t tv = stats ? jit_now() : 0, flush0 = st_cflush;
+        jit_write(0);
         int why = enter(c, code);
+        jit_write(1);
         code = NULL;
         if (st_cflush != flush0 && why == X_LINK)
             continue; // another CPU flushed the code while this one waited to leave it: the link site is gone
@@ -8345,7 +8672,9 @@ void jit_run(
                     fprintf(stderr, " %08x", *p);
                 CPU jit1 = *c;
                 *c = before;
+                jit_write(0);
                 enter(c, ran);
+                jit_write(1);
                 fprintf(stderr, "\n  same block repeated: r%u = %08x (first run %08x)\n", in >> 21 & 31,
                         c->gpr[in >> 21 & 31], jit1.gpr[in >> 21 & 31]);
                 c->halted = 1;
@@ -8364,7 +8693,7 @@ void jit_run(
             code = block(c);
             if (code && g == gen && !nolink && !check) {
                 b_at(site, code);
-                __builtin___clear_cache((char *)site, (char *)(site + 1));
+                jit_flush(site, site + 1);
             }
             break;
         }
