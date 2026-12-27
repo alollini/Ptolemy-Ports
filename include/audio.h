@@ -3,7 +3,7 @@
 #define PT_AUDIO_H
 #include "dma.h"
 enum {
-    PT_PCM_CAPACITY = 4096,
+    PT_PCM_CAPACITY = 32768, /* Ptolemy-Ports: 0.7 s, was 4096: nothing is lost while the computer's sound is being opened */
     PT_PCM_RATE = 44100
 };
 /* Host FIFO between the guest play head (producer, CPU owner) and CoreAudio (sole consumer, real-time).

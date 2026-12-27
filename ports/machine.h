@@ -6,5 +6,5 @@
 int pp_picture(PtRadeon *d, PtRadeonFrame *f);
 void pp_keep_size(void); /* host_sdl.c: what was chosen in Mac OS X, for our settings window */
 /* host_sdl.c: the Mac plays something. The window's thread opens this computer's sound. */
-void pp_sound_wanted(void);
+void pp_sound_wanted(uint64_t gap); /* the longest time, ns, that its sound went without service */
 #endif

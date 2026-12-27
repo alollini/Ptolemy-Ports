@@ -369,7 +369,7 @@ static void pp_service(PtDevices *d, uint64_t now) {
         pp_cores();
 #ifndef PP_M4
     if (d->audio && !atomic_load_explicit(&d->pcm.stopped, memory_order_relaxed))
-        pp_sound_wanted();
+        pp_sound_wanted(d->audio_max_gap_ns);
 #endif
     if (counted()) {
         pp_seen();

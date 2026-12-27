@@ -836,26 +836,58 @@ static _Atomic float gain = 1;
 struct PtAudioHost {
     SDL_AudioDeviceID id;
     PtPcm *pcm;
-    int late; /* just opened: more waits than should */
+    float played[2], next[2]; /* the last sample of the Mac's that was reached, and the one after it */
+    uint32_t at, step;        /* where between the two, and how far to go each time, in 65536ths: 65536, the Mac's own samples */
+    int go, level;            /* faster or slower, 0 as a rule; how many wait, on average, in sixteenths */
+    unsigned opening;         /* how long this computer took, ms */
 };
 static PtAudioHost *sound; /* under this lock, but for render() */
 static pthread_mutex_t sound_lock = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic int sound_asked;
+static _Atomic uint64_t sound_gap; /* the longest time that the Mac's sound went without service */
+/* The Mac's samples as they are. When too many wait (the opening took its time) or too few (two clocks are never the same), silence
+ * is left out and the rest goes a little faster or slower, between the samples: a jump, or one sample less, is heard as a click. */
 static void render(void *opaque, Uint8 *out, int bytes) {
     PtAudioHost *h = opaque;
-    float *s = (float *)out, g = atomic_load_explicit(&gain, memory_order_relaxed);
-    unsigned n = (unsigned)bytes / 8, waiting = pt_pcm_queued(h->pcm);
-    if (h->late && waiting) { /* the silence that a sound begins with makes up for the time that the opening took */
-        uint32_t at = atomic_load(&h->pcm->read), most = atomic_load(&h->pcm->latency) + 2 * n; /* it takes two parts at once */
-        for (float *f = h->pcm->samples[at % PT_PCM_CAPACITY]; waiting > most && !f[0] && !f[1]; f = h->pcm->samples[at % PT_PCM_CAPACITY])
-            at++, waiting--;
-        atomic_store(&h->pcm->read, at);
-        h->late = 0;
+    PtPcm *p = h->pcm;
+    float *s = (float *)out, g = atomic_load_explicit(&gain, memory_order_relaxed), in[2 * 1100];
+    const int primed = atomic_load(&p->primed);
+    unsigned n = (unsigned)bytes / 8, part, waiting = pt_pcm_queued(p), kept = atomic_load(&p->latency);
+    const unsigned most = primed ? kept : kept + 2 * n; /* two parts at once are asked for at the start */
+    h->level = primed ? h->level + ((int)waiting * 16 - h->level) / 16 : 16 * (int)(waiting > kept ? waiting : kept);
+    if (waiting > most) {
+        uint32_t at = atomic_load(&p->read);
+        for (float *q = p->samples[at % PT_PCM_CAPACITY]; waiting > most && !q[0] && !q[1]; q = p->samples[at % PT_PCM_CAPACITY])
+            at++, waiting--, h->level = 16 * (int)waiting;
+        atomic_store(&p->read, at);
     }
-    pt_pcm_render(h->pcm, s, n);
-    if (g != 1)
-        for (unsigned i = 0; i < 2 * n; i++)
-            s[i] *= g;
+    const int over = h->level / 16 - (int)kept; /* as a rule from -n to 0 */
+    if (over > 1323 || over < -1323 - (int)n) /* 30 ms */
+        h->go = over > 4410 ? 655 : over > 0 ? 131 : -131; /* 1 %, 0.2 % */
+    else if (h->go > 0 ? over <= 0 : over >= -(int)n)
+        h->go = 0;
+    if (h->go)
+        h->step = 65536 + h->go;
+    for (; n; n -= part) {
+        const int by = (int)h->step - 65536, rest = h->at & 65535;
+        part = n < 1000 ? n : 1000;
+        if (by && !h->go) { /* back on the Mac's own samples, when it passes by one */
+            const unsigned k = by > 0 ? (65535 - rest) / by + 1 : rest / -by;
+            if (rest < abs(by))
+                h->at -= rest, h->step = 65536;
+            else if (k < part)
+                part = k;
+        }
+        pt_pcm_render(p, in, (unsigned)((h->at + (uint64_t)(part - 1) * h->step) >> 16));
+        const float *f = in;
+        for (unsigned i = 0; i < part; i++, s += 2, h->at += h->step) {
+            for (; h->at >> 16; h->at -= 65536, f += 2)
+                memcpy(h->played, h->next, sizeof h->next), memcpy(h->next, f, sizeof h->next);
+            const float x = (float)h->at / 65536;
+            s[0] = g * (h->played[0] + (h->next[0] - h->played[0]) * x);
+            s[1] = g * (h->played[1] + (h->next[1] - h->played[1]) * x);
+        }
+    }
 }
 void pt_audio_set_gain(float g) { atomic_store_explicit(&gain, g < 0 ? 0 : g > 1 ? 1 : g, memory_order_relaxed); }
 static void sound_as_needed(void) { /* each turn of the window's loop */
@@ -867,8 +899,9 @@ static void sound_as_needed(void) { /* each turn of the window's loop */
         last = SDL_GetTicks();
         if (!h->id && !failed) {
             SDL_AudioSpec want = {.freq = PT_PCM_RATE, .format = AUDIO_F32SYS, .channels = 2, .samples = 512, .callback = render, .userdata = h};
-            h->late = 1;
+            h->at = h->step = 65536, h->go = 0;
             h->id = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
+            h->opening = SDL_GetTicks() - last;
             if ((failed = !h->id))
                 fprintf(stderr, "sound: none (%s)\n", SDL_GetError());
             else
@@ -879,7 +912,8 @@ static void sound_as_needed(void) { /* each turn of the window's loop */
     atomic_store(&sound_asked, h && h->id);
     pthread_mutex_unlock(&sound_lock);
 }
-void pp_sound_wanted(void) { /* machine.h: from the machine's thread, as long as it plays */
+void pp_sound_wanted(uint64_t gap) { /* machine.h: from the machine's thread, as long as it plays */
+    atomic_store_explicit(&sound_gap, gap, memory_order_relaxed);
     if (frames && !atomic_exchange(&sound_asked, 1))
         SDL_PushEvent(&(SDL_Event){.type = ended + 3});
 }
@@ -907,9 +941,9 @@ int32_t pt_audio_close(PtAudioHost *h) {
         pthread_mutex_unlock(&sound_lock);
         if (h->id)
             SDL_CloseAudioDevice(h->id);
-        fprintf(stderr, "sound: %.1f s played; ran dry %llu times, %.0f ms missing; %llu frames lost\n",
-                (double)atomic_load(&h->pcm->frames) / PT_PCM_RATE, (unsigned long long)atomic_load(&h->pcm->underruns),
-                (double)atomic_load(&h->pcm->missing_frames) * 1000 / PT_PCM_RATE, (unsigned long long)atomic_load(&h->pcm->dropped));
+        fprintf(stderr, "sound: %.1f s played (%s, opened in %u ms); ran dry %llu times, %.0f ms missing; %llu frames lost; the Mac's own: %.1f ms at most without service\n",
+                (double)atomic_load(&h->pcm->frames) / PT_PCM_RATE, SDL_GetCurrentAudioDriver(), h->opening, (unsigned long long)atomic_load(&h->pcm->underruns),
+                (double)atomic_load(&h->pcm->missing_frames) * 1000 / PT_PCM_RATE, (unsigned long long)atomic_load(&h->pcm->dropped), (double)atomic_load(&sound_gap) / 1e6);
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         free(h);
     }
