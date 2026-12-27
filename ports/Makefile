@@ -46,6 +46,7 @@ $(B)/%.o: $(T)/%.c
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 $(OPT) $(CFLAGS) $(DEF) $(INC) -MMD -c $< -o $@
 $(B)/compat/win/pp_win.o $(B)/compat/win/events.o $(B)/hote_web/hw_windows.o $(B)/hote_web/hw_curl.o: INC :=
+$(B)/main.o: DEF += -DPP_BUILD='"$(or $(shell git rev-parse --short=7 HEAD 2>/dev/null),unknown)"'
 ifneq (,$(findstring w64,$(TARGET))) # Windows' own events
 $(B)/src/platform.o: DEF += $(foreach f,init destroy generation signal poll wait,-Dpt_event_$(f)=up_event_$(f))
 endif

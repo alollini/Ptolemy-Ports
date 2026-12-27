@@ -485,7 +485,10 @@ int main(int argc, char **argv) {
     char now[16];
     time_t began = time(NULL);
     strftime(now, sizeof now, "%m%d%H%M", localtime(&began));
-    fprintf(stderr, "%s\nstarted %s\nsettings: %s\n", pp_nfs_about, now, settings);
+#ifndef PP_BUILD /* the commit: ports/Makefile. A version is tried several times before it is one */
+#define PP_BUILD "unknown"
+#endif
+    fprintf(stderr, "%s\nstarted %s ; build %s\nsettings: %s\n", pp_nfs_about, now, PP_BUILD, settings);
     log_host();
     log_to_debug(log, 0);
 
