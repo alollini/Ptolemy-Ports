@@ -2,9 +2,15 @@
 // Ptolemy-Ports: "._" files, as ShapeShiftShaver sees them (sss/extfs_ad_core.h, its own; here is ad_sidecar_spare of its
 // extfs_ad.h): the same folder serves both programs.
 #include "nfs.h"
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 typedef uint8_t uint8;
 typedef uint16_t uint16;
 typedef uint32_t uint32;
@@ -73,4 +79,70 @@ void pp_companion_make(const char *file, int hidden)
 	FILE *f = stat(file, &s) ? fopen(file, "wb") : NULL;
 	if (f)
 		fwrite(b, 1, sizeof b, f), fclose(f);
+}
+
+// The "._" files of a shared folder, and of those within, that serve nothing any more, at each start. SSS's rules and SSS's place (extfs_tidy, r78):
+// one folder serves both programs. x is there and its companion says nothing: deleted, in a "clean" folder. x is not there, deleted on this side or
+// on another computer: never deleted, for Dropbox can bring a companion before its file; after a week here it goes to .macos/Lost companions, as
+// "x.appledouble" (to put it back: "._x", beside x). Left alone: what is not Mac OS's, hidden folders, other disks; a folder that cannot be written.
+enum { ROOM = 4400 };
+struct Tidy {
+	char at[ROOM], its[ROOM], to[ROOM];	// the folder, or a file of it; the file whose companion it is; where it goes
+	int top, clean, aside, gone;		// top: letters of the shared folder's own path
+	time_t now;
+	dev_t disk;
+};
+static void tidy(Tidy &t, int n)			// the folder t.at, n letters
+{
+	DIR *d = opendir(t.at);
+	struct stat s, me;
+	for (struct dirent *e; d && (e = readdir(d));) {
+		const char *x = e->d_name;
+		if (snprintf(t.at + n, (size_t)(ROOM - n), "/%s", x) >= ROOM - n)
+			continue;
+		if (*x != '.') {
+#ifdef DT_REG
+			if (e->d_type != DT_DIR && e->d_type != DT_UNKNOWN)
+				continue;
+#endif
+			if (!lstat(t.at, &s) && S_ISDIR(s.st_mode) && s.st_dev == t.disk)
+				tidy(t, n + 1 + (int)strlen(x));
+			continue;
+		}
+		if (x[1] != '_' || !x[2] || !strcmp(x, "._.") || !strcmp(x, "._\xEF\x80\xA9") || stat(t.at, &me) || !S_ISREG(me.st_mode) || !pp_companion_whole(t.at))
+			continue;
+		snprintf(t.its, ROOM, "%.*s/%s", n, t.at, x + 2);
+		if (!stat(t.its, &s)) {
+			if (t.clean && S_ISREG(s.st_mode) && !pp_companion_matters(t.at, t.its))
+				t.gone += !remove(t.at);
+			continue;
+		}
+		if (errno != ENOENT || t.now - (me.st_mtime > me.st_ctime ? me.st_mtime : me.st_ctime) <= 7 * 86400)
+			continue;
+		int m = snprintf(t.to, ROOM, "%.*s/.macos", t.top, t.at);
+		mkdir(t.to, 0777), m += snprintf(t.to + m, (size_t)(ROOM - m), "/Lost companions"), mkdir(t.to, 0777);
+		for (int k = 1; k < 100; k++) {
+			snprintf(t.to + m, (size_t)(ROOM - m), k > 1 ? "/%s %d.appledouble" : "/%s.appledouble", x + 2, k);
+			if (stat(t.to, &s) && !rename(t.at, t.to)) {
+				t.aside++;
+				break;
+			}
+		}
+	}
+	if (d)
+		closedir(d);
+}
+int pp_companion_tidy(const char *top, int clean, long long later, int *gone)
+{
+	struct stat s;
+	Tidy *t = (Tidy *)calloc(1, sizeof *t);
+	if (strcmp(top, "/") && !access(top, W_OK) && !stat(top, &s)) {
+		t->top = snprintf(t->at, ROOM, "%s", top), t->clean = clean, t->disk = s.st_dev, t->now = time(NULL) + (time_t)later;
+		if (t->top < ROOM)
+			tidy(*t, t->top);
+	}
+	*gone = t->gone;
+	const int aside = t->aside;
+	free(t);
+	return aside;
 }

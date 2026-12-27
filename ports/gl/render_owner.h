@@ -14,6 +14,7 @@
 #include <thread>
 
 typedef int dispatch_queue_t;
+extern std::atomic<uint64_t> pp_gl_asked, pp_gl_waited; // context.cpp: how many times on() was asked, and the wait for its answers in ns
 class OpticsRenderOwner {
 	enum { ROOM = 256, LOOK = 40 /* microseconds */ };
 	struct Job {
@@ -108,7 +109,9 @@ class OpticsRenderOwner {
 			mine = asked;
 			give();
 		}
+		const auto from = std::chrono::steady_clock::now();
 		until([&] { return (int32_t)(served - mine) > 0; });
+		pp_gl_asked++, pp_gl_waited += (uint64_t)std::chrono::nanoseconds(std::chrono::steady_clock::now() - from).count();
 		if constexpr (!std::is_void_v<R>)
 			return std::move(*result);
 	}

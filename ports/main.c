@@ -8,6 +8,7 @@
 #include "nfs.h"
 #include "nvram.h"
 #include "settings.h"
+#include "threads.h"
 #include "tools.h"
 #include "usbdisk.h"
 #include "version.h"
@@ -30,7 +31,6 @@ extern int pt_jit_count; /* exec_backend.h */
 #include <unistd.h>
 
 int pt_engine_main(int argc, char **argv);
-void pp_counters_end(void); /* translator.c */
 #ifdef PP_M4 /* the program for Apple silicon: m4/build.sh */
 #include "m4.h"
 #define M4_NAME " Apple silicon"
@@ -261,6 +261,20 @@ static const char *shared(int i, const char *end) {
     snprintf(b, sizeof name[0], i ? "extfs%d%s" : "extfs%.0d%s", i ? i + 1 : 0, end);
     return b;
 }
+/* This program, this computer, these settings: the first line of log.txt, and Ptolemy-Ports.txt in the shared folders. */
+static void describe(void) {
+    char how[64];
+    snprintf(how, sizeof how, "%s ; %s ; %u MB", strcmp(pp_setting("jit", "true"), "false") ? "JIT" : "interpreter", pp_setting("cpu", "7447a"), ram_mb());
+    pp_computer(pp_nfs_about, how);
+}
+static int tidy(void *what) { /* "._" files that serve nothing any more (companion.cpp), while the Mac starts */
+    char *w = what;
+    int gone, aside = pp_companion_tidy(w + 1, *w == 'c', 0, &gone);
+    if (aside || gone)
+        fprintf(stderr, "folder %s: \"._\" files: %d without their file since a week, put in .macos/Lost companions; %d that said nothing, deleted\n", w + 1, aside, gone);
+    free(w);
+    return 0;
+}
 static void share(void) {
     static char now[PP_NFS_VOLUMES][PATH_MAX + 8];
     char beside[PATH_MAX + 8], want[PATH_MAX + 8];
@@ -275,8 +289,7 @@ static void share(void) {
             fputs("What Mac OS X keeps about the files of your shared folders (types, labels,\nicons, places of the windows), when it must not go in the folders themselves.\n"
                   "Your files are not here. Without this folder, only those details are lost.\n", f), fclose(f);
     }
-    snprintf(want, sizeof want, "%s ; %s ; %u MB", strcmp(pp_setting("jit", "true"), "false") ? "JIT" : "interpreter", pp_setting("cpu", "7447a"), ram_mb());
-    pp_computer(pp_nfs_about, want);
+    describe();
     for (int i = 0; i < PP_NFS_VOLUMES; i++) {
         const char *path = pp_setting(shared(i, ""), "");
         int all = yes(shared(i, "all"));
@@ -287,6 +300,11 @@ static void share(void) {
         int e = pp_nfs_open(i, *path ? path : NULL, all, beside);
         if (e)
             fprintf(stderr, "folder %s: %s\n", path, strerror(e)), pp_nfs_open(i, NULL, 0, beside);
+        else if (*path) {
+            char *what = malloc(strlen(path) + 2);
+            *what = all ? 'a' : 'c', strcpy(what + 1, path);
+            SDL_DetachThread(SDL_CreateThread(tidy, "folder tidied", what));
+        }
         pp_tools_mount();
     }
 }
@@ -375,8 +393,8 @@ int pp_dropped(const char *path, int (*insert)(const char *, int)) {
 
 /* A copy of log.txt goes to the folder "debug" of a shared folder, where there is one, beside the journals of the Mac's own programs:
  * PPlogp6-pro13tde12260837.txt: version, computer, month, day, hour and minute of the start; 31 characters at most, for Mac OS 9.
- * When the session ends; at the next start, if it could not. */
-static void log_to_debug(const char *log) {
+ * At each start, what is known then; whole when the session ends (over), or at the next start if it could not. */
+static void log_to_debug(const char *log, int over) {
     static const char done[] = "log: copied to ";
     char version[8], machine[12], when[9], to[PATH_MAX + 64];
     struct stat st;
@@ -384,8 +402,8 @@ static void log_to_debug(const char *log) {
     FILE *f = fopen(log, "rb"), *out = NULL;
     char *text = f && !fstat(fileno(f), &st) ? calloc(1, (size_t)st.st_size + 1) : NULL;
     size_t n = text ? fread(text, 1, (size_t)st.st_size, f) : 0;
-    char *m = n ? strstr(text, " ; machine ") : NULL, *t = n ? strstr(text, "\nstarted ") : NULL;
-    if (m && !strstr(n > 600 ? text + n - 600 : text, done) && sscanf(text, "Ptolemy-Ports %7s", version) == 1 && sscanf(m, " ; machine %11s", machine) == 1) {
+    char *h = n ? strstr(text, "Ptolemy-Ports p") : NULL, *m = h ? strstr(h, " ; machine ") : NULL, *t = n ? strstr(text, "\nstarted ") : NULL;
+    if (m && !strstr(n > 600 ? text + n - 600 : text, done) && sscanf(h, "Ptolemy-Ports %7s", version) == 1 && sscanf(m, " ; machine %11s", machine) == 1) {
         if (!t || sscanf(t, "\nstarted %8s", when) != 1) /* p5 and before */
             strftime(when, sizeof when, "%m%d%H%M", localtime(&st.st_mtime));
         for (int i = 0; !out && i < PP_NFS_VOLUMES; i++) {
@@ -393,7 +411,9 @@ static void log_to_debug(const char *log) {
             out = fopen(to, "wb"); /* no folder debug: no */
         }
         if (out)
-            fwrite(text, 1, n, out), fclose(out), fprintf(stderr, "%s%s\n", done, to);
+            fwrite(text, 1, n, out), fclose(out);
+        if (out && over)
+            fprintf(stderr, "%s%s\n", done, to);
     }
     free(text);
     if (f)
@@ -442,7 +462,7 @@ int main(int argc, char **argv) {
 #endif
     static char rom[PATH_MAX], nvram[PATH_MAX + 16], tools[PATH_MAX + 32], tools_disc[PATH_MAX], log[PATH_MAX + 16], ram[16];
     snprintf(log, sizeof log, "%slog.txt", folder);
-    log_to_debug(log); /* that of a session that was killed */
+    log_to_debug(log, 1); /* that of a session that was killed */
 #ifdef _WIN32 /* started from its icon, the program has no standard error, and Windows' C library then calls it a terminal: no log until p7 */
     if (!freopen(log, "w", stderr))
         (void)!freopen("NUL", "w", stderr); /* a folder that cannot be written */
@@ -471,6 +491,14 @@ int main(int argc, char **argv) {
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
     setenv("PP_CORES", pp_setting("cores", "auto"), anew); /* cores.c */
     setenv("PT_PROFILE", yes("jitcounters") ? "1" : "0", anew); /* what the translator does, in log.txt (translator.c) */
+
+    describe(); /* before anything else: log_to_debug() looks for this line */
+    char now[16];
+    time_t began = time(NULL);
+    strftime(now, sizeof now, "%m%d%H%M", localtime(&began));
+    fprintf(stderr, "%s\nstarted %s\nsettings: %s\n", pp_nfs_about, now, settings);
+    log_host();
+    log_to_debug(log, 0);
 
     char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(pp_setting("cpu", "7447a"));
     static char *a[40];
@@ -511,23 +539,16 @@ int main(int argc, char **argv) {
 #ifdef PP_M4
     ADD("--vram-mb"), ADD("128");
 #endif
-    char now[16];
-    time_t began = time(NULL);
-    strftime(now, sizeof now, "%m%d%H%M", localtime(&began));
-    fprintf(stderr, "%s\nstarted %s\nsettings: %s\n", pp_nfs_about, now, settings);
-    log_host();
     pp_on_full = disk_is_full;
     pp_history_start(disk, (unsigned)atoi(pp_setting("history", "10")));
     setenv("PP_NOGUI", "1", 1); /* when it starts itself again: here below, and for a Restart (machine.c) */
     setenv("PP_SETTINGS", "1", 1);
     int code = pt_engine_main(n, a);
-#ifdef __x86_64__
-    pp_counters_end();
-#endif
+    pp_threads_end();
     static char self[PATH_MAX];
     uint32_t size = sizeof self;
     pp_cores_free();
-    log_to_debug(log);
+    log_to_debug(log, 1);
     if (again && !_NSGetExecutablePath(self, &size))
         execv(self, (char *[]){self, NULL});
     return code;

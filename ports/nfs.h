@@ -18,6 +18,7 @@ extern "C" {
 #endif
 int pp_companion_matters(const char *file, const char *its); /* this "._" file holds what would be lost without it */
 int pp_companion_whole(const char *file);                    /* all that its beginning announces is in it */
+int pp_companion_tidy(const char *top, int clean, long long later, int *gone); /* those that serve nothing: how many were put aside; later: seconds, for the tests */
 void pp_companion_make(const char *file, int hidden);        /* the volume's "._.": an icon of its own; hidden: a text not to be seen */
 void pp_computer(char line[201], const char *settings); /* computer.cpp: this program, this computer, these settings */
 #ifdef __cplusplus

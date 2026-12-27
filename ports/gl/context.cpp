@@ -5,6 +5,9 @@
 #include "context.h"
 #include "renderer.h"
 #include <SDL.h>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 extern "C" {
 #include "executor.h"
 }
@@ -18,16 +21,74 @@ static GLuint program, rows, pointer, curves;
 static GLint size_at, pointer_at;
 static float pointer_w, pointer_h, curves_on;
 
+/* With the setting jitcounters: what the card's thread spends in each function of OpenGL, for log.txt (pp_gl_spent). */
+enum {
+#define F(name) at_##name,
+	PP_GL_NAMES(F) PP_GL_MAYBE(F) FUNCTIONS
+#undef F
+};
+static struct Spent {
+	const char *its;
+	uint64_t n, ns, longest;
+} spent[FUNCTIONS];
+static SDL_threadID card_thread;
+template <int I, class F> struct Watched;
+template <int I, class R, class... A> struct Watched<I, R (*)(A...)> {
+	static inline R (*real)(A...);
+	struct Clock {
+		const std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
+		~Clock()
+		{
+			const uint64_t ns = (uint64_t)(std::chrono::steady_clock::now() - from).count();
+			if (SDL_ThreadID() == card_thread)
+				spent[I].n++, spent[I].ns += ns, spent[I].longest = std::max(spent[I].longest, ns);
+		}
+	};
+	static R call(A... a) { Clock clock; return real(a...); }
+};
 static bool names() // every function, or none
 {
 	bool all = true;
+	const char *watch = getenv("PT_PROFILE");
 #define F(name) all &= (gl.name = (decltype(gl.name))SDL_GL_GetProcAddress("gl" #name)) != NULL;
 	PP_GL_NAMES(F)
 #undef F
 #define F(name) gl.name = SDL_GL_ExtensionSupported("GL_ARB_buffer_storage") ? (decltype(gl.name))SDL_GL_GetProcAddress("gl" #name) : NULL;
 	PP_GL_MAYBE(F)
 #undef F
+	if (watch && *watch == '1') {
+#define F(name) \
+	spent[at_##name].its = #name; \
+	if (gl.name) \
+		Watched<at_##name, decltype(gl.name)>::real = gl.name, gl.name = Watched<at_##name, decltype(gl.name)>::call;
+		PP_GL_NAMES(F) PP_GL_MAYBE(F)
+#undef F
+	}
 	return all;
+}
+std::atomic<uint64_t> pp_gl_asked, pp_gl_waited; // render_owner.h: on()
+void pp_gl_spent(void)
+{
+	static Spent before[FUNCTIONS];
+	Spent now[FUNCTIONS];
+	uint64_t all = 0;
+	std::string line;
+	for (int i = 0; i < FUNCTIONS; i++) {
+		now[i] = {spent[i].its, spent[i].n - before[i].n, spent[i].ns - before[i].ns, spent[i].longest};
+		before[i] = spent[i], spent[i].longest = 0, all += now[i].ns;
+	}
+	std::sort(now, now + FUNCTIONS, [](const Spent &a, const Spent &b) { return a.ns > b.ns; });
+	char text[120];
+	for (int i = 0; i < 6 && now[i].ns >= 1000000; i++) {
+		snprintf(text, sizeof text, ", %s %.0f (%llu times, longest %.1f)", now[i].its, now[i].ns / 1e6, (unsigned long long)now[i].n, now[i].longest / 1e6);
+		line += text;
+	}
+	const uint64_t asked = pp_gl_asked, waited = pp_gl_waited;
+	static uint64_t was_asked, was_waited;
+	if (all >= 1000000)
+		fprintf(stderr, "card: asked %llu times, waited for %.0f ms; in OpenGL's functions %.0f ms%s\n", (unsigned long long)(asked - was_asked),
+			(waited - was_waited) / 1e6, all / 1e6, line.c_str());
+	was_asked = asked, was_waited = waited;
 }
 static GLuint compile(GLenum kind, const std::string &text, std::string &why)
 {
@@ -244,7 +305,11 @@ void pp_gl_close(void)
 	SDL_GL_DeleteContext(view.context);
 }
 MTLDevice_p MTLCreateSystemDefaultDevice(void) { return card.context ? &card : NULL; }
-bool pp_gl_current(MTLDevice_p d) { return d && !SDL_GL_MakeCurrent(d->window, d->context); }
+bool pp_gl_current(MTLDevice_p d)
+{
+	card_thread = SDL_ThreadID();
+	return d && !SDL_GL_MakeCurrent(d->window, d->context);
+}
 // The settings window draws with a context of its own, and leaves this thread without any: every call would be lost without a word
 void pp_gl_mine(void)
 {

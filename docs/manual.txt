@@ -62,9 +62,8 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
   ports/lab/tiger.sh DISK FOLDER        Tiger's desktop, in pictures
   ports/lab/banc-commun/banc.sh SSS     the bench common with SSS and the
                                         probe against the real G4
-  make -C ports B=/tmp/prof CFLAGS="-DPP_PROF -g"    with ports/lab/prof.py:
-                                        where the time goes, C and Tiger; with
-                                        PP_PROF_ALL=1, profthr.py: each thread
+  ports/lab/prof.py LOG PROGRAM TIGER   names the places of a log's lines
+                                        "profile:", in C and in Tiger
   ports/lab/guest/run.sh FILE.c         a bare PowerPC program of ours, run
                                         in Tiger with Tiger's own functions
   PP_NOGUI=1 (environment): no settings window. PP_SOFT_FMA=1: multiply-add
@@ -402,6 +401,14 @@ Shared folders (p3, several since p5; settings "extfs", "extfs2"...): an
   accents apart in the Mac, in one here (marks.h). Not there: file locks,
   links. A Finder window shows what the computer added when it is clicked.
   Would also answer upstream's request 26.
+  "._x" whose x is gone (deleted on this side, or on another computer of
+  Dropbox): at each start, in every shared folder and the folders in it,
+  SSS's rules and SSS's place, extfs_tidy of its r78 to r82 (companion.cpp,
+  pp_companion_tidy): alone here for a week, it goes to .macos/Lost
+  companions as "x.appledouble"; nothing is deleted but a companion that
+  says nothing beside its file, in a folder "for Dropbox". Asked by
+  Coordination on 27 Dec; SSS's r83 does it at its start too: compare when
+  it is there.
 
 Windows' clock (p8; compat/win/events.c). A wait with a limit ends there at a
   whole millisecond, or one later: the G4's alarms too. The engine's events
@@ -672,6 +679,19 @@ seconds, each number since the line before:
   sync_ms, interp_ms: where the time went.
 At the end of the session: the sums, and the twenty instructions most often
 left to the interpreter (op, xo as in the PowerPC books).
+Linux, with the same setting (threads.c, gl/context.cpp), every ten seconds:
+  threads: each thread's share of a processor, how often it ran; places:
+  where each G4 was, looked at every 4 ms of its own time (a PowerPC block,
+  u in a program; +place in our C; library+place); card: how often its
+  thread was asked for an answer, the wait, the time in OpenGL's functions.
+  At the end, "profile:", the 80 first places of each G4 and of the card's
+  two threads; ports/lab/prof.py names them. Until 27 Dec "at" noted where
+  the Mac was when its alarm rang: that is where interrupts end, not where
+  the time goes.
+The log is copied to the folder "debug" of a shared folder at each start (its
+  first lines), then whole when the session ends, or at the next start if it
+  could not (main.c). p8's first trial forgot it when a line came before the
+  version's: the Tools' disc, offered at once at every second start.
 
 TIGER'S SETTINGS (lab, 26 Dec, one at a time on a copy of Tiger-installed,
 3 starts each; without a change: desktop 14.8 s, 5.7 s of processor in the

@@ -63,34 +63,13 @@ static inline void pp_rdtsc(X64Buf *b, int32_t tsc_base) {
 #define x64_rdtsc(b) pp_rdtsc(b, SHARED_OFF(tsc_base))
 /* 256 MB of translated code are kept, not 512: Tiger starts as fast, and the rest stays with the computer. (128 MB: its
  * desktop takes half as long again.) Full, all of it is dropped and made again as needed. */
-#ifdef PP_PROF
-static void prof_thread(void);
-#else
-#define prof_thread() (void)0
-#endif
-#define x64_buf_init(buf, mem, size) (x64_buf_init(buf, mem, (size) / 2), find_fma(buf), prof_thread())
+#define x64_buf_init(buf, mem, size) (x64_buf_init(buf, mem, (size) / 2), find_fma(buf))
 /* What the translated code leaves to the interpreter: first our quicker way. */
 #include "special.h"
 #define ppc_altivec(c, in) (pp_vector(c, in) || ppc_altivec(c, in))
 #define interp_step pp_step
 #define PP_LEAVE pp_leave
 #include "waits.h"
-/* Where the Mac is when its alarm rings, each block looks before it runs: a profile that costs nothing. For the counters below. */
-static struct {
-    uint32_t pc, n, before; /* 64 bytes of code; bit 0: a program's, not the system's */
-} pp_places[4096];
-static int fallback_prof_on;
-static void pp_irq(CPU *c) {
-    uint32_t key = (c->pc & ~63u) | !!(c->msr & MSR_PR), i = (key ^ key >> 14) * 0x9E3779B1u >> 20;
-    if (fallback_prof_on && c->pc >= 0x1000) { /* under: where interrupts begin */
-        for (int k = 0; k < 16 && pp_places[i].n && pp_places[i].pc != key; k++)
-            i = (i + 1) & 4095;
-        if (!pp_places[i].n || pp_places[i].pc == key)
-            pp_places[i].pc = key, pp_places[i].n++;
-    }
-    ppc_irq(c);
-}
-#define ppc_irq pp_irq
 #include "../epicycle/jit_x86_64.c"
 static void pp_emptied(uint32_t page) { /* special.h */
     uint32_t killed = 0;
@@ -102,34 +81,26 @@ static void pp_emptied(uint32_t page) { /* special.h */
     pthread_mutex_unlock(&jit_compile_lock);
     pt_smp_start_world();
 }
+/* For threads.c: the PowerPC block that a place of the translated code is from; bit 0: a program's, not the system's. */
+int pp_guest_at(uint64_t place, uint32_t *pc) {
+    const uint8_t *at = (const uint8_t *)(uintptr_t)place;
+    if (!code_start || at < code_start || at >= code_buf.end)
+        return 0;
+    uint32_t lo = 0, hi = nblk; /* blocks lie in the order they were made */
+    while (lo < hi) {
+        uint32_t m = (lo + hi) / 2;
+        if ((const uint8_t *)blk_meta[m].code <= at)
+            lo = m + 1;
+        else
+            hi = m;
+    }
+    const CPU *c = cpu_states[pt_smp_self()].cpu;
+    *pc = (lo ? blk_meta[lo - 1].pc : 0) | (c && c->msr & MSR_PR);
+    return 1;
+}
 /* The setting "jitcounters" (PT_PROFILE): what the translator did since the last time, a line in log.txt. It came back to C for
  * the reasons link to burst; miss: a page looked for; all to l1: what was forgotten (pp_forgot). The sums, and the instructions
- * left to the interpreter, come at the end: pt_x64_jit_stats(). at: where the Mac was most, in %, u for a program. */
-static int pp_most(char *to, size_t room, unsigned how_many, int all) { /* where the Mac was most, in % of the times it was seen */
-    uint32_t sum = 0;
-    int n = 0;
-#define SEEN(i) (pp_places[i].n - (all ? 0 : pp_places[i].before))
-    for (int i = 0; i < 4096; i++)
-        sum += SEEN(i);
-    for (uint32_t last = UINT32_MAX, at = 4096; how_many--;) {
-        uint32_t best = 4096;
-        for (uint32_t i = 0; i < 4096; i++)
-            if (SEEN(i) && (SEEN(i) < last || (SEEN(i) == last && i > at)) && (best == 4096 || SEEN(i) > SEEN(best)))
-                best = i;
-        if (best == 4096 || n + 40 > (int)room)
-            break;
-        n += snprintf(to + n, room - (size_t)n, " %08x%s:%.1f", pp_places[best].pc & ~1u, pp_places[best].pc & 1 ? "u" : "", 100.0 * SEEN(best) / sum);
-        last = SEEN(best), at = best;
-    }
-    for (int i = 0; i < 4096 && !all; i++)
-        pp_places[i].before = pp_places[i].n;
-    return n;
-}
-void pp_counters_end(void) {
-    char line[1024] = "";
-    if (fallback_prof_on && pp_most(line, sizeof line, 40, 1))
-        fprintf(stderr, "counters, where the Mac was most, in %% (u: in a program):%s\n", line);
-}
+ * left to the interpreter, come at the end: pt_x64_jit_stats(). Where the Mac was: threads.c. */
 void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns, uint64_t gap_ns) {
     static const char *const name[] = {"blocks", "link", "ind", "interp", "fault", "budget", "so", "burst", "compiled", "killed", "kept", "flushes",
                                        "miss", "all", "wiped", "segments", "tlbie", "l1", "services", "naps", "asleep_ms", "code_ms", "compile_ms", "sync_ms", "interp_ms"};
@@ -149,10 +120,5 @@ void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns, uint64_t 
         n += snprintf(line + n, sizeof line - (size_t)n, " %s=%llu", name[i], (unsigned long long)(now[i] - before[i]));
         before[i] = now[i];
     }
-    n += snprintf(line + n, sizeof line - (size_t)n, " gap_ms=%llu at", (unsigned long long)(gap_ns / 1000000));
-    pp_most(line + n, sizeof line - (size_t)n, 5, 0);
-    fprintf(stderr, "%s\n", line);
+    fprintf(stderr, "%s gap_ms=%llu\n", line, (unsigned long long)(gap_ns / 1000000));
 }
-#ifdef PP_PROF
-#include "lab/prof.h"
-#endif

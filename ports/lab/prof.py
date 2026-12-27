@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""prof.py SAMPLES PROGRAM TIGER [N]: names what prof.h has measured. TIGER: a folder with Tiger's files under their paths
-("Macintosh HD" as 7z takes it out of the disk). Its libraries have fixed addresses, so a pc names its function."""
+"""prof.py LOG PROGRAM TIGER [N]: names the places of a log.txt's lines "profile:" (ports/threads.c; setting jitcounters). PROGRAM: the same one,
+not stripped. TIGER: a folder with Tiger's files under their paths ("Macintosh HD" as 7z takes it out of the disk): its libraries have
+fixed addresses, so a place names its function."""
 import bisect, collections, os, pickle, struct, subprocess, sys
 
 
@@ -51,40 +52,31 @@ def tiger(root):
     return rows
 
 
-data = open(sys.argv[1], 'rb').read()
-host = []
-for l in open(sys.argv[1] + '.maps'):
-    f = l.split()
-    a, b = (int(x, 16) for x in f[0].split('-'))
-    if f[2] == '00000000' and len(f) > 5 and f[5][0] == '/': # the first piece of a file: its symbols count from here
-        tool = ['nm', '-n'] if os.path.basename(f[5]) == 'ptolemy-ports' else ['nm', '-nD']
-        here = sys.argv[2] if tool[1] == '-n' else f[5]
-        tag = '' if tool[1] == '-n' else ' [' + os.path.basename(f[5]) + ']'
-        host += [(a + x, s.split('@')[0] + tag) for x, s in nm(tool, here)]
-    if len(f) > 5 and f[5] == '[vdso]':
-        host += [(a, 'the clock [vdso]'), (b, '?')]
-host.sort()
+host = sorted(nm(['nm', '-n'], sys.argv[2]))
 guest = tiger(sys.argv[3])
-top = int(sys.argv[4]) if len(sys.argv) > 4 else 30
+top = int(sys.argv[4]) if len(sys.argv) > 4 else 40
 ha, ga = [r[0] for r in host], [r[0] for r in guest]
-kinds, names, images = collections.Counter(), collections.Counter(), collections.Counter()
-n = len(data) // 24
-for i in range(n):
-    rip, pc, msr, tid, off = struct.unpack_from('<QIIII', data, i * 24)
-    user = msr >> 14 & 1
+
+
+def named(at): # as threads.c writes a place
+    lib, plus, x = at.rpartition('+')
+    if plus:
+        k = bisect.bisect_right(ha, int(x, 16)) - 1
+        return at if lib or k < 0 else f'C: {host[k][1]}'
+    user, pc = at.endswith('u'), int(at.rstrip('u'), 16)
     k = bisect.bisect_right(ga, pc) - 1
     where = guest[k] if k >= 0 and (user or pc < 0x600000) and pc - guest[k][0] < 0x20000 else None
-    label = f'{where[1]} [{where[2]}]' if where else f'{"user" if user else "kernel"} {pc >> 12:05x}xxx'
-    if rip:
-        h = bisect.bisect_right(ha, rip) - 1
-        f = host[h][1] if h >= 0 else '?'
-        kinds['C: ' + f] += 1
-    else:
-        kinds['translated code'] += 1
-        names[label] += 1
-        images[where[2] if where else label.split()[0]] += 1
-print(f'{n} samples')
-for title, c in ('PROGRAM', kinds), ('TIGER, by file', images), ('TIGER, by function', names):
-    print(title)
-    for k, v in c.most_common(top):
-        print(f'  {100 * v / max(n, 1):5.1f} %  {k}')
+    return f'{where[1]} [{where[2]}]' if where else f'{"program" if user else "kernel"} {pc >> 12:05x}xxx'
+
+
+for line in open(sys.argv[1], errors='replace'):
+    if not line.startswith('profile: '):
+        continue
+    title, _, places = line.strip().partition(' code: ')
+    sums = collections.Counter()
+    for p in places.split():
+        at, _, part = p.rpartition(':')
+        sums[named(at)] += float(part)
+    print(title, 'code')
+    for k, v in sums.most_common(top):
+        print(f'  {v:5.1f} %  {k}')

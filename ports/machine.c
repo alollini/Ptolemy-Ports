@@ -139,7 +139,9 @@ static void timer_here(int k) { /* by the thread that it interrupts */
         return;
     struct sigevent e = {.sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGRTMIN + 4, .sigev_value.sival_int = k};
     e._sigev_un._tid = (pid_t)syscall(SYS_gettid);
-    sigaction(SIGRTMIN + 4, &(struct sigaction){.sa_sigaction = on_ring, .sa_flags = SA_RESTART | SA_SIGINFO}, NULL);
+    struct sigaction ring = {.sa_sigaction = on_ring, .sa_flags = SA_RESTART | SA_SIGINFO};
+    sigaddset(&ring.sa_mask, SIGRTMIN + 6); /* threads.c looks after it, where the thread was */
+    sigaction(SIGRTMIN + 4, &ring, NULL);
     if (timer_create(CLOCK_MONOTONIC, &e, &own[k].timer))
         fatal("the G4's timer");
     own[k].there = 1;
@@ -373,8 +375,12 @@ static void pp_service(PtDevices *d, uint64_t now) {
 #endif
     if (counted()) {
         pp_seen();
-        if (now - line >= 10000000000)
+        if (now - line >= 10000000000) {
             line = now, pp_counters(services, naps, asleep_ns, gap), pp_threads(), gap = 0;
+#ifndef PP_M4
+            pp_gl_spent();
+#endif
+        }
     }
     PtOhci *o = &d->usb;
     PtBlock *old = NULL;

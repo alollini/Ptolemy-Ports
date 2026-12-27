@@ -204,12 +204,12 @@ static void offer_disc(int there, int now) {
     static Uint32 from;
     char answer[1024];
     const char *lab = getenv("PP_TOOLS_AFTER"); /* seconds */
-    from = from ? from : SDL_GetTicks() | 1;
+    from = from ? from : SDL_GetTicks() + 1; /* 1 more than now: the difference has a sign (p8 before 27 Dec: the disc came at once) */
     if (there && state == 1 && pp_media_state(2) == PP_MEDIA_THERE && tries++ < 3) /* just installed, its Terminal holds it: until the next start */
         ask(1, (const char *[]){"/usr/sbin/diskutil", "eject", "/Volumes/ptolemytools"}, 3, 30, answer);
     else if (there)
         state = 2;
-    else if (!state && *disc && (now || SDL_GetTicks() - from > (lab ? (Uint32)atoi(lab) : 150u) * 1000) && pp_media_state(2) == PP_MEDIA_NONE &&
+    else if (!state && *disc && (now || (Sint32)(SDL_GetTicks() - from) > (lab ? atoi(lab) : 150) * 1000) && pp_media_state(2) == PP_MEDIA_NONE &&
              !pp_media(disc, 2, 0)) {
         state = 1;
         fprintf(stderr, "Ptolemy Tools do not answer: their disc is on the Mac's desktop\n");
