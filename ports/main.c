@@ -467,6 +467,7 @@ int main(int argc, char **argv) {
     setenv("PP_MONITOR", pp_setting("monitor", "0"), 0); /* machine.c */
 #endif
     setenv("PT_CPUS", pp_setting("cpus", "1"), anew);
+    setenv("PT_WEB", strcmp(pp_setting("webgate", "true"), "true") ? "0" : "1", anew); /* the secure web for Safari: web.c, upstream's own on Apple silicon */
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
     setenv("PP_CORES", pp_setting("cores", "auto"), anew); /* cores.c */
     setenv("PT_PROFILE", yes("jitcounters") ? "1" : "0", anew); /* what the translator does, in log.txt (translator.c) */

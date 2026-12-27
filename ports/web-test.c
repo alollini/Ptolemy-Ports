@@ -13,7 +13,6 @@
 #include <unistd.h>
 static _Atomic int asked;
 static char last[4096], sent[256]; /* method, address, lines; the body */
-const char *pp_setting(const char *name, const char *otherwise) { return (void)name, otherwise; }
 int hw_sys_ouvrir(void) { return 1; }
 const char *hw_sys_nom(void) { return "a test"; }
 void hw_sys_annuler(int32_t no) { (void)no; }

@@ -8,7 +8,6 @@
  *   Plain HTTP only where there is no HTTPS: the local network, or a site that never answered on 443. A bad certificate is said,
  *   never passed over. */
 #include "hote_web/hote_web.h"
-#include "settings.h"
 #include "web.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -482,7 +481,7 @@ uint16_t pt_web_start(void) {
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     socklen_t n = sizeof a;
     pthread_t t;
-    if (strcmp(pp_setting("webgate", "true"), "true") || !hw_sys_ouvrir())
+    if (!hw_sys_ouvrir())
         return 0;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0)
