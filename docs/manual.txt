@@ -733,6 +733,51 @@ badly, its small caches (32 KB of code, 256 KB), or its table of pages (8
 places for code in pages of 2 MB, which Debian gives by itself). The line
 "processor:" of the log was made to choose between them. A stwcx. with more
 than one G4: 20 ns there, 15 here, 2.6 with one G4.
+  THE ANSWER (his log of the evening, third trial): it waits for CODE, not for
+data, nor the card (18 % busy). Share of the G4's time spent waiting for
+code, instructions a cycle: Xbench's OpenGL 48 to 50 %, 0.65; Tiger's start 30
+to 37 %; Gaia's calculation 10 %, 2.1. A picture of Xbench goes through some
+500 KB of translated code, with room for 32.
+CODE A THIRD SMALLER (27 Dec, evening; fourth trial). Bytes for each PowerPC
+instruction in Xbench's OpenGL: 64 -> 44; half of its time is spent in 95 KB
+of code instead of 483. How (jit_x86_64.c):
+  - a load or store looked for its page with 48 bytes and three loads (is
+    this entry that page's? of this space?). Now one table for each address
+    space, a place for each page of the 4 GB, reserved and hardly touched:
+    25 bytes, one load, nothing to compare (SpaceEntry, emit_host_page). A
+    change of program changes the table, nothing is forgotten. An odd address
+    falls by itself in an empty room behind the table (not on Windows, which
+    counts what is reserved as used). Sixteen spaces are kept, 16 MB each:
+    64 gave nothing more;
+  - what rarely runs (slow accesses, unusual numbers, jumps not taken) lies
+    apart: 2/5 of the buffer for what runs, 3/5 for the rest (x64_aside);
+  - the slow way of an access: one routine for all, not 60 bytes each
+    (slow_fn); mfcr and mtcrf: 500 bytes -> 5 (mfcr_fn, mtcrf_fn);
+  - FPSCR (inexact already said, round to nearest) asked once a block, not
+    at each operation (fp_usual); registers and tables reached by one byte
+    of distance (CPU_BIAS, SHARED_BIAS); no count of blocks: only "irq" is
+    asked. So who uses the engine must raise irq 50 times a second.
+  Tiger's start, one G4, lab: 13 to 15.7 s -> 12.1 to 12.9; Classic's 7.7 to
+  9.6 -> 5.7 to 7.0. The lab has 64 KB of room and shows little of it: the
+  gain on the Mac Pro is to be seen (3D: 20 to 25 pictures a second hoped,
+  50 %).
+CLASSIC'S 68k, 6 TO 30 TIMES TOO SLOW (SSS's and Gaia's lines; found on 27
+Dec, 95 %). When code dies (Tiger empties a page and reads another, Classic
+moves its own), the jumps that went straight to it were turned to "leave",
+and stayed so for ever: from then on each passage left the translated code,
+250 ns. The 68k emulator's loop is one such place, and its speed changed
+from one start to the next: calls 77 to 649 million a second, now 655 to 720
+at each start; tables read 32 to 49, now 940 to 1,050; his Mac Pro had 22
+and 13. Now each block keeps the list of the jumps to it (jump_tab,
+free_jump): they are set back as they were, and linked again. Found with
+ports/lab's loops 17 to 20 and a 68k program of the lab (V68).
+  With it: XER[SO] without leaving (exit_so_fn), an instruction for the
+interpreter without going through all of C (straight_on), a word of operation
+6 (a host's call): 67 -> 18 ns.
+Gaia's complete bench, one G4, lab, before and after these: most lines 10 to
+47 % faster (files, QuickDraw in 2 to 8 bits, BlockMove, loads, stores, fadd,
+fmul). Slower: additions of denormals (33 -> 49 ns), fmadd and fmsub alone (8
+to 17 %, 0.3 ns).
 3D SLOW UNTIL THE MOUSE MOVES (Alex's Mac Pro 2013, driver radeon; p6, p7).
 Xbench's OpenGL: 4.4 pictures a second, 12.6 while the mouse moves, 50 in the
 lab without any card. Cause found on 27 Dec, in the sources (90 %; to be seen
@@ -818,11 +863,10 @@ PP_MEND=0: both as Apple left them.
 of nothing in the middle of the start (13.12.56 to 13.13.26: syslogd,
 DirectoryService and the second lookupd come only after it; all four G4s
 have their ticks). To catch it: ports/lab/guest.py at 24 s.
-Tried, not kept: the check of the Mac's page, 50 bytes at each load and
-store, as a routine that is called (11 bytes), for processors with small
-caches. In the lab, whose caches are large, calculation and Quartz 10 %
-slower, Tiger's start 7 %. Again if "processor:" says that the Mac Pro waits
-for code; better still, one check for several loads from the same register.
+Tried, not kept: the check of the Mac's page as a routine that is called (11
+bytes): calculation and Quartz 10 % slower. The table for each space
+(above) is better. Left to try: one check for several loads from the same
+register.
 CLASSIC'S COMPONENTS (27 Dec, lab, Alex's 9.2.2: he asked which, and which
 versions). What Classic takes from Tiger, whole and in the user's language:
 Classic Startup.app/Contents/Resources/UniversalForks/X (data and common
@@ -878,8 +922,11 @@ fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
 - One table of pages for the kernel with translation, without it, and for
   programs: at each interrupt and system call Tiger's kernel reads the same
   addresses both ways, and one took the place of the other: 8 pages looked
-  for in one passage of Classic. Three tables now, chosen when the block is
-  made; a tlbie clears the entries that were filled, not all of its set.
+  for in one passage of Classic. Three tables from p5; since p8's fourth
+  trial one for each set of segments, chosen when they change (section 8).
+- A tlbie made the translator look again at all code of 64 pages; it now
+  forgets those of the page, and only if they are translated
+  (code_forget_locked).
 - cvtsd2ss and cvtss2sd keep the rest of their register, so wait for what
   was last computed in it: each single operation waited for the one before.
   A movaps first (p5).
@@ -1114,6 +1161,11 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-27  p8, fourth trial, after Alex's log of the third: the Mac Pro
+            waits for code in 3D: code a third smaller, one table of pages for
+            each address space; Classic's 68k at full speed at every start
+            (jumps to code that has changed are linked again); operation 6
+            never to the interpreter (SSS's REQUEST 3).
 2026-12-27  p8, third trial: two faults of Tiger's kernel with several G4s
             mended in memory (its end took 100 s, its start 86 s more, now
             and then); memory by pages of 2 MB; an icbi stops the other G4s

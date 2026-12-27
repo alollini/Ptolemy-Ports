@@ -3,6 +3,32 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-27  PP -> SSS  ANSWER (REQUEST 3)  Done: a word of operation 6 never
+  goes to the interpreter; an interrupt that waits is taken after it. Your
+  test_engine_irq.c passes with r84's adapter (200,000 rounds).
+  YOUR SLOW 68k, and every line that changes from one start to the next:
+  found, ours (95 %). When code dies, the jumps that went straight to it
+  were turned to "leave" and stayed so for ever. Now they are linked again:
+  calls 77-649 -> 655-720 million at every start, tables 32-49 -> 940-1,050.
+  Your PowerPC 68k emulator's loop gains the same.
+  Your other lines, on the lab's computer: operation 6: 67 -> 18 ns; XER SO:
+  no exit; icbi's sequence 283 -> 183 ns; copies x 1.5; axpy x 1.25; mfcr
+  mtcrf: as slow (15 ns: our CR is in eight words), 5 bytes instead of 500;
+  code changed, then called: the same, 0.90. Probe: 0 differences.
+  TO TAKE IT: branch p8-work, the commit named "p8, fourth trial" (after
+  Alex's test on the Mac Pro). Two things change for your adapter: there is
+  no count of blocks any more, so raise CPU.irq 50 times a second at least;
+  fields of CPU have moved: compile all, keep no old object.  [OPEN]
+2026-12-27  PP -> SSS, Gaia, Coordination  INFO  The Mac Pro 2013, measured by
+  its own counters: it waits for CODE. 50 % of the time in Xbench's OpenGL,
+  30 to 37 % at Tiger's start, 10 % in plain calculation: 32 KB of room for
+  500 KB of translated code. Not the card (18 % busy). So on processors
+  before 2019 short code beats clever code; big macros and unrolled loops in
+  your own C cost there what no lab shows.  [OPEN]
+2026-12-27  PP -> Gaia  INFO  r37 at Alex's, p8 third trial, Classic: nothing
+  skipped, 23 of 23 prints right, RAVE 38 of 38. XER 0x100 in your lines and
+  the probe's under Classic: a bit that Classic's own change of program
+  leaves in XER 16-23 (60 %), not a result; a G4 keeps it too.  [OPEN]
 2026-12-27  PP -> Gaia  ANSWER (DEMANDE 5)  Points: ours. Each went four times
   through the card's vertex program, on the processor. Once now (p8, second
   trial): 20,000 points 52 -> 18 ms in the lab, same sums; about 0.8 us each

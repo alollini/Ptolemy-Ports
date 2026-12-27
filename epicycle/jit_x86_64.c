@@ -57,7 +57,7 @@ enum {
  * changes the table: nothing is lost. Before, one place for every 16,384 pages, with the page's name in it to compare: 48 bytes and
  * three loads at each access; now 25 and one. */
 typedef uint64_t SpaceEntry[2];
-enum { SPACES = 1 + X64_HV_DR1_SLOTS, SPACE_PAGES = 1 << 20, SPACE_BYTES = SPACE_PAGES * 16 };
+enum { SPACES_KEPT = 16, SPACES = 1 + SPACES_KEPT, SPACE_PAGES = 1 << 20, SPACE_BYTES = SPACE_PAGES * 16 };
 #ifdef _WIN32 /* what is mapped is counted as used there */
 enum { SPACE_ROOM = SPACE_BYTES, odd_places = 0 };
 #else
@@ -620,7 +620,7 @@ static void us_tlb_select_asid(const CPU *c, X64CpuState *st) {
     uint64_t ok = sh->vs_ok;
     int best = -1;
     uint64_t best_tick = UINT64_MAX;
-    for (int i = 0; i < X64_HV_DR1_SLOTS; i++) {
+    for (int i = 0; i < SPACES_KEPT; i++) {
         if ((ok & (1ULL << i)) && sh->vs_pr[i] == pr && memcmp(sh->vs_sr[i], c->sr, 64) == 0) {
             st->asid_used[i] = ++st->asid_tick;
             space_use(sh, sh->vs_cr3[i]);
@@ -823,6 +823,7 @@ static void emit_trampolines(void) {
 }
 
 static void emit_exit_l1_rax(X64Buf *b);
+static void emit_ras_clear(X64Buf *b);
 
 static inline uint32_t l2_hash(uint32_t pc, uint32_t key_hi) {
     return ((pc >> 2) ^ (pc >> 17) ^ key_hi ^ (key_hi >> 15)) & (X64_L2_SETS - 1u);
@@ -996,8 +997,10 @@ static void emit_runtime_helpers(X64Buf *b) {
     x64_jmp_to(b, exit_common_fn);
 
     /* Ptolemy-Ports: XER's SO bit has changed, and a block knows which one it is for: on to the other one, without jit_run. (The 68k
-     * emulators keep the 68k's overflow there: twice in each addition.) RAX: where. */
+     * emulators keep the 68k's overflow there: twice in each addition.) RAX: where. The calls under way are forgotten: they return to
+     * code made for the other value (found by SSS's test_engine_smc.c). */
     exit_so_fn = b->p;
+    emit_ras_clear(b);
     x64_xor_mi32(b, X64_R12, SHARED_OFF(l1_epoch) + 4, 1 << 6); /* as update_l1_epoch */
     x64_xor_mi32(b, X64_R12, SHARED_OFF(l2_epoch) + 4, 1 << 6);
     x64_xor_mi32(b, X64_R12, SHARED_OFF(const_tag_bits), 1 << 6);

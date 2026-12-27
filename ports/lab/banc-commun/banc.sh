@@ -40,6 +40,14 @@ for f,t in (('sans','SANS FMA3 (Mac Pro 2013, mini 2012)'),('avec','AVEC FMA3 (M
     for n in noms:
         a,b,c=(st.median(d[f,n,m]) for m in ('sss','pp','commun')); print('%-44s %7.0f %6.0f %7.0f %10.2f %9.2f'%(n,a,b,c,c/a,c/b))
 P
+echo; echo "LES ESSAIS DE SSS (son common_engine.c, notre moteur) : interruptions, code qui change, bit SO"
+A=$K/engine
+for t in irq smc; do		# de tools/kprobe, lus la-bas
+	(cd "$P" && gcc -std=gnu11 -O2 -w -DPP_G4 -include ports/compat/pp_compat.h -Iports/compat -iquote include -iquote epicycle -iquote src -iquote ports -I"$A" \
+	 "$A/common_engine.c" "$H/test_engine_$t.c" ports/translator.c ports/fma-bits.c ports/g4.c ports/nohv.c epicycle/interp.c epicycle/mmu.c epicycle/altivec.c \
+	 -o "$T/essai_$t" -pthread -lm)
+	"$T/essai_$t" 40000 | grep "engine and"
+done
 echo; echo "SONDE 1.4 CONTRE LE VRAI G4 (0 = les memes bits)"
 "$T/o/probe_kpx" > "$T/sonde-sss.txt" 2>/dev/null; "$T/sonde_pp" > "$T/sonde-pp.txt"; "$T/sonde_commun" > "$T/sonde-commun.txt"
 python3 -I "$S/tools/probe/compare.py" "$S/tools/probe/results/G4-7455-867MHz-MDD-MacOS-9.2.2-native-probe1.4.txt" \
