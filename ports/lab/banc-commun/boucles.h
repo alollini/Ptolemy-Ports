@@ -14,17 +14,23 @@ static uint32_t B_(int from, int to, int lk) { return 18u << 26 | ((4 * (to - fr
 #define MTCTR(r) (31u << 26 | (r) << 21 | 0x00090000 | 467 << 1)
 #define MTLR(r) (31u << 26 | (r) << 21 | 0x00080000 | 467 << 1)
 #define BLR 0x4E800020u
+#define SYNC (31u << 26 | 598 << 1)
+#define ISYNC (19u << 26 | 150 << 1)
+#ifndef HOST	/* un appel a l'hote qui ne fait rien : seul le moteur commun en a */
+#define HOST 0x60000000u
+#endif
 #define BDNZ(to) e(BC_(16, 0, nW, to))
-enum { N_LOOPS = 17 };
+enum { N_LOOPS = 21 };
 static const char *const NAMES[N_LOOPS] = {"entiers (mullw addi srwi xor)", "fadd enchaines", "fmul enchaines", "fmadd enchaines",
 	"fmadd independants", "axpy double (lfdu fmadd stfd)", "fmadds enchaines", "vaddfp enchaines", "vmaddfp enchaines",
 	"vmaddfp independants", "vperm enchaines", "copie memoire (lwzu stwu)", "appel et retour (bl addi blr)", "aiguillage facon emulateur 68k",
-	"fmadds independants, simples", "copie memoire (lfd stfd)", "stfd puis lfd, enchaines"};
-/* ce que compte une boucle : instructions PowerPC (ou "instructions 68k" pour la derniere) par tour */
+	"fmadds independants, simples", "copie memoire (lfd stfd)", "stfd puis lfd, enchaines", "mfcr mtcrf, enchaines",
+	"dcbst sync icbi isync, code pareil", "code change puis appele", "appel a l'hote (operation 6)"};
+/* ce que compte une boucle : instructions PowerPC (ou "instructions 68k", appels) par tour */
 static int per_turn[N_LOOPS];
 static int fin_at;	/* indice du mot ou l'arret doit etre place par le moteur */
 /* Registres : r3 source, r4 destination, r9 tours, r13/r14 copies de r3/r4, r15 elements, r24.. emulateur ; TABLE alignee 512 Ko */
-static uint32_t TABLE, PROG68, CODEAT;
+static uint32_t TABLE, PROG68, CODEAT, LINE;
 static uint32_t tab_words[8][2]; static uint16_t prog68[16];
 static void build(int k) {
 	nW = 0; int top;
@@ -61,6 +67,14 @@ static void build(int k) {
 	case 15: e(MTCTR(9)); top = nW; for (int i = 0; i < 4; i++) { e(D_(50, 5, 3, 8 * i)); e(D_(54, 5, 4, 8 * i)); }
 		e(D_(14, 7, 7, 32)); e(M_(21, 7, 7, 0, 18, 31)); e(X_(3, 13, 7, 266)); e(X_(4, 14, 7, 266)); BDNZ(top); per_turn[k] = 13; break;
 	case 16: e(MTCTR(9)); top = nW; for (int i = 0; i < 4; i++) { e(D_(54, 1, 4, 0)); e(D_(50, 1, 4, 0)); } BDNZ(top); per_turn[k] = 9; break;
+	case 17: e(MTCTR(9)); top = nW; for (int i = 0; i < 4; i++) { e(31u << 26 | 5 << 21 | 19 << 1); e(31u << 26 | 5 << 21 | 0xff << 12 | 144 << 1); } BDNZ(top); per_turn[k] = 9; break;
+	/* r28 : une ligne de code a nous, deja executee : li r3,... ; blr */
+	case 18: { e(MTCTR(9)); int over = nW; e(0); e(D_(14, 3, 0, 1)); e(BLR); W[over] = B_(over, nW, 0); LINE = CODEAT + 4 * (over + 1); e(B_(nW, over + 1, 1));
+		top = nW; for (int i = 0; i < 4; i++) { e(X_(0, 0, 28, 54)); e(SYNC); e(X_(0, 0, 28, 982)); e(ISYNC); } BDNZ(top); per_turn[k] = 17; break; }
+	case 19: { e(MTCTR(9)); int over = nW; e(0); while (nW & 15) e(0x60000000); int f = nW; e(D_(14, 3, 0, 1)); e(BLR); while (nW & 15) e(0x60000000); W[over] = B_(over, nW, 0); LINE = CODEAT + 4 * f;
+		e(D_(15, 5, 0, 0x3860)); top = nW; e(D_(14, 7, 7, 1)); e(M_(20, 7, 5, 0, 17, 31)); e(D_(36, 5, 28, 0)); e(X_(0, 0, 28, 54)); e(SYNC); e(X_(0, 0, 28, 982)); e(ISYNC);
+		e(B_(nW, f, 1)); e(X_(8, 8, 3, 266)); BDNZ(top); per_turn[k] = 1; break; }
+	case 20: e(MTCTR(9)); top = nW; for (int i = 0; i < 4; i++) { e(D_(14, 8, 8, 1)); e(HOST); } BDNZ(top); per_turn[k] = 4; break;
 	}
 	fin_at = nW;
 }

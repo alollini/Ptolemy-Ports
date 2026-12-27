@@ -59,7 +59,8 @@ static int pp_leave(uint32_t pc, uint32_t in, const uint8_t *page) {
 }
 /* What the translator leaves to the interpreter, one instruction. The common engine's calls to the host come here too: every word
  * of operation 6 (PowerPC has none), with CPU.pc already at the next instruction and every register in its place. The host may
- * start jit_run again inside: it ends when CPU.halted is set, which the host then clears. */
+ * start jit_run again inside: it ends when CPU.halted is set, which the host then clears. An interrupt that waits is taken after the
+ * word, by jit_run: left to the interpreter, which knows no operation 6, the word was an exception (SSS, 27 Dec). */
 int (*pt_jit_call)(CPU *c, uint32_t instruction);
 /* The system empties a page (dcbz on its first line, without translation) to give it to a program: the code it held goes now. A
  * real G4 keeps 32 KB of code, and has long forgotten it; we keep all, until the system says "this is code" (icbi). Tiger says it
@@ -71,7 +72,7 @@ static int pp_step_two(CPU *c); /* jit_x86_64.c: reservations between two CPUs *
 static int pp_step(CPU *c) {
     uint8_t code[60];
     uint32_t w;
-    if (pt_jit_call && !c->irq && !ppc_peek_insn32(c, c->pc, &w) && w >> 26 == 6) {
+    if (pt_jit_call && !ppc_peek_insn32(c, c->pc, &w) && w >> 26 == 6) {
         c->pc += 4;
         return pt_jit_call(c, w);
     }

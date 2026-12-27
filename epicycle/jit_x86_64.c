@@ -254,8 +254,8 @@ static uint8_t *l2_lookup_fn;
 static uint8_t *ras_clear_fn;
 static uint8_t *exit_fault_fn;
 static uint8_t *exit_interp_fn;
-static uint8_t *exit_budget_fn, *exit_dead_fn;
-static uint8_t *srsw_fn;
+static uint8_t *exit_budget_fn, *exit_dead_fn, *exit_so_fn;
+static uint8_t *srsw_fn, *mfcr_fn, *mtcrf_fn;
 static uint8_t *jump_dyn_fn;
 static uint8_t *fp_settle_fn;
 static uint8_t *fp_settle_fprf_fn;
@@ -299,12 +299,22 @@ typedef struct {
     uint16_t ppc_bytes;
     uint8_t isdead;
     int32_t ppnext;
+    int32_t links; /* Ptolemy-Ports: the jumps that lead straight here (jump_tab) */
     uint64_t code_sum;
 } X64BlockMeta;
 
 static X64Block ht[X64_HT_SIZE];
 static X64BlockMeta blk_meta[X64_MAX_BLOCKS];
 static uint32_t nblk;
+/* Ptolemy-Ports: when a block dies, the jumps that led straight to it look for their way again. They went on through the dead block,
+ * and out of translated code at each passage: every loop of Classic's 68k that had been translated twice, 2 to 4 times slower. */
+static struct {
+    uint32_t place;   /* of the jump's 4 bytes, in the code */
+    int32_t miss;     /* what they were before */
+    int32_t next;     /* the next jump to the same block, + 1 */
+} jump_tab[1u << 21];
+static uint32_t n_jumps;
+static int32_t free_jump; /* + 1 */
 static int32_t pp_head[1 << 20];
 static uint32_t pp_gen[1 << 20];
 static uint8_t codemap[1 << 20];
@@ -332,8 +342,8 @@ static int nolink = 0;
 static int loop_on = 1;
 static int64_t hvf_budget = X64_HVF_BUDGET;
 
-static void ras_clear_shared(X64SharedArea *sh) {
-    if (!sh)
+static void ras_clear_shared(X64SharedArea *sh) { /* the table of a virtual machine only (emit_trampolines) */
+    if (!sh || !hvf_mode)
         return;
     memset(sh->ras_pc, 0, sizeof sh->ras_pc);
     memset(sh->ras_host, 0, sizeof sh->ras_host);
@@ -600,6 +610,8 @@ static void tlb_invalidate_range(X64Tlb *t, uint32_t base_page, uint32_t npages)
 }
 
 static void drain_us_pending_tlbie(X64CpuState *st) {
+    if (!atomic_load_explicit(&st->pending_tlbie_all, memory_order_seq_cst) && !atomic_load_explicit(&st->pending_tlbie_mask, memory_order_seq_cst))
+        return;
     int all = atomic_exchange_explicit(&st->pending_tlbie_all, 0, memory_order_seq_cst);
     uint64_t mask = atomic_exchange_explicit(&st->pending_tlbie_mask, 0, memory_order_seq_cst);
     if (all) {
@@ -923,6 +935,58 @@ static void emit_runtime_helpers(X64Buf *b) {
     x64_mov_mr64(b, X64_RBP, CPU_OFF(jit_link), X64_RDX);
     x64_mov_mi32(b, X64_RBP, CPU_OFF(jit_exit), X64_EXIT_IND);
     x64_jmp_to(b, exit_common_fn);
+
+    /* Ptolemy-Ports: XER's SO bit has changed, and a block knows which one it is for: on to the other one, without jit_run. (The 68k
+     * emulators keep the 68k's overflow there: twice in each addition.) RAX: where. */
+    exit_so_fn = b->p;
+    x64_xor_mi32(b, X64_R12, SHARED_OFF(l1_epoch) + 4, 1 << 6); /* as update_l1_epoch */
+    x64_xor_mi32(b, X64_R12, SHARED_OFF(l2_epoch) + 4, 1 << 6);
+    x64_xor_mi32(b, X64_R12, SHARED_OFF(const_tag_bits), 1 << 6);
+    emit_exit_l1_rax(b);
+
+    /* Ptolemy-Ports: the whole CR to and from a register, once for all: 500 and 250 bytes at each mfcr and mtcrf before. mfcr: EDX, by
+     * the eight fields at once (what each bit of a field's 64 says: cr_bit, in ppc.h); takes RCX and XMM0 to XMM5. */
+    while (((uintptr_t)b->p & 15u) != 0)
+        x64_nop(b);
+    mfcr_fn = b->p;
+    for (int i = 0; i < 4; i++) { /* two loads each: what mtcrf or a compare has just stored is not there in one piece */
+        x64_sse_xm(b, 0xF3, 0x7E, i, X64_RBP, CPU_OFF(cr) + 16 * i);
+        x64_sse_xm(b, 0, 0x16, i, X64_RBP, CPU_OFF(cr) + 16 * i + 8);
+    }
+    for (int i = 0; i < 4; i += 2) { /* 4, 5: the upper halves of the fields 0 to 3, 4 to 7; 0, 2: the lower ones */
+        x64_movaps_xx(b, 4 + i / 2, i);
+        x64_sse_xx(b, 0, 0xC6, 4 + i / 2, i + 1), x64_emit8(b, 0xDD);
+        x64_sse_xx(b, 0, 0xC6, i, i + 1), x64_emit8(b, 0x88);
+    }
+    x64_pxor_xx(b, 3, 3);
+    x64_pcmpeqd_xx(b, 0, 3), x64_pcmpeqd_xx(b, 2, 3), x64_packssdw_xx(b, 0, 2); /* 0: EQ */
+    x64_movaps_xx(b, 1, 4), x64_movaps_xx(b, 2, 5);
+    x64_pcmpeqd_xx(b, 1, 3), x64_pcmpeqd_xx(b, 2, 3), x64_packssdw_xx(b, 1, 2);
+    x64_pand_xx(b, 1, 0); /* 1: the 64 bits are 0 */
+    x64_psrad_imm(b, 4, 16), x64_psrad_imm(b, 5, 16), x64_packssdw_xx(b, 4, 5); /* 4: bits 63 to 48 */
+    x64_movaps_xx(b, 5, 4), x64_psraw_imm(b, 5, 15);
+    x64_por_xx(b, 1, 5); /* 1: not GT */
+    x64_movaps_xx(b, 3, 4), x64_psrlw_imm(b, 3, 13), x64_pxor_xx(b, 3, 5); /* 3: SO, in bit 0 */
+    x64_psllw_imm(b, 4, 1), x64_psrlw_imm(b, 4, 15), x64_psllw_imm(b, 4, 3);
+    x64_psrlw_imm(b, 1, 15), x64_psllw_imm(b, 1, 2);
+    x64_psrlw_imm(b, 0, 15), x64_psllw_imm(b, 0, 1);
+    x64_psllw_imm(b, 3, 15), x64_psrlw_imm(b, 3, 15);
+    x64_por_xx(b, 4, 1), x64_por_xx(b, 0, 3), x64_por_xx(b, 0, 4); /* the eight fields, 16 bits each */
+    x64_movaps_xx(b, 1, 0), x64_pslld_imm(b, 1, 4), x64_psrld_imm(b, 0, 16), x64_por_xx(b, 0, 1);
+    x64_pslld_imm(b, 0, 24), x64_psrld_imm(b, 0, 24), x64_packssdw_xx(b, 0, 0), x64_packuswb_xx(b, 0, 0);
+    x64_movd_rx(b, X64_RDX, 0);
+    x64_bswap32(b, X64_RDX);
+    x64_xor_ri32(b, X64_RDX, 0x44444444);
+    x64_ret(b);
+    mtcrf_fn = b->p; /* from ESI; takes RAX and RCX */
+    for (int f = 0; f < 8; f++) {
+        x64_rol_ri32(b, X64_RSI, 4);
+        x64_mov_rr32(b, X64_RCX, X64_RSI);
+        x64_and_ri32(b, X64_RCX, 15);
+        x64_mov_sib_rm64(b, X64_RAX, X64_RBP, X64_RCX, 3, CPU_OFF(crtab));
+        x64_mov_mr64(b, X64_RBP, CPU_OFF(cr) + 8 * f, X64_RAX);
+    }
+    x64_ret(b);
 
     /* 2. srsw_fn: ESI = target PR (0/1). Preserves cached GPRs and XMM6..XMM15.
      * Returns CR3 in RAX and slot index in RCX on hit, RAX = 0 on miss. */
@@ -1380,8 +1444,43 @@ static inline uint64_t x64_code_sum(const uint8_t *p, uint32_t n) { /* Ptolemy-P
     return h;
 }
 
+/* A jump learns its way (its block and its target are of the code's generation gen_ran): straight, from now on. */
+static void link_jump(uint8_t *disp, uint8_t *tgt, uint32_t gen_ran) {
+    pthread_mutex_lock(&jit_compile_lock);
+    uint32_t lo = 0, hi = nblk;
+    while (lo < hi) { /* the blocks are in the order of their code */
+        uint32_t mid = (lo + hi) / 2;
+        if (blk_meta[mid].code < tgt)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (code_gen == gen_ran && lo < nblk && blk_meta[lo].code == tgt && !blk_meta[lo].isdead && (free_jump || n_jumps < sizeof jump_tab / sizeof *jump_tab)) {
+        int32_t rel = (int32_t)(tgt - (disp + 4)), was = __atomic_load_n((int32_t *)disp, __ATOMIC_RELAXED);
+        if (was != rel) { /* else another processor has just done it */
+            int32_t j = free_jump ? free_jump : (int32_t)++n_jumps;
+            if (free_jump)
+                free_jump = jump_tab[j - 1].next;
+            jump_tab[j - 1].place = (uint32_t)(disp - code_start);
+            jump_tab[j - 1].miss = was;
+            jump_tab[j - 1].next = blk_meta[lo].links;
+            blk_meta[lo].links = j;
+            __atomic_store_n((int32_t *)disp, rel, __ATOMIC_RELEASE);
+            st_links++;
+        }
+    }
+    pthread_mutex_unlock(&jit_compile_lock);
+}
+
 static void kill_block_locked(int32_t bi) {
     blk_meta[bi].isdead = 1;
+    for (int32_t j = blk_meta[bi].links, next; j; j = next) {
+        next = jump_tab[j - 1].next;
+        memcpy(code_start + jump_tab[j - 1].place, &jump_tab[j - 1].miss, 4);
+        jump_tab[j - 1].next = free_jump;
+        free_jump = j;
+    }
+    blk_meta[bi].links = 0;
     uint8_t *jp = blk_meta[bi].code;
     int32_t rel = (int32_t)(blk_meta[bi].dead_exit - (jp + 5));
     jp[0] = 0xE9;
@@ -1450,7 +1549,7 @@ static void flush_all_if_gen(uint32_t expected_gen) {
             memset(pp_gen, 0, sizeof pp_gen);
             code_gen = 1;
         }
-        nblk = 0;
+        nblk = n_jumps = 0, free_jump = 0;
         memset(codemap, 0, sizeof codemap);
         memset(code_xl_n, 0, sizeof code_xl_n);
         atomic_store_explicit(&g_n_mem_sites, 0, memory_order_release);
@@ -3810,9 +3909,9 @@ static void emit_stubs(X64Ctx *ctx) {
             emit_vr_flush_snapshot(b, st->snap_vr_guest, st->snap_vr_dirty, st->snap_xmm_is_fpr);
             emit_icount_add(b, st->icount_done);
             int why = st->exit_why ? st->exit_why : X64_EXIT_SO;
-            if (why == X64_EXIT_BUDGET) {
+            if (why == X64_EXIT_BUDGET || (why == X64_EXIT_SO && !hvf_mode)) {
                 x64_mov_ri32(b, X64_RAX, st->tgt_pc);
-                x64_jmp_to(b, exit_budget_fn);
+                x64_jmp_to(b, why == X64_EXIT_SO ? exit_so_fn : exit_budget_fn);
             } else {
                 if (why != X64_EXIT_FAULT)
                     x64_mov_mi32(b, X64_RBP, CPU_OFF(pc), st->tgt_pc);
@@ -5684,36 +5783,7 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
 
         /* mfcr */
         if (xo == 19) {
-            x64_xor_rr32(b, X64_RDX, X64_RDX); /* accumulator in EDX */
-            for (int f = 0; f < 8; f++) {
-                int32_t off = CPU_OFF(cr) + 8 * f;
-                x64_mov_rm64(b, X64_RSI, X64_RBP, off);
-                /* bit 3: LT */
-                x64_mov_rr64(b, X64_RAX, X64_RSI);
-                x64_shr_ri64(b, X64_RAX, 59);
-                x64_and_ri32(b, X64_RAX, 8);
-                /* bit 2: GT */
-                x64_test_rr64(b, X64_RSI, X64_RSI);
-                x64_setcc_r8(b, X64_CC_G, X64_RCX);
-                x64_movzx_r32_r8(b, X64_RCX, X64_RCX);
-                x64_shl_ri32(b, X64_RCX, 2);
-                x64_or_rr32(b, X64_RAX, X64_RCX);
-                /* bit 1: EQ */
-                x64_test_rr32(b, X64_RSI, X64_RSI);
-                x64_setcc_r8(b, X64_CC_Z, X64_RCX);
-                x64_movzx_r32_r8(b, X64_RCX, X64_RCX);
-                x64_shl_ri32(b, X64_RCX, 1);
-                x64_or_rr32(b, X64_RAX, X64_RCX);
-                /* bit 0: SO */
-                x64_mov_rr64(b, X64_RCX, X64_RSI);
-                x64_shr_ri64(b, X64_RSI, 61);
-                x64_shr_ri64(b, X64_RCX, 63);
-                x64_xor_rr32(b, X64_RSI, X64_RCX);
-                x64_and_ri32(b, X64_RSI, 1);
-                x64_or_rr32(b, X64_RAX, X64_RSI);
-                x64_shl_ri32(b, X64_RDX, 4);
-                x64_or_rr32(b, X64_RDX, X64_RAX);
-            }
+            x64_call_to(b, mfcr_fn);
             int rd = rc_write(ctx, d);
             x64_mov_rr32(b, rd, X64_RDX);
             ctx->insns++;
@@ -5724,14 +5794,20 @@ static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int
         if (xo == 144) {
             int crm = (in >> 12) & 0xFF;
             int rs = rc_read(ctx, d);
+            if (crm == 0xFF) {
+                x64_mov_rr32(b, X64_RSI, rs);
+                x64_call_to(b, mtcrf_fn);
+                ctx->insns++;
+                return 0;
+            }
             for (int f = 0; f < 8; f++) {
                 if (crm & (0x80 >> f)) {
                     x64_mov_rr32(b, X64_RCX, rs);
-                    int sh = 28 - 4 * f;
-                    if (sh)
-                        x64_shr_ri32(b, X64_RCX, (uint8_t)sh);
-                    x64_and_ri32(b, X64_RCX, 15);
-                    x64_shl_ri32(b, X64_RCX, 3);
+                    if (f < 7)
+                        x64_shr_ri32(b, X64_RCX, (uint8_t)(25 - 4 * f));
+                    else
+                        x64_shl_ri32(b, X64_RCX, 3);
+                    x64_and_ri32(b, X64_RCX, 15 << 3);
                     x64_rex(b, 1, X64_RAX, X64_RCX, X64_RBP);
                     x64_emit8(b, 0x8B);
                     x64_modrm_sib(b, X64_RAX, X64_RBP, X64_RCX, 0, CPU_OFF(crtab));
@@ -7730,7 +7806,7 @@ static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
         size_t cur_sites = atomic_load_explicit(&g_n_mem_sites, memory_order_relaxed);
         int code_full = (size_t)(code_buf.end - code_buf.p) < (128u << 10);
         int sites_full = cur_sites + 256u > g_max_mem_sites;
-        int meta_full = nblk >= X64_MAX_BLOCKS;
+        int meta_full = nblk >= X64_MAX_BLOCKS || (!free_jump && n_jumps >= sizeof jump_tab / sizeof *jump_tab);
         if (code_full || sites_full || meta_full) {
             if (sites_full)
                 atomic_fetch_add(&st_flush_sites_full, 1);
@@ -7777,6 +7853,7 @@ static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
             blk_meta[bi].ht_idx = slot;
             blk_meta[bi].ppc_bytes = ppc_bytes;
             blk_meta[bi].isdead = 0;
+            blk_meta[bi].links = 0;
             blk_meta[bi].code_sum = code_sum;
             blk_meta[bi].ppnext = pp_head[q];
             pp_head[q] = (int32_t)bi;
@@ -7789,14 +7866,35 @@ static uint8_t *lookup_or_compile(CPU *c, uint32_t pc, int *faulted) {
     return NULL;
 }
 
+/* Ptolemy-Ports: after one instruction done here, on with the translated code at once, when that instruction has changed nothing that
+ * sync_cpu_state looks at (was: before it) and no other processor has. */
+typedef struct {
+    uint32_t msr, so, srgen;
+} Before;
+static uint8_t *straight_on(const CPU *c, const X64CpuState *st, const Before *was) {
+    const X64SharedArea *sh = &st->tlb->sh;
+    if (c->msr != was->msr || c->so != was->so || c->srgen != was->srgen || c->cgen != st->last_cgen || c->xgen != st->last_xgen ||
+        c->bgen != st->last_bgen || c->tlbie_n || atomic_load(&global_flush_gen) != st->last_flush_gen || pt_hv_prot_gen() != st->last_prot_gen ||
+        atomic_load_explicit(&l2_gen, memory_order_relaxed) != st->l2_gen)
+        return NULL;
+    const X64L1Entry *e = &sh->l1[((c->pc >> 2) ^ (c->pc >> 15)) & (X64_L1_ENTRIES - 1u)];
+    return e->key == (c->pc | sh->l1_epoch) ? (uint8_t *)(uintptr_t)e->code : NULL;
+}
+
 void jit_run(CPU *c) {
     init_jit();
     X64CpuState *st = get_cpu_state(c);
     tls_cpu_state = st;
-    int prof = __builtin_expect(pt_profile_on, 0);
+    int prof = __builtin_expect(pt_profile_on, 0), step = 0;
+    Before was = {0};
 
     while (!c->halted) {
         pt_smp_checkpoint();
+        int after = step && !c->irq;
+        uint8_t *code = after ? straight_on(c, st, &was) : NULL;
+        step = 0;
+        if (code)
+            goto run;
         if (c->irq) {
             ppc_fp_settle(c);
             ppc_irq(c);
@@ -7828,7 +7926,7 @@ void jit_run(CPU *c) {
             st->sync_ticks += mach_absolute_time() - t0;
         int faulted = 0;
         uint64_t tc0 = prof ? mach_absolute_time() : 0;
-        uint8_t *code = lookup_or_compile(c, c->pc, &faulted);
+        code = lookup_or_compile(c, c->pc, &faulted);
         if (prof)
             st->compile_ticks += mach_absolute_time() - tc0;
         if (atomic_load(&global_flush_gen) != st->last_flush_gen)
@@ -7846,6 +7944,12 @@ void jit_run(CPU *c) {
                 st->interp_ticks += mach_absolute_time() - ti0;
             continue;
         }
+        if (after) { /* so that straight_on finds it */
+            X64L1Entry *e = &st->tlb->sh.l1[((c->pc >> 2) ^ (c->pc >> 15)) & (X64_L1_ENTRIES - 1u)];
+            e->key = c->pc | st->tlb->sh.l1_epoch;
+            e->code = (uint64_t)(uintptr_t)code;
+        }
+    run:
         st->blocks++;
         c->jit_exit = 0;
         int why;
@@ -7884,13 +7988,8 @@ void jit_run(CPU *c) {
                 st->compile_ticks += mach_absolute_time() - tl0;
             if (atomic_load(&global_flush_gen) != st->last_flush_gen)
                 sync_cpu_state(c, st);
-            if (tgt && disp_ptr && code_gen == gen_ran) {
-                intptr_t rel = (intptr_t)(tgt - (disp_ptr + 4));
-                if (rel >= INT32_MIN && rel <= INT32_MAX) {
-                    __atomic_store_n((int32_t *)disp_ptr, (int32_t)rel, __ATOMIC_RELEASE);
-                    st_links++;
-                }
-            }
+            if (tgt && disp_ptr)
+                link_jump(disp_ptr, tgt, gen_ran);
             break;
         }
         case X64_EXIT_IND: {
@@ -7946,7 +8045,10 @@ void jit_run(CPU *c) {
             if (fallback_prof_on)
                 fprof_record(c);
             uint64_t ti0 = prof ? mach_absolute_time() : 0;
-            ppc_fp_settle(c);
+            if (c->fs_kind & 0xff)
+                ppc_fp_settle(c);
+            step = !hvf_mode;
+            was = (Before){c->msr, c->so, c->srgen};
             uint32_t in, pc0 = c->pc, msr0 = c->msr, xo = !hvf_mode && !ppc_peek_insn32(c, pc0, &in) && in >> 26 == 31 ? in >> 1 & 1023 : 0;
             uint32_t ea = xo && in >> 16 & 31 ? c->gpr[in >> 16 & 31] : 0;
             interp_step(c);
