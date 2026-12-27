@@ -9,6 +9,7 @@ Ptolemy's own code is licensed GPL-2.0-or-later (SPDX headers; the GPLv2 text is
 | [OpenBIOS](https://github.com/openbios/openbios) | `firmware/openbios/` | The machine's Open Firmware, as Ptolemy's fork, reduced to what the PowerPC build uses (see `firmware/README.md`) | GPL-2.0 |
 | [CoreMark](https://github.com/eembc/coremark) | `tests/epicycle/coremark/` | A CPU benchmark for the engine's tests; not part of the engine | EEMBC CoreMark license, `tests/epicycle/coremark/LICENSE.md` |
 | Ptolemy Tools (dadanobel) | `ports/PtolemyTools.dmg.gz` | Ptolemy-Ports only: the disc for a Mac without the Tools, `PtolemyTools.dmg` as it is in Ptolemy 1.0's own release (SHA-256 `33b5f481...6c5e40`); its source is `guest/`. No Apple file in it | GPL-2.0-or-later |
+| hote_web (alollini, classic-mac-tools) | `ports/hote_web/` | Ptolemy-Ports only: HTTPS by the host's own library (libcurl, WinHTTP, Foundation), for the guest's old browsers | MIT |
 
 The notices are in `THIRD-PARTY-NOTICES.txt`.
 

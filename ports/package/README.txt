@@ -5,10 +5,11 @@ Ptolemy, by dadanobel, emulates a PowerPC G4 Mac on Apple silicon. This is
 the same machine on Linux, on Windows and on Intel Macs.
 
 WHAT THIS VERSION DOES
-  It runs Mac OS X 10.4.11 Tiger: desktop, Finder, network, sound. The
+  It runs Mac OS X 10.4.11 Tiger, with Classic: desktop, network, sound. The
   PowerPC is translated for this processor, which also draws everything,
   unless you try the 3D card (SCREEN, below).
-  Other versions of Mac OS X were not tried; Mac OS 9 does not start yet.
+  Other versions of Mac OS X were not tried; Mac OS 9 does not start by
+  itself yet.
   This is for testers. Thank you for trying it.
 
 COMPUTER
@@ -74,9 +75,16 @@ SCREEN
   "Drawn by this computer's graphics card". It takes OpenGL 3.3. Untick it
   if the picture is wrong or does not come.
 
-TWO PROCESSORS
-  Settings, Machine: a double G4, for two programs at once, or Photoshop's
-  filters. It takes two cores of this computer when both work.
+TWO OR FOUR PROCESSORS
+  Settings, Machine. Two: for two programs at once, Classic beside Mac OS X,
+  or one of Photoshop's filters. Four: only for a program that says that it
+  uses four. Each takes a core of this computer when it works.
+
+SAFARI AND TODAY'S SITES
+  Tiger's Safari no longer speaks the encryption of today's sites: this
+  computer does it for it, and checks their certificates. Type the address
+  with http://; settings, Network. Safari's own drawing of pages is of its
+  time: many of today's are not shown as they should be.
 
 STOP
   Close the window: the Mac asks whether to shut down, Return says yes.

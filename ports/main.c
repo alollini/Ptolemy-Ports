@@ -469,10 +469,6 @@ int main(int argc, char **argv) {
     setenv("PT_CPUS", pp_setting("cpus", "1"), anew);
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
     setenv("PP_CORES", pp_setting("cores", "auto"), anew); /* cores.c */
-#ifndef PP_M4 /* the 3D card: the drawings that go to this computer's card at once, 512 upstream. Xbench's squares were six parcels a picture,
-        and one card (Mac Pro 2013, driver radeon) took 12 to 36 ms for each, whatever was in it */
-    setenv("OPTICS_COMMIT_DRAWS", "4096", 0);
-#endif
     setenv("PT_PROFILE", yes("jitcounters") ? "1" : "0", anew); /* what the translator does, in log.txt (translator.c) */
 
     char *disk = present("disk"), *cd = present("cdrom"), *cpu = strdup(pp_setting("cpu", "7447a"));

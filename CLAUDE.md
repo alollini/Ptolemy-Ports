@@ -35,9 +35,10 @@ round (the sections touched + one changelog line).
 p1, p2, p3... The number is in ports/version.h; notes in
 docs/release-notes/pN.md; how, in docs/manual.txt, section 6. Before a push
 that carries a version, in the lab: ports/smoke.sh, ports/tests.sh,
-ports/lab/m4check.sh, ports/lab/banc-commun/banc.sh (each line 0.90 at least of the better of SSS
-and PP, the probe at 0), then ports/lab/lab.sh crashes 8: none is the only
-good number.
+ports/lab/m4check.sh, ports/lab/banc-commun/banc.sh (each line 0.90 at least
+of the better of SSS and PP but two, manual section 8; the probe at 0), then
+ports/lab/lab.sh crashes 8 with PT_CPUS=1, 2 and 4: none is the only good
+number.
 
 The workflow builds the last of main. While a version waits there for Alex,
 new work lives on a branch (pushed as a copy), and joins main when he says

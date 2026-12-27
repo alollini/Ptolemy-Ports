@@ -993,8 +993,12 @@ PtR2Ticket PtR2Renderer::commit(NSError_p *e)
 	own->pending = false;
 	own->fences.push_back(gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
 	gl.Flush();
-	while (own->fences.size() > 6) { // the guest is told at once that its batch is done: but not a hundred frames ahead of the card
-		gl.ClientWaitSync(own->fences.front(), 0, NSEC_PER_SEC);
+	/* The guest is told at once that its batch is done: but not a hundred frames ahead of the card. The wait has no limit on purpose. One with
+	 * a limit is, in Mesa for Linux's driver "radeon", a question asked every 10 us; and Linux 6.12.60 to 7.1.9 answers it from memory, "not
+	 * done", until something else makes the driver look at the card: 4 pictures a second on a Mac Pro 2013, 12 while the mouse moved. */
+	while (own->fences.size() > 6) {
+		while (gl.ClientWaitSync(own->fences.front(), 0, GL_TIMEOUT_IGNORED) == GL_TIMEOUT_EXPIRED)
+			;
 		gl.DeleteSync(own->fences.front());
 		own->fences.pop_front();
 	}

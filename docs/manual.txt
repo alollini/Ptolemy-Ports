@@ -52,7 +52,9 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
   apt install g++ clang make libsdl2-dev xvfb xdotool imagemagick
   make -C ports -j4                     the Linux program (ports/build)
   ports/smoke.sh ports/build/ptolemy-ports    4 s: does it start?
-  ports/tests.sh                        55 tests, eight of them ours
+  ports/tests.sh                        58 tests, ten of them ours; with
+                                        B=DIR for another build than
+                                        ports/build
   ports/lab/lab.sh                      Tiger in its window, and what to ask
                                         of it: start, do, shot, drop,
                                         crashes, stress, soak (its first
@@ -72,6 +74,14 @@ The lab (Ubuntu 24.04 or Debian 13, no graphics card needed):
   PP_HISTORY_EVERY=seconds: a state of the disk so often. PP_ALARM=0:
   upstream's thread for the G4's alarm. PP_CORES=auto, free, own (setting
   "cores"). PT_EDID_MODE=1360x768: that size, whatever the settings say.
+  PP_TOOLS_AFTER=seconds before the Tools' disc comes.
+Sound without a sound card: pulseaudio alone, module-null-sink rate=44100
+  as SDL_AUDIODRIVER=pulseaudio, parec on its monitor; /System/Library/
+  Sounds/Submarine.aiff played in Tiger (perl, "use Foundation", NSSound)
+  and compared with its file: 0 differences is the good number. SDL's own
+  "disk" driver does not keep time (11 ms for 11.6).
+A computer with fewer free cores than G4s: a program that turns for ever on
+  one core, then Tiger with PT_CPUS=2 and 4. Never leave one behind.
 Tiger obeys from outside: lab.sh do '...' (tools/agentctl.py; Python 2.3,
   osascript, sample are there). LOOK AT ITS CRASH REPORTS at each version:
   lab.sh crashes 8; they told of p2's worst fault.
@@ -216,9 +226,53 @@ Drawing: one new renderer in OpenGL for all these computers; Metal stays on
   reads its picture back finds what was there before: the bridge draws over
   the screen, not in it.
 
+  Waiting for the card (p8): never with a limit (section 8, "3D slow until
+  the mouse moves").
+
+Several G4s (p6: two; p8: one, two or four, setting "cpus"). Four is what the
+  machine's interrupt controller has signals for, and what Apple's driver
+  asks: one reset line for each processor, named in the device tree
+  ("soft-reset"), which the firmware makes from four-cpus.patch. "Two" was
+  written in sixty places of src/firmware.c: now loops, in the file itself.
+  No Mac had four G4s; Tiger finds them (hw.ncpu 4) and uses them.
+  Outside translated code all G4s share one lock (epicycle/smp.c). It went
+  to who had waited longest: with more G4s than free cores that one was
+  asleep, and everybody stood in line behind it. Now to who is there; one
+  that has waited 10 ms goes first.
+  Classic on one, Tiger on the other (Alex, 26 Dec)? It is so already:
+  Classic is one program whose main thread runs all of Mac OS 9; Tiger gives
+  it one G4 and the rest to the other. Nothing to bind.
+
+The secure web (p8; setting "webgate"; web.c, hote_web/): Tiger's Safari
+  stops at TLS 1.0. It asks for http://; this computer fetches the same
+  address by HTTPS, checks the certificate, turns https:// into http:// in
+  what goes back. The rules are upstream's (src/web_macos.m, for a Mac),
+  the HTTPS is Plume's module, copied whole from classic-mac-tools (MIT):
+  libcurl, WinHTTP, the Mac's own. Why this and not a proxy with a root
+  certificate of its own: nothing to put in Tiger, no key to keep, and
+  upstream does it so. Its limit: https:// typed by hand does not pass, nor
+  do Mail and a site that asks for a secure page by itself. A bad
+  certificate is said, never passed over. PowerFox and TenFourFox are left
+  alone. No address, header or page in log.txt: a key may be in them.
+  Classic's door "SSSh" to the same module: not yet.
+
+Ptolemy Tools (p8, issue 10): folders, clipboard and dropped files need them
+  in the Mac; dadanobel's own disc of them (PtolemyTools.dmg of 1.0, no
+  file of Apple's) is in our packages. If nobody answers 150 s after the
+  start, or when a file is dropped: that disc, in the second USB place;
+  taken out once they answer (setting "toolsdisc").
+
 Window, mouse, keyboard, sound: SDL 2, one file (ports/host_sdl.c). It
   compares each frame with the one on the screen and draws only the rows
-  that changed: about 3 % of a core at rest in the lab.
+  that changed: about 3 % of a core at rest in the lab. The title says when
+  the Mac's screen is shown reduced (p8, issue 8).
+Sound (p8, issue 2). Upstream keeps 93 ms for the computer's sound; ours is
+  opened only when the Mac plays, which can take longer: the start of a
+  sound was lost, and the reserve then stayed full, a few samples less each
+  time. Now 0.7 s of room (include/audio.h), and render() brings the
+  reserve back to 60 ms: silence is left out, the rest goes 0.2 or 1 %
+  faster, between the samples, until it is right again; also when the two
+  clocks differ. In between, the Mac's samples to the last bit.
 
 Windows: MinGW and a thin layer (ports/compat/win, 560 lines), not Cygwin:
   Cygwin would have needed no layer, but adds its own DLL (3 MB), slower
@@ -308,7 +362,8 @@ Disks: src/block.c reads a .sparsebundle folder in plain C: a Tiger disk
 A real USB disk (p5; setting "usbdisk": its name or UUID, "*" before it:
   only read; p6, on Linux: empty, any disk of a Mac that is plugged in, given
   at once if this account may open it, else asked once; "none": never; a
-  Mac's own system takes such disks itself, so there only the setting): the Mac itself reads and writes it, HFS+ with its journal.
+  Mac's own system takes such disks itself, so there only the setting): the
+  Mac itself reads and writes it, HFS+ with its journal.
   usbdisk.cpp around SSS's usbdisk_unix.h, which finds and opens the disk
   (Linux: a rule for udev, that the box gives to copy; macOS: its own
   password box); the engine's USB storage does the rest. Not on Windows.
@@ -348,6 +403,13 @@ Shared folders (p3, several since p5; settings "extfs", "extfs2"...): an
   links. A Finder window shows what the computer added when it is clicked.
   Would also answer upstream's request 26.
 
+Windows' clock (p8; compat/win/events.c). A wait with a limit ends there at a
+  whole millisecond, or one later: the G4's alarms too. The engine's events
+  are now a timer of high resolution and an event, waited for together; and
+  Windows 11 is told not to slow the timers of a hidden window.
+  log.txt was never written when the program was started from its icon: the
+  C library calls a missing "stderr" a terminal, and we keep a terminal's
+  messages there. On Windows it is opened always.
 Windows, Ptolemy Tools' channel (p5): a socket with a name does not exist
   in every Windows; here one of 127.0.0.1, which hangs up on any program but
   this one (compat/win/pp_win.c).
@@ -391,22 +453,28 @@ g4.c, special.h  what a real G4 answers: estimates, numbers that are not
                  ordinary, enabled exceptions; bits.h: exact arithmetic
 fma.h            the multiply-add of processors without FMA3; what FPSCR
                  says of results; fma-bits.c: both in whole numbers
+waits.h          several G4s: a loop that only waits lets the others go first
 nohv.c           "no virtual machine": short answers for the translator, the
                  card's memory seen directly, the clock
 net.c, nfs.c     upstream's net_user.c + the shared folders; marks.h:
                  accents; companion.cpp: which "._" file matters
 block.c          upstream's block.c + real disks, no room left, a pause
 usbdisk.cpp      the USB disk; history.c: the earlier states of the disk
-tools.c          Ptolemy Tools: folders at login, dropped files, clipboard
+web.c            the secure web for Safari; hote_web/: Plume's module, whole
+tools.c          Ptolemy Tools: folders at login, dropped files, clipboard,
+                 their disc (PtolemyTools.dmg.gz) when the Mac has none
+threads.c        the threads' names, and a line for each in log.txt
 host.c           what only macOS has, answered "not here"
 m4/              the trial for Apple silicon: build.sh, m4.m
 compat/          macOS's names that upstream's C uses, for the others;
                  included first in every file (-include), never on macOS
-compat/win/      POSIX for Windows; pp_win.c alone sees windows.h
+compat/win/      POSIX for Windows; pp_win.c and events.c alone see windows.h
 Makefile         one for all
 openbios-ppc     the machine's firmware, made by rom.sh from
                  firmware/openbios; since p7 it asks the disk every 20 us,
-                 not every ms (without that: to the byte Ptolemy 1.0's)
+                 not every ms (without that: to the byte Ptolemy 1.0's);
+                 since p8 with up to four G4s (four-cpus.patch)
+tiger/           the settings for Tiger, "10.4.13 alollini" (section 12)
 *-test.c, smoke.sh, tests.sh, package.sh, windows.sh, publish.sh,
 sign-tag.sh, package/, icon/, lab/
                  each says what it does in its first lines
@@ -456,7 +524,8 @@ M2  Usable: Linux and Windows
     [done, p6] two processors; the 3D card's hand-over; RAVEOGL; the USB
     disk on the desktop when it is plugged in; each session's log in the
     shared folder's "debug" (Alex, 26 Dec).
-    Alex publishes p6 only with two processors and a better 3D card.
+    [done, p8] one, two or four processors; Safari's secure web; the Tools'
+    disc; Windows' clock and log; the sound whole; the wait for the card.
     Then: what is slow in his real work (Photoshop's filters, XPress,
     Distiller, Omnis, printing, copies, Unreal). Xbench only measures: never
     a change for its sake (Alex, 26 Dec). No G5 before Ptolemy 1.1.
@@ -621,21 +690,25 @@ TIGER'S SETTINGS (lab, 26 Dec, one at a time on a copy of Tiger-installed,
   Classic, whole: up in 8.6 s; at rest it takes 12 % of the G4 all the time.
 Tiger-installed has Shuriken's Updates (14 packages, Unlockupd), not its
 Optimizations (Spotlight and Beam Sync are as Apple left them).
-3D SLOW UNTIL THE MOUSE MOVES (Alex's Mac Pro 2013, driver radeon; logs of p6
-and p7, 26 Dec). Xbench's OpenGL: 4.4 pictures a second, 12.6 while the mouse
-moves; the lab's two processors draw the same at 50 without any card. One
-picture is 6 batches of 512 squares, half a million points at most: nothing
-for a card. Yet each batch takes it 36 ms, or 12 with the mouse. All our
-threads wait for that (the thread "card" in glClientWaitSync).
-  First idea, wrong: an interrupt lost by the driver, which would then look by
-itself every 500 ms. A thread that asked the driver each ms (pp_gl_pulse) was
-tried in the first p7 and changed nothing (4.63, 4.40): taken out. Mesa's wait
-in this driver already asks 10,000 times a second, and the answer is "not
-done".
-  Next: what the card does meanwhile. Alex's c0 was also busy at 100 % for no
-program, PP or not, until he started Linux again. macpro-guetteur.py (sent to
-him, not in the repository) tells who holds c0, and tries the clocks, the
-processor's deep sleep and the mouse one after the other.
+3D SLOW UNTIL THE MOUSE MOVES (Alex's Mac Pro 2013, driver radeon; p6, p7).
+Xbench's OpenGL: 4.4 pictures a second, 12.6 while the mouse moves, 50 in the
+lab without any card. Cause found on 27 Dec, in the sources (90 %; to be seen
+at his):
+  - our renderer waited for the card with a limit of a second. Mesa's driver
+    for these cards (radeon_drm_bo.c, radeon_bo_wait) makes of any limit a
+    question to Linux every 10 us, "is it done?"; without a limit it sleeps
+    until the card's interrupt;
+  - Linux 6.12.60 to 6.12.123 at least, 6.18.x, and up to 7.1.9 answer that
+    question from memory, without a look at the card (radeon_fence.c,
+    radeon_fence_is_signaled; a remedy for a deadlock, itself mended in
+    7.1.10 and 7.2). Debian 13 has 6.12.122. The answer changes only when
+    another program, the desktop under the mouse, has the driver look.
+  So: no limit (renderer.cpp, commit). SSS and Gaia say glFinish, which has
+  none: they never saw it. Wrong ideas before: a lost interrupt, the card's
+  clocks. A thread that asked more often (first p7) could not help: it asked
+  the same question.
+  Not explained: one core busy at 100 % for no program, seen once until
+  Linux started again.
 CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
 32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
 the card, p6 39.3, p7 17.8. Alex's Mac Pro
@@ -698,6 +771,11 @@ fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
   replacement in the translator, FMA3 had none: fmadd and its family left
   for the interpreter, 70 times slower. Now fma.h. Test it on any computer
   with PP_SOFT_FMA=1.
+- An operation that an enabled exception stops (p8, SSS's REQUEST 2) leaves
+  FPRF as the one before had made it, and the translator had not written that
+  one, thinking that nobody would read it; it now tells the helper what it
+  left unsaid (x64_fp_helper_after). For the same reason the register was
+  taken for a single. single-test runs two to five operations in a row.
 - FPSCR (p4). Apple's mathematical functions clear it at each call and read
   it back. By MXCSR, as PsychoSync does it: the first inexact result after
   that and each reading cost 50 to 200 cycles, because the processor stops
@@ -863,14 +941,9 @@ here also gives the workflow and any secret kept in the repository.
 
 12. OPEN QUESTIONS
 ------------------
-- Four processors (Alex, 26 Dec): no Mac had four G4s; the Mac with four is
-  the G5 of 2005, and no G5 before Ptolemy 1.1 (last tag seen: v1.0-gold).
-  Four G4s: "two" is written in about sixty places of src/firmware.c
-  (cpu1, wake1, alarm1, clock1, KeyLargo's one reset line), and all the CPUs
-  share one lock outside translated code. After two are sound.
-- Two G4s, one end of Tiger in twenty (2 of 38, 26 Dec) takes 100 s instead of 9:
-  the blue screen with its wheel, both G4s asleep, then it ends by itself.
-  Never seen with one. Next: list Tiger's processes during that wait.
+- Four processors: done with G4s (p8). A quad G5: not before Ptolemy 1.1
+  (Alex). The slow end of Tiger with two G4s (p7, one in twenty): the
+  waiting loops and the lock of section 4; 40 ends of 40 good since.
 - An update for Tiger in PP ("10.4.13 alollini", Alex, 26 Dec), plan:
   [done, 26 Dec: c and d, ports/tiger; next: a]
   a. What the processor does badly, the host does (PP's side, in memory,
@@ -879,13 +952,11 @@ here also gives the workflow and any secret kept in the repository.
      first, then big copies, JPEG, zlib. Alex's Xeon needs it most: no FMA3,
      and 2.4 times slower than the lab on everything. Same bits or
      say so.
-  b. The network's cryptography (Tiger stops at TLS 1.0): Plume's module
-     commun/hote_web (door SSSh, MIT, libcurl / WinHTTP / the Mac's own) for
-     our programs; on top of it a proxy for Safari and Mail, with a root
-     certificate made on each computer, its key never in Tiger. As Aqua
-     Proxy and Squid do. Certificates are always verified, by the host.
-     Safari's engine is of 2010: modern pages stay broken in it; PlumeWeb's
-     way (the host reads the page) is the one for them.
+  b. The network's cryptography: done for Safari (p8, section 4). Left: Mail,
+     https:// typed by hand (both ask for a proxy with a root certificate
+     made on each computer), Classic's door "SSSh". Safari's engine is of
+     2010: modern pages stay broken in it. PowerFox Classic (Jazzzny, Gecko
+     of 2026 with TLS 1.3 of its own) shows them right in PP.
   c. A package in Ptolemy Tools with our files only: settings (below), root
      certificate, time zones. Apple's updates are Apple's: it says which one
      is missing (Shuriken's Updates folder has them), never holds them.
@@ -914,6 +985,13 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-27  p8 (branch p8-work): up to four G4s, also on two cores; Safari's
+            secure web; the Tools' disc; sound without clicks (issue 2);
+            Windows' clock and log; FPRF after a stopped operation (SSS's
+            REQUEST 2); 3D that crawled with Linux's driver radeon: cause
+            found; title, qcow2. PowerFox
+            Classic looked at: two reports for its author, sent or not by
+            Alex.
 2026-12-26  p7, after Alex's test of p6 on the Mac Pro 2013 (two G4s, the
             card on). 3D at 4.6 pictures a second unless the mouse moved:
             not solved, section 8; a first remedy tried by him, taken out.

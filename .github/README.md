@@ -4,10 +4,11 @@
 Mac OS X 10.2 to 10.5 and Mac OS 9.2.2, fast, with 3D on the host's graphics card. This project carries it to other
 computers, so that machines people already own can keep running their PowerPC software.
 
-**Early days.** Mac OS X 10.4.11 Tiger runs, with Classic, one or two G4s, shared folders, real USB disks, the clipboard, a
-history of its disk, and the settings window of [ShapeShiftShaver](https://github.com/alollini/ShapeShiftShaver). The
-processor draws; a 3D card, drawn by this computer's own with OpenGL, is there on trial. Not here yet: Mac OS 9 by itself, a
-real CD. These versions are for testers. On Intel and AMD they want a processor with SSE4.1 (2008 and later).
+**Early days.** Mac OS X 10.4.11 Tiger runs, with Classic, one, two or four G4s, shared folders, real USB disks, the
+clipboard, a history of its disk, today's secure sites for Safari, and the settings window of
+[ShapeShiftShaver](https://github.com/alollini/ShapeShiftShaver). The processor draws; a 3D card, drawn by this computer's
+own with OpenGL, is there on trial. Not here yet: Mac OS 9 by itself, a real CD. These versions are for testers. On Intel
+and AMD they want a processor with SSE4.1 (2008 and later).
 
 | Computer | State |
 |---|---|

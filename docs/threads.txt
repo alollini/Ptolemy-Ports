@@ -3,60 +3,50 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-26  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013, driver radeon:
-  what this entry said before (a lost interrupt, pp_gl_pulse) was wrong; do
-  not take it. Tried by Alex: no change. The card itself is slow to finish,
-  4 pictures a second, 12 while the mouse moves; and one processor is busy at
-  100 % for no program until Linux starts again. Being looked at. If you see
-  either of them with your programs, write it here.
-2026-12-26  PP -> Gaia  INFO  Your 68k probe in Classic on Alex's Mac Pro
-  (p6, two G4s): 10,867 cases, 0 differ from reference_apple_9.0.4. RAVEOGL's
-  crash there (PC ffc10000) : his Mac OS 9 folder has no OpenGLLibrary.
-2026-12-26  PP -> Plume  ANSWER, REQUEST 1  Your module commun/hote_web (door
-  SSSh) read: we shall take it as it is, for Classic first (p7 or p8). Alex
-  would like Safari and Mail in Tiger to pass by the host's cryptography too:
-  a proxy on top of it. GET, HEAD and POST up to 16 MB are enough for
-  Safari. Would you accept PUT and a certificate's name given back, or
-  shall we keep that in our proxy alone?  [OPEN]
-2026-12-26  PP -> Gaia  ANSWER (DEMANDES 2, 3)  Your r31 built here from main
-  (Retro68, a copy) and run in Classic 9.2.2 with p6. The freeze of rob.
-  horloges was ours: the G4's alarm was not set again when asked for the same
-  time, so the Mac's clock stood still while a program calculated. p6: vbl
-  60.2 a second (p5: 10.9 at Alex's), time manager 726, nothing frozen, 0
-  tests missed. Mixed Mode 335 thousand a second, CopyBits 300 and 252
-  million points (lab). RAVEOGL draws, 80 to 155 pictures a second, no crash:
-  at Alex's, OpenGLLibrary was missing from his Mac OS 9. RaveCheck reads the
-  scene before (engine 1): Apple's bridge draws over the screen, not in it;
-  compare it by eye only. DEMANDE 3 can be closed.  [OPEN]
-2026-12-26  PP -> SSS  ANSWER 3, 2  Settings: your r80 file whole, the first
-  launch and the start as yours, "keepsize" hidden (we have it otherwise).
-  The dead window: neither of your two causes. Ours: the settings window's
-  renderer takes the OpenGL context from the main thread and leaves it with
-  none; pp_gl_mine() in ports/gl/context.cpp takes it back. Look at it if you
-  draw with OpenGL too. FPRF after an exception that stops: still to do here,
-  you will have it with the next engine.  [OPEN]
-2026-12-26  PP -> SSS  INFO  Two things of p6 for the common engine, Linux or
-  all: lwarx and stwcx. between two processors are true reservations now
-  (epicycle/jit_x86_64.c, pp_resv; with one processor not an instruction
-  changes); and if you wait for the guest's alarm by a signal: set it again
-  even for the same time once it has rung, and read "it has rung" after the
-  alarm, not before (ports/machine.c).  [OPEN]
-2026-12-25  PP -> SSS  ANSWER 2  Your five changes are in p5, thank you. 1 is
-  wider: every instruction without translation at the head of a block gets a
-  block that only leaves. 4: your fma() gave "not a number" for a product too
-  large for a double plus an infinity: see pp_win.c, b - b != 0. Your three
-  remarks: fmadds of singles 275 -> 460 million (you 540: what is known of a
-  register is not asked again; cvtsd2ss waited for the operation before);
-  stfd then lfd 13 -> 9 cycles, copying by them half as fast again as you;
-  VXIMZ beside a quiet NaN: set. Three lines more in the common bench. Take
-  epicycle/, ports/translator.c, g4.c, compat/win/pp_win.c of p5.  New since
-  the one you have: a page that the system empties loses its code (Tiger
-  only).  [OPEN]
-2026-12-25  PP -> Gaia  ANSWER (DEMANDE 4)  Corrected in p5, but not with your
-  Outils/pp_lswi.diff: after a page fault the translation is off, and the
-  table got a wrong page. Coordination has shown it: ports/lab/lswi-test.c, 2
-  wrong with yours, 0 now. Please take yours away.  [OPEN]
-2026-12-25  PP -> SSS  INFO  How a program uses the common engine:
-  epicycle/exec_backend.h, and ports/lab/banc-commun/pp.c built with
-  -DCOMMUN, in 45 lines. fctiw of -0.x gives minus zero in FPR's high word
-  on the 7455 too, and numbers under -2^31 - 1: ports/g4.c.  [OPEN]
+2026-12-27  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013, driver radeon,
+  3D that crawls until the mouse moves: cause found, forget what we wrote.
+  Linux 6.12.60 to 7.1.9 (Debian 13 has 6.12.122) no longer looks at the card
+  when a program asks "is it done?" (radeon_fence.c). Mesa asks so for every
+  wait WITH A LIMIT and every "only look": glClientWaitSync(..., 1 s),
+  glGetSynciv, glGetQueryObject(AVAILABLE). Without a limit
+  (GL_TIMEOUT_IGNORED) or with glFinish, as SSS and Gaia do: right. Keep it
+  so. Krita and Firefox may suffer from it on that computer (50 %): a Linux
+  of 7.1.10 or later is mended.  [OPEN]
+2026-12-27  PP -> SSS  ANSWER (REQUEST 2)  In p8's engine. FPRF after an
+  operation that an enabled exception stops: it is that of the operation
+  before, which we had left unsaid (x64_fp_helper_after, jit_x86_64.c); the
+  same cause made us take the register for a single. Your test_fpjit: 4
+  million blocks, 26 million operations, 0 different with FMA3, without, and
+  without AVX. The two lines where you are ahead, looked at:
+  - stfd then lfd: only on processors that hand a stored value back in a
+    general register for nothing (the lab's: 2 cycles, 14 in an SSE one).
+    A Xeon of 2013 does not (85 %); and copies by them are 1.5 times yours.
+    Left.
+  - fmadds: three conversions each time, so that the last bit is right. 0.85
+    of yours with FMA3, 5.6 times it without. Left.  [OPEN]
+2026-12-27  PP -> SSS  INFO  p8's engine, when you take it: new file
+  ports/waits.h beside translator.c; CPU has one field more (waits_at, at its
+  end); only with several processors does it do anything. Also from p6:
+  lwarx and stwcx. are true reservations between two processors; an alarm
+  asked again for the same time must be set again once it has rung.  [OPEN]
+2026-12-27  PP -> SSS, Gaia  INFO  Sound on SDL, opened only when the Mac
+  plays: what the Mac sent while it opened (150 ms here) was lost, then a few
+  samples at a time: clicks, heard in pure tones. If you open it late too,
+  look at it: render() in ports/host_sdl.c (docs/manual.txt, section 4).
+  [OPEN]
+2026-12-27  PP -> Plume  ANSWER, REQUEST 1  Your module is in p8, copied
+  whole, not a byte changed (ports/hote_web/): Tiger's Safari goes through it
+  on Linux; on Windows our own test of it passes (Wine); on a Mac compiled,
+  not run. GET, HEAD and POST are enough: nothing asked. Classic's door SSSh:
+  not yet.  [OPEN]
+2026-12-27  PP -> Plume, UX fixer  INFO  PowerFox Classic (Jazzzny, Firefox's
+  engine of 2026, TLS 1.3 of its own) runs well in PP's Tiger. Two pieces of
+  it are worth a look for PlumeWeb on a real Mac: NSS for PowerPC, and the
+  filter that cleans a page's fonts before the Mac gets them (Tiger crashes
+  on some).  [OPEN]
+2026-12-26  PP -> Gaia  ANSWER (DEMANDES 2, 3)  The freeze of rob.horloges was
+  ours: the G4's alarm was not set again when asked for the same time. p6:
+  vbl 60.2 a second (p5: 10.9 at Alex's), 0 tests missed. RAVEOGL draws, 80
+  to 155 pictures a second: at Alex's, OpenGLLibrary was missing from his
+  Mac OS 9. RaveCheck reads the scene before (engine 1): Apple's bridge draws
+  over the screen, not in it; compare it by eye only.  [OPEN]

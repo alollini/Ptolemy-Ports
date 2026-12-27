@@ -15,7 +15,7 @@
 # Needs xvfb, openbox, xdotool, imagemagick.
 L=${LAB:-/tmp/lab}; P=$(cd "$(dirname "$0")/../.." && pwd); C=$L/.config/Ptolemy-Ports; export DISPLAY=${LAB_DISPLAY:-:77} HOME=$L
 me() { pgrep -x -f "$L/ptolemy-ports" | tail -1; }
-up() { for i in $(seq 1 90); do T=5 "$0" do true > /dev/null 2>&1 && return; sleep 1; done; echo "no answer from Tiger"; return 1; }
+up() { local i; for i in $(seq 1 90); do T=5 "$0" do true > /dev/null 2>&1 && return; sleep 1; done; echo "no answer from Tiger"; return 1; }
 run() { python3 -I "$P/tools/agentctl.py" --socket "$C/tools.$(me)" --timeout "${T:-30}" -- "$@"; }
 reports() { "$0" do 'cat /Library/Logs/CrashReporter/*.log ~/Library/Logs/CrashReporter/*.log 2>/dev/null | grep -c ^Date/Time'; }
 W=$1; shift
