@@ -85,6 +85,10 @@ void pp_companion_make(const char *file, int hidden)
 // one folder serves both programs. x is there and its companion says nothing: deleted, in a "clean" folder. x is not there, deleted on this side or
 // on another computer: never deleted, for Dropbox can bring a companion before its file; after a week here it goes to .macos/Lost companions, as
 // "x.appledouble" (to put it back: "._x", beside x). Left alone: what is not Mac OS's, hidden folders, other disks; a folder that cannot be written.
+#ifdef _WIN32
+#define lstat stat
+#define mkdir(path, mode) mkdir(path)
+#endif
 enum { ROOM = 4400 };
 struct Tidy {
 	char at[ROOM], its[ROOM], to[ROOM];	// the folder, or a file of it; the file whose companion it is; where it goes
