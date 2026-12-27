@@ -1111,29 +1111,31 @@ static int draw_build(OpticsDraw *d, const uint32_t *reg, const struct OpticsR30
             d->point_min = (float)(mm & 0xffff) / 6.0f;
             d->point_max = (float)(mm >> 16) / 6.0f;
         }
-        float(*quad)[OPTICS_DRAW_INPUTS][4] = calloc(count * 4u ? count * 4u : 1, sizeof *quad);
         d->corner = calloc(count * 4u ? count * 4u : 1, 1);
-        if (!quad || !d->corner) {
-            free(quad);
+        if (!d->corner) {
             free(indices);
             return refuse(reason, "out of memory");
         }
-        static const uint8_t ring[4] = {0, 1, 3, 2}; /* quad-list vertices go around: TL, TR, BR, BL */
-        uint32_t kept = 0;
-        for (uint32_t v = 0; v < count; v++) {
-            uint32_t j = indices ? indices[v] : v;
-            if (point_flags && !aos->edge[j + (indices ? first : 0)])
-                continue;
-            for (int c = 0; c < 4; c++) {
-                memcpy(quad[4 * kept + c], d->vertex[j], sizeof quad[0]);
-                d->corner[4 * kept + c] = ring[c];
+        if (indices || point_flags) { /* those drawn, in their order */
+            float(*own)[OPTICS_DRAW_INPUTS][4] = malloc((count ? count : 1) * sizeof *own);
+            uint32_t kept = 0;
+            if (!own) {
+                free(indices);
+                return refuse(reason, "out of memory");
             }
-            kept++;
+            for (uint32_t v = 0; v < count; v++) {
+                uint32_t j = indices ? indices[v] : v;
+                if (!point_flags || aos->edge[j + (indices ? first : 0)])
+                    memcpy(own[kept++], d->vertex[j], sizeof own[0]);
+            }
+            free(d->vertex);
+            d->vertex = own;
+            count = kept;
         }
-        count = kept;
-        free(d->vertex);
-        d->vertex = quad;
-        d->vertices = count * 4;
+        static const uint8_t ring[4] = {0, 1, 3, 2}; /* quad-list vertices go around: TL, TR, BR, BL */
+        for (uint32_t v = 0; v < count * 4; v++)
+            d->corner[v] = ring[v & 3];
+        d->vertices = count * 4; /* d->vertex keeps one of the four (draw.h) */
         count *= 4;
         prim = 13;
         free(indices);
@@ -1848,7 +1850,7 @@ void optics_draw_free(OpticsDraw *d) {
  * vertex function instead when the draw allows it. */
 void optics_draw_input(const OpticsDraw *d, uint32_t v, float out[OPTICS_DRAW_INPUTS][4]) {
     if (!d->raw_vertex) {
-        memcpy(out, d->vertex[v], sizeof(float) * 4 * OPTICS_DRAW_INPUTS);
+        memcpy(out, d->vertex[d->sprite ? v / 4 : v], sizeof(float) * 4 * OPTICS_DRAW_INPUTS);
         return;
     }
     for (unsigned j = 0; j < OPTICS_DRAW_INPUTS; j++) {
@@ -1911,10 +1913,12 @@ int optics_draw_vertices(const OpticsDraw *d, OpticsVertexOut *out, const char *
     }
     memcpy(io->constant, d->pvs_constant, (size_t)d->pvs_constants * 16); /* (pvs, vi) checked by the build */
     for (uint32_t v = 0; v < d->vertices; v++) {
-        optics_draw_input(d, v, io->input);
-        if (pt_r2_shader_execute(d->pvs, &d->vi, io, NULL, NULL, &e) != PT_R2_SHADER_OK) {
-            free(io);
-            return refuse(reason, "PVS interpreter failed");
+        if (!d->sprite || !(v & 3)) { /* a point's four corners come out of one run */
+            optics_draw_input(d, v, io->input);
+            if (pt_r2_shader_execute(d->pvs, &d->vi, io, NULL, NULL, &e) != PT_R2_SHADER_OK) {
+                free(io);
+                return refuse(reason, "PVS interpreter failed");
+            }
         }
         float *p = io->output[d->position_output], w = p[3], x = p[0], y = p[1], z = p[2];
         if (!(d->vte & 0x100)) {

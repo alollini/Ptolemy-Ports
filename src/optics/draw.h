@@ -73,8 +73,9 @@ typedef struct {
      * MTLBlendFactor (Zero..OneMinusBlendAlpha) and MTLBlendOperation enum values; blend_color: RB3D_BLEND_COLOR, ARGB8888. */
     uint32_t blend, blend_color;
     /* Point sprites: each point is expanded into a window-space quad of point_size pixels around the transformed
-     * vertex; corner[v] is 0..3 (bit 0 right, bit 1 lower). Varyings with stuffed[k] take the generated (s,t,0,1),
-     * s/t interpolated from sprite_st (S0,T0 at corner 0, S1,T1 at corner 3). */
+     * vertex: vertices counts its four, vertex holds one row for them; corner[v] is 0..3 (bit 0 right, bit 1 lower).
+     * Varyings with stuffed[k] take the generated (s,t,0,1), s/t interpolated from sprite_st (S0,T0 at corner 0, S1,T1
+     * at corner 3). */
     uint32_t sprite;
     float point_size[2], sprite_st[4];
     uint8_t *corner;
