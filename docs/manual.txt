@@ -813,6 +813,16 @@ millisecond waits until the decrementer has gone round.
 "never", as cpu_start() has just written of its next alarm (+88). Found
 through the reset handler's words at 0xf0; checked before it is written.
 PP_MEND=0: both as Apple left them.
+  Starts so far on 27 Dec, by the logs: four G4s, 4 of 28 stood still before,
+0 of 11 for 86 s since; one, two: 0 of 76. Open: once in 39 with four, 30 s
+of nothing in the middle of the start (13.12.56 to 13.13.26: syslogd,
+DirectoryService and the second lookupd come only after it; all four G4s
+have their ticks). To catch it: ports/lab/guest.py at 24 s.
+Tried, not kept: the check of the Mac's page, 50 bytes at each load and
+store, as a routine that is called (11 bytes), for processors with small
+caches. In the lab, whose caches are large, calculation and Quartz 10 %
+slower, Tiger's start 7 %. Again if "processor:" says that the Mac Pro waits
+for code; better still, one check for several loads from the same register.
 CLASSIC'S COMPONENTS (27 Dec, lab, Alex's 9.2.2: he asked which, and which
 versions). What Classic takes from Tiger, whole and in the user's language:
 Classic Startup.app/Contents/Resources/UniversalForks/X (data and common
