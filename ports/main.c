@@ -267,14 +267,6 @@ static void describe(void) {
     snprintf(how, sizeof how, "%s ; %s ; %u MB", strcmp(pp_setting("jit", "true"), "false") ? "JIT" : "interpreter", pp_setting("cpu", "7447a"), ram_mb());
     pp_computer(pp_nfs_about, how);
 }
-static int tidy(void *what) { /* "._" files that serve nothing any more (companion.cpp), while the Mac starts */
-    char *w = what;
-    int gone, aside = pp_companion_tidy(w + 1, *w == 'c', 0, &gone);
-    if (aside || gone)
-        fprintf(stderr, "folder %s: \"._\" files: %d without their file since a week, put in .macos/Lost companions; %d that said nothing, deleted\n", w + 1, aside, gone);
-    free(w);
-    return 0;
-}
 static void share(void) {
     static char now[PP_NFS_VOLUMES][PATH_MAX + 8];
     char beside[PATH_MAX + 8], want[PATH_MAX + 8];
@@ -300,11 +292,8 @@ static void share(void) {
         int e = pp_nfs_open(i, *path ? path : NULL, all, beside);
         if (e)
             fprintf(stderr, "folder %s: %s\n", path, strerror(e)), pp_nfs_open(i, NULL, 0, beside);
-        else if (*path) {
-            char *what = malloc(strlen(path) + 2);
-            *what = all ? 'a' : 'c', strcpy(what + 1, path);
-            SDL_DetachThread(SDL_CreateThread(tidy, "folder tidied", what));
-        }
+        else if (*path)
+            pp_alone_start(i, path, folder);
         pp_tools_mount();
     }
 }
@@ -545,6 +534,7 @@ int main(int argc, char **argv) {
     setenv("PP_SETTINGS", "1", 1);
     int code = pt_engine_main(n, a);
     pp_threads_end();
+    pp_alone_end();
     static char self[PATH_MAX];
     uint32_t size = sizeof self;
     pp_cores_free();

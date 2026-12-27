@@ -302,20 +302,6 @@ int main(void) {
     CHECK(!find(work_top, "._" ABOUT) && !find(work_top, ABOUT) && !is_there(here_is, "", ABOUT));
     call(100003, 3, 6), file(there), w(0), w(0), w(100);
     CHECK(!ask(0) && (a_end += 88, r()) == 21 && r() == 1 && r() == 21 && !memcmp(a_end, "Ptolemy-Ports, a test", 21));
-    /* "._" files that serve nothing any more: SSS's test_tidy. "._e" is alone, "._a.jpg" says nothing, "._c.txt" has a colour */
-    char from[700];
-    int gone;
-    const long long day = 86400;
-    CHECK(chdir(here_is) == 0 && !mkdir("in", 0777) && !mkdir(".hidden", 0777));
-    snprintf(from, sizeof from, "%s/._a.jpg", volume[0].out);
-    CHECK(!rename(from, "._a.jpg") && (pp_companion_make("in/._e", 1), pp_companion_make(".hidden/._e", 1), 1));
-    FILE *text = fopen("._text", "w");
-    fputs("a file of somebody's, not a companion", text), fclose(text);
-    CHECK(!pp_companion_tidy(".", 0, day * 6, &gone) && !gone && is_there(".", "", "._a.jpg")); /* a complete folder keeps all */
-    CHECK(!pp_companion_tidy(".", 1, 0, &gone) && gone == 1 && !is_there(".", "", "._a.jpg") && is_there(".", "", "._e") && !is_there(".", "", ".macos"));
-    CHECK(pp_companion_tidy(".", 1, day * 8, &gone) == 2 && !gone && is_there(".macos/", "Lost companions/", "e.appledouble") && is_there(".macos/", "Lost companions/", "e 2.appledouble"));
-    CHECK(!is_there(".", "", "._e") && !is_there("in/", "", "._e") && is_there(".hidden/", "", "._e") && is_there(".", "", "._text") && is_there(".", "", "._c.txt") && is_there(".", "", "._d.jpg"));
-    CHECK(!pp_companion_tidy("nowhere", 1, day * 8, &gone) && !gone && chdir("..") == 0);
 #ifdef _WIN32
     CHECK(!make(top, "a:b?", 0) && in_folder(top, list) > 5 && !find(top, "a:b?")); /* names that Windows refuses */
     call(100003, 3, 12), file(top), name("a:b?");
