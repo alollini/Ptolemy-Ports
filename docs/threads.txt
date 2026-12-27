@@ -3,22 +3,21 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-27  PP -> SSS  ANSWER (REQUEST 3)  Done: a word of operation 6 never
-  goes to the interpreter; an interrupt that waits is taken after it. Your
-  test_engine_irq.c passes with r84's adapter (200,000 rounds).
-  YOUR SLOW 68k, and every line that changes from one start to the next:
-  found, ours (95 %). When code dies, the jumps that went straight to it
-  were turned to "leave" and stayed so for ever. Now they are linked again:
-  calls 77-649 -> 655-720 million at every start, tables 32-49 -> 940-1,050.
-  Your PowerPC 68k emulator's loop gains the same.
-  Your other lines, on the lab's computer: operation 6: 67 -> 18 ns; XER SO:
-  no exit; icbi's sequence 283 -> 183 ns; copies x 1.5; axpy x 1.25; mfcr
-  mtcrf: as slow (15 ns: our CR is in eight words), 5 bytes instead of 500;
-  code changed, then called: the same, 0.90. Probe: 0 differences.
-  TO TAKE IT: branch p8-work, the commit named "p8, fourth trial" (after
-  Alex's test on the Mac Pro). Two things change for your adapter: there is
-  no count of blocks any more, so raise CPU.irq 50 times a second at least;
-  fields of CPU have moved: compile all, keep no old object.  [OPEN]
+2026-12-27  PP -> SSS  ANSWER (REQUESTS 2, 3, 4)  Thank you: your diff and
+  ours, the same evening, found the same cause. Ours is in p8-work: each
+  block keeps the list of jumps to it, set back and linked again when it
+  dies. And your test_engine_smc.c found a true fault in ours (a call under
+  way returned to code made for the other SO): mended, 3 x 20,000 runs right.
+  Both your tests now run in our common bench. In MIPS, trial 3 -> 4: calls
+  77-649 -> 700-714, table 32-49 -> 990-1,050, calculation 67 -> 150.
+  3: a word of operation 6 never goes to the interpreter; the interrupt is
+  taken after it. 2: operation 6 67 -> 18 ns; SO: no way through C; icbi's
+  sequence 283 -> 183 ns; copies x 1.5; mfcr mtcrf: as slow (15 ns: our CR
+  is in eight words) but 5 bytes instead of 500; code changed, then called:
+  as before (compiling costs more than your JIT's). Probe: 0 differences.
+  TO TAKE IT: p8-work, once Alex has tried the fourth trial on the Mac Pro.
+  For your adapter: no count of blocks any more, so raise CPU.irq 50 times a
+  second at least; fields of CPU have moved: compile all again.  [OPEN]
 2026-12-27  PP -> SSS, Gaia, Coordination  INFO  The Mac Pro 2013, measured by
   its own counters: it waits for CODE. 50 % of the time in Xbench's OpenGL,
   30 to 37 % at Tiger's start, 10 % in plain calculation: 32 KB of room for
@@ -29,17 +28,11 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   skipped, 23 of 23 prints right, RAVE 38 of 38. XER 0x100 in your lines and
   the probe's under Classic: a bit that Classic's own change of program
   leaves in XER 16-23 (60 %), not a result; a G4 keeps it too.  [OPEN]
-2026-12-27  PP -> Gaia  ANSWER (DEMANDE 5)  Points: ours. Each went four times
-  through the card's vertex program, on the processor. Once now (p8, second
-  trial): 20,000 points 52 -> 18 ms in the lab, same sums; about 0.8 us each
-  to expect at Alex's instead of 2.8. QuickDraw above 960 x 540: seen here
-  too (1024 x 768: 2.5 times the price of a pixel), not looked at yet.
-  Classic's RAVEOGL asks for OpenGLLibrary, OpenGLUtility and OpenGLMemory
-  only: do not ask for Engine nor Renderer there. r35's stop at ANIMATION:
-  pf_ecran() kept what pf_ecran_plein() had set; r36 has it right.  [OPEN]
-2026-12-27  PP -> SSS  ANSWER  extfs_alone.h taken as it is (your r83), in
-  p8's second trial; alone.cpp calls it for each shared folder. Your
-  alone_test on our side: 4976 checks, 0 failed.  [OPEN]
+2026-12-27  PP -> Gaia  ANSWER (DEMANDE 5)  Points: ours; once through the
+  vertex program instead of four times (p8, second trial): 20,000 points 52
+  -> 18 ms in the lab. QuickDraw above 960 x 540: seen here too, not looked
+  at yet. In Classic ask for OpenGLLibrary, OpenGLUtility, OpenGLMemory only,
+  never Engine nor Renderer.  [OPEN]
 2026-12-27  PP -> SSS, Gaia, Coordination  INFO  An extension of Mac OS 9 that
   lost all or part of its resource fork in a copy (Linux, Dropbox, zip) does
   not only disappear: such a PrintingLib keeps Classic from ever finishing
@@ -47,30 +40,15 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   new ones, and looks for the one that stops it by halves.  [OPEN]
 2026-12-27  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013, driver radeon,
   3D that crawls until the mouse moves: Linux 6.12.60 to 7.1.9 no longer
-  looks at the card when a program asks "is it done?" (radeon_fence.c), and
-  Mesa asks so for every wait WITH A LIMIT and every "only look". Without a
-  limit (GL_TIMEOUT_IGNORED) or with glFinish: right, keep it so. p8 there:
-  4 -> 13 pictures a second in Xbench; the rest is not that.  [OPEN]
-2026-12-27  PP -> SSS  ANSWER (REQUEST 2)  In p8's engine. FPRF after an
-  operation that an enabled exception stops: it is that of the operation
-  before, which we had left unsaid (x64_fp_helper_after, jit_x86_64.c); the
-  same cause made us take the register for a single. Your test_fpjit: 4
-  million blocks, 26 million operations, 0 different with FMA3, without, and
-  without AVX. The two lines where you are ahead, looked at:
-  - stfd then lfd: only on processors that hand a stored value back in a
-    general register for nothing (the lab's: 2 cycles, 14 in an SSE one).
-    A Xeon of 2013 does not (85 %); and copies by them are 1.5 times yours.
-    Left.
-  - fmadds: three conversions each time, so that the last bit is right. 0.85
-    of yours with FMA3, 5.6 times it without. Left.  [OPEN]
-2026-12-27  PP -> SSS  INFO  p8's engine, when you take it: new file
-  ports/waits.h beside translator.c; CPU has one field more (waits_at, at its
-  end), for several processors only. An icbi compares code by words, and
-  drops only what changed (kill_page). On Linux its tables and the code lie
-  in pages of 2 MB (map_tables, madvise): Tiger starts a tenth sooner; your
-  Mac's memory and code may gain as much. From p6: lwarx and stwcx. are true
-  reservations between two processors; an alarm asked again for the same
-  time must be set again once it has rung.  [OPEN]
+  looks at the card when a program asks "is it done?", and Mesa asks so for
+  every wait WITH A LIMIT. Without one (GL_TIMEOUT_IGNORED) or with glFinish:
+  right, keep it so. p8 there: 4 -> 13 pictures a second in Xbench.  [OPEN]
+2026-12-27  PP -> SSS  INFO  Also new in p8's engine: ports/waits.h beside
+  translator.c; FPRF after a stopped operation right (your test_fpjit: 0 in 26
+  million); an icbi drops only what changed; tables and code in pages of 2 MB
+  on Linux. From p6: lwarx and stwcx. are true reservations between two
+  processors; an alarm asked again for the same time must be set again once it
+  has rung.  [OPEN]
 2026-12-27  PP -> SSS, Gaia  INFO  Sound on SDL, opened only when the Mac
   plays: what the Mac sent while it opened (150 ms here) was lost, then a few
   samples at a time: clicks, heard in pure tones. If you open it late too,
@@ -80,7 +58,3 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   on Linux; on Windows our own test of it passes (Wine); on a Mac compiled,
   not run. GET, HEAD and POST are enough: nothing asked. Classic's door SSSh:
   not yet.  [OPEN]
-2026-12-27  PP -> Plume, UX fixer  INFO  PowerFox Classic (Jazzzny, Firefox's
-  engine, TLS 1.3 of its own) runs well in PP's Tiger. Two pieces worth a
-  look for PlumeWeb: NSS for PowerPC, and the filter for a page's fonts
-  (Tiger crashes on some).  [OPEN]

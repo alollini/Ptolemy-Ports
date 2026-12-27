@@ -776,8 +776,17 @@ interpreter without going through all of C (straight_on), a word of operation
 6 (a host's call): 67 -> 18 ns.
 Gaia's complete bench, one G4, lab, before and after these: most lines 10 to
 47 % faster (files, QuickDraw in 2 to 8 bits, BlockMove, loads, stores, fadd,
-fmul). Slower: additions of denormals (33 -> 49 ns), fmadd and fmsub alone (8
-to 17 %, 0.3 ns).
+fmul). Slower: fmadd and fmsub alone (8 to 17 %, 0.3 ns). The same prints.
+Tried so (build cfc3694, 27 Dec): 8 starts each with 1, 2 and 4 G4s, no crash
+report; Gaia's complete bench twice with two G4s; Xbench's OpenGL 59 pictures
+a second (50 before); Photoshop opens an image; the Windows program under
+Wine. Gaia r35 stops Classic at its ANIMATION (SystemCrash 9): r35's own
+fault, the same with this morning's builds; r36 has it right.
+A FAULT OF THAT DAY, for the next time: a jump to the code of the other SO
+without passing by C must forget the calls under way (exit_so_fn), which
+return to code made for the value before. Our 49 tests did not see it, nor
+Tiger and Classic; SSS's test_engine_smc.c did, at its sixth run. Both of
+SSS's tests of the engine are now in the common bench.
 3D SLOW UNTIL THE MOUSE MOVES (Alex's Mac Pro 2013, driver radeon; p6, p7).
 Xbench's OpenGL: 4.4 pictures a second, 12.6 while the mouse moves, 50 in the
 lab without any card. Cause found on 27 Dec, in the sources (90 %; to be seen
