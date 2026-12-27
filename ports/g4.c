@@ -266,6 +266,7 @@ INSIDE uint32_t estimate(unsigned xo, uint32_t b, int java) {
 }
 uint32_t pp_g4_estimate(unsigned xo, uint32_t b, int java) { return estimate(xo, b, java); }
 
+#ifdef __x86_64__
 /* For translated code: functions that every register survives (after the others: see fma-bits.c). fres, frsqrte: an ordinary
  * number whose result is an ordinary one too, a single for fres. pp_g4_lanes: a whole vector, as it is in memory. */
 #define KEPT __attribute__((sysv_abi, no_caller_saved_registers, target("general-regs-only")))
@@ -289,3 +290,4 @@ KEPT u128 pp_g4_lanes(uint64_t first, uint64_t second, uint32_t vscr, unsigned x
     first = two(first, vscr, xo);
     return (u128)two(second, vscr, xo) << 64 | first;
 }
+#endif

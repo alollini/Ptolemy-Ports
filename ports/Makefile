@@ -16,8 +16,14 @@ SRC := $(filter-out %_macos.c %/g5_bridge.c %/firmware.c %/net_user.c %/block.c,
        $(filter-out %/cpu_guard.c %/cpu_access.c,$(wildcard $(T)/src/optics/*.c)) $(T)/src/optics/cpu_access.c $(T)/src/optics/cpu_guard.c \
        $(wildcard $(T)/src/optics/foundation/*.c) \
        $(addprefix $(T)/epicycle/,interp.c altivec.c mmu.c) \
-       main.c machine.c cores.c threads.c translator.c fma-bits.c g4.c block.c history.c net.c nfs.c tools.c host.c web.c host_sdl.c nohv.c settings.cpp companion.cpp alone.cpp computer.cpp usbdisk.cpp sss/imgui_unity.cpp \
+       main.c machine.c cores.c threads.c g4.c block.c history.c net.c nfs.c tools.c host.c web.c host_sdl.c settings.cpp companion.cpp alone.cpp computer.cpp usbdisk.cpp sss/imgui_unity.cpp \
        gl/context.cpp gl/renderer.cpp gl/shader.cpp
+
+ifneq (,$(findstring aarch64,$(TARGET))) # the translator: dadanobel's for ARM, with coreycusick's table of pages in place of a virtual machine
+  SRC += arm.c $(addprefix $(T)/epicycle/,softmmu.c nohv.c)
+else # PsychoSync's for x86-64
+  SRC += translator.c fma-bits.c nohv.c
+endif
 
 DEF := -DPT_NO_MAIN -DPP_G4
 INC := -iquote . $(addprefix -iquote $(T)/,include epicycle src src/optics src/optics/foundation)
