@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(cleaner C)
+add_application(Cleaner cleaner.c cleaner.r CREATOR "SFCl")
+target_compile_options(Cleaner PRIVATE -Os -m68020 -msoft-float -ffunction-sections -Wall -Wextra -Wno-multichar -Wno-missing-braces -Wno-pointer-sign -Wno-array-bounds $ENV{CLEANER_FLAGS})
+set_target_properties(Cleaner PROPERTIES LINK_FLAGS "-Wl,-gc-sections")
