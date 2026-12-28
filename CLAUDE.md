@@ -18,11 +18,15 @@ round (the sections touched + one changelog line).
   folders (~/Library/Application Support/Ptolemy) nor SSS's.
 - No Apple, ATI or 3dfx file in the repository or in a release: no disk,
   ROM, driver or font. Test disks stay in the lab; work on copies.
-- Before touching a window: "doc/UX guidelines.txt" in classic-mac-tools
-  (draft 7): what is dropped goes to its place by what is IN it, or is
-  refused with the reason; nothing chosen is replaced without asking; what
-  replaces or erases is never the default button; Command-C, V and X copy,
-  paste and cut everywhere, between the Mac and its host too.
+- Before touching a window: read "doc/UX guidelines.txt" in
+  classic-mac-tools (draft 7 on 28 Dec). It is the one text for all the
+  threads: referred to, never copied here (ORCHESTRE 006).
+- Everything installed in Tiger is ours: "10.4.13 alollini", ports/tiger.
+  Its contract and its proof: manual, section 4. It breaks nothing in
+  anyone's hands; proven on a COPY of the lab's disk (install, put back,
+  compare the whole disk) before any release, then by Alex on a real G4
+  that does no work. Nothing of Apple's nor of Shuriken's in it; nothing
+  taken from Shuriken without its author's yes, asked by Alex.
 - Commits: name alollini, 12020669+alollini@users.noreply.github.com.
   Never force-push.
 
@@ -67,16 +71,23 @@ others' (all of alollini); end of a round: write here what changes for them.
 - espacelollini-gaia-voyage-dev: FILS.txt
 - classic-mac-tools: FILS.txt, at its root (28 Dec: one thread, one
   installer; ux-fixer/FILS.txt and plume/FILS.txt are out of date)
-One piece, one home: PP the PowerPC to x86-64 engine and the Windows program
-made on Debian; SSS the probe, the G4's tables, the settings window, the real
-USB disks, the "._" files, the clipboard, the OpenGL loader; classic-mac-tools
-the System Folder cleaner and "Classic propre" (28 Dec: our copies stay until
-they are published there and Alex has tried them, then go, with a link; "Tiger
-10.4.13 alollini" stays here). The other copies
-without touching, and asks by mailbox. Coordination sends "ORCHESTRE" files
-through Alex. Names kept for a common door: SSSi, SSSw, SSSh.
+- Fusion-2005: docs/threads.txt (the glue: cloner, key, session without a
+  desktop; it writes nothing in Tiger nor in the emulator: it asks us)
+One piece, one home (manual, section 11): PP the PowerPC to x86-64 engine,
+the Windows program made on Debian, and all that is installed in Tiger; SSS
+the probe, the G4's tables, the settings window, the real USB disks, the
+"._" files, the clipboard, the OpenGL loader; classic-mac-tools all that
+runs in Mac OS 8.1, 9 and Classic, the UX guidelines, commun/hote_web (the
+only "by the host"), the System Folder cleaner and "Classic propre" (28 Dec:
+our copies stay until they are published there and Alex has tried them,
+then go, with a link). The others' pieces are copied whole, never touched,
+and asked for by mailbox. Coordination sends "ORCHESTRE" files through
+Alex. Names kept for a common door: SSSi, SSSw, SSSh.
 
 ## Alex
 - Answers in French, .txt files rather than .md, reasons and confidence
   levels, full commands with full paths, sudo or not. No new procedure to
   remember: do the work, ask for one thing at a time.
+- A round ends with ONE trial at most for him, in one line: what, which
+  machine, what he must see. A disk of work only after the same trial on a
+  copy or on a worthless disk (ORCHESTRE 006).
