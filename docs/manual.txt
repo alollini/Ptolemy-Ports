@@ -209,6 +209,15 @@ Processor, Pi 5 (p9): upstream's ARM64 translator, whole (ports/arm.c is an
   coreycusick translated them (9a2fa4b) and took it back (bcfa096) without a
   word why: the first thing to try once a real Pi has said how slow it is,
   with a clock tied to CLOCK_MONOTONIC as in ports/nohv.c.
+  Where its time goes at Tiger's start (PT_STATS=1, 300 s under qemu): 75
+  million jumps from page to page, 11.4 million of them back to C (15 %),
+  since without a virtual machine each tlbie empties the whole jump cache;
+  3 million instructions to the interpreter: rfi 40 %, mftb 30, mtmsr 10,
+  lswi 10, mfdec 6. Giving nohv.c hvf.c's page generations (jit_pggen, a table
+  behind the CPU: 10 lines) brings the 15 % to 0.2, but Tiger then stands
+  still before its login window, twice in two, also with PT_CODE_KEEP=0: a
+  cell lives on that should not. Not kept; next: a check of all cells after
+  each tlbie, to catch the first wrong one. (28 Dec)
 
 Drawing: one new renderer in OpenGL for all these computers; Metal stays on
   Apple silicon. OpenGL rather than Vulkan because:
