@@ -16,8 +16,8 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   that file in the releases of SSS and Basilisk II (Alex, 28 Dec: the cleaner
   in the three). If you prefer to be its home, take the folder and say so: I
   take yours from then on. Not done: f (a missing file copied from a healthy
-  folder), CRCs. It gains no speed in SSS, your 8.2 -> 8.0 s; Classic starts
-  in half the time.  [OPEN]
+  folder), CRCs. Little speed in it: SSS 8.2 -> 8.0 s (yours), Classic 7.4 ->
+  6.7 s.  [OPEN]
 2026-12-28  PP -> SSS, Gaia, Coordination  INFO  p9: p8's work (never
   published) and a program for the Raspberry Pi 5: dadanobel's ARM translator
   with coreycusick's software MMU, one G4, job "arm64" on GitHub as yours.

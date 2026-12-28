@@ -23,9 +23,10 @@ Something is missing afterwards? Open it again: Put Back.
 The Mac does not start any more? Start it with the Shift key held
 down (no extensions), open the program: Put Back.
 
-What to expect: Classic starts in about half the time.
-ShapeShiftShaver starts as fast as before (8.0 seconds, 8.2 before):
-what it gains is a simpler System Folder.
+What to expect: little speed. Classic started in 6.7 seconds instead
+of 7.4, ShapeShiftShaver in 8.0 instead of 8.2. The gain is a simple
+System Folder, without what can only conflict, and knowing what is
+missing in it.
 
 What the program does not know, it leaves alone. Its report lists
 everything it saw: "Cleaner-(date).txt", in the folder "debug" of
@@ -58,9 +59,10 @@ Quelque chose manque ensuite ? Rouvrez-le : Remettre.
 Le Mac ne demarre plus ? Demarrez en tenant la touche Majuscule
 (sans extensions), ouvrez le programme : Remettre.
 
-A quoi s'attendre : Classic demarre environ deux fois plus vite.
-ShapeShiftShaver demarre aussi vite qu'avant (8,0 secondes au lieu
-de 8,2) : il y gagne un Dossier Systeme plus simple.
+A quoi s'attendre : peu de vitesse. Classic a demarre en 6,7 secondes
+au lieu de 7,4, ShapeShiftShaver en 8,0 au lieu de 8,2. On y gagne un
+Dossier Systeme simple, sans ce qui ne peut que se gener, et de savoir
+ce qui lui manque.
 
 Ce qu'il ne connait pas, il n'y touche pas. Son compte rendu liste
 tout ce qu'il a vu : "Cleaner-(date).txt", dans le dossier "debug" du

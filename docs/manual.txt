@@ -945,8 +945,9 @@ programs), with "!": what ought to be there and is missing, off or too old
   Tried: in Classic 9.2.2 whole: 34 found, set aside, put back; the damaged
   PrintingLib found; also playing SSS's part, in French. Not tried: 9.0.4 and
   8.1 themselves (no ROM here): SSS's lab.
-  What it gives, honestly: Classic's start by half; in SSS nothing that can
-  be measured (its manual: 8.2 s, 8.0 without the eight).
+  What it gives, honestly, in speed: Classic's start 7.4 -> 6.7 s (p9, lab,
+  four starts each; before p8's faster 68k it was more), in SSS nothing that
+  can be measured (its manual: 8.2 s, 8.0 without the eight).
 CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
 32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
 the card, p6 39.3, p7 17.8. Alex's Mac Pro
