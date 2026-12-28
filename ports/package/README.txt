@@ -74,6 +74,9 @@ SCREEN
   with the shape of this screen has no black bands. The window can be made
   larger or smaller and keeps its shape. Thousands or millions of colours:
   at 256, Mac OS X itself draws 5 to 10 times slower.
+  After ten minutes without the mouse or the keyboard, Mac OS X puts its
+  display to sleep: here its picture stands still, until you move the mouse.
+  In Mac OS X: System Preferences, Energy Saver, Never.
   On trial, a 3D card (Quartz Extreme, Core Image, OpenGL): settings,
   "Drawn by this computer's graphics card". It takes OpenGL 3.3. Untick it
   if the picture is wrong or does not come.

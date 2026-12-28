@@ -1139,6 +1139,10 @@ fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
   without a word until the test with a real one.
 - The Tools' channel wants a private settings folder (0700), or the engine
   stops at its start.
+- Tiger at rest for ten minutes puts its display to sleep (Energy Saver):
+  our picture then stands still, clock included, until the mouse moves; the
+  Mac itself goes on. Taken for a fault of the ARM program for an hour (28
+  Dec). ports/tiger's settings turn it off.
 - ARM without a Pi: qemu-aarch64-static -cpu cortex-a76 -p 16384 (pages of
   16 KB) in a Debian 13 arm64 folder, X11's socket shared: Tiger's desktop in
   a quarter of an hour. It proves results, not speed; nor the instruction
