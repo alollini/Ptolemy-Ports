@@ -186,7 +186,24 @@ One engine with SSS (25 Dec, Coordination's ORCHESTRE 005). Its home is
   every number that is not ordinary (infinite, tiny, "not a number") in
   whole-number arithmetic, instead of a stop of the host's processor.
 
-Processor, Pi 5: upstream's ARM64 translator with softmmu. One processor.
+Processor, Pi 5 (p9): upstream's ARM64 translator, whole (ports/arm.c is an
+  #include of epicycle/jit.c), with coreycusick's epicycle/softmmu.c and
+  nohv.c in place of the virtual machine: his branch softmmu (3bf6cf8) is
+  merged for epicycle/, tests/epicycle and tools/check-softmmu.sh only;
+  nothing of his iPhone app, nor of src/, include/, build.sh.
+  Why not a virtual machine (KVM) on the Pi: it would want /dev/kvm, a
+  kernel with pages of 4 KB, and root's help; and 6,000 lines of hvf.c again.
+  Each access to memory looks into a table (x28; x24, x25 are its own):
+  7 instructions more; a miss goes to a routine, a device to a fault in a
+  reservation of 4 GB. Pages of 16 KB (the Pi 5's kernel) or 4 KB: both good.
+  One G4: nohv.c stops the program at the second (PP_ONE_G4, settings.h).
+  Built without PP_G4: its estimates (fres, frsqrte, vrefp, vrsqrtefp) are
+  finer than a G4's, as Ptolemy's on Apple silicon; the interpreter must say
+  the same as the translator, or a loop would mix the two.
+  To the interpreter there, one exit each: sc, rfi, mtmsr, mftb, tw, lswi.
+  coreycusick translated them (9a2fa4b) and took it back (bcfa096) without a
+  word why: the first thing to try once a real Pi has said how slow it is,
+  with a clock tied to CLOCK_MONOTONIC as in ports/nohv.c.
 
 Drawing: one new renderer in OpenGL for all these computers; Metal stays on
   Apple silicon. OpenGL rather than Vulkan because:
@@ -456,6 +473,7 @@ machine.c        upstream's firmware.c + the card without 3D, the page of a
                  Restart that reads the settings again
 translator.c     PsychoSync's jit_x86_64.c + what Windows needs around it,
                  and the counters
+arm.c            upstream's jit.c, for the Raspberry Pi 5
 g4.c, special.h  what a real G4 answers: estimates, numbers that are not
                  ordinary, enabled exceptions; bits.h: exact arithmetic
 fma.h            the multiply-add of processors without FMA3; what FPSCR
@@ -483,6 +501,7 @@ openbios-ppc     the machine's firmware, made by rom.sh from
                  not every ms (without that: to the byte Ptolemy 1.0's);
                  since p8 with up to four G4s (four-cpus.patch)
 tiger/           the settings for Tiger, "10.4.13 alollini" (section 12)
+cleaner/         the System Folder Cleaner, for Mac OS itself (section 8)
 *-test.c, smoke.sh, tests.sh, package.sh, windows.sh, publish.sh,
 sign-tag.sh, package/, icon/, lab/
                  each says what it does in its first lines
@@ -502,13 +521,18 @@ p1, p2, p3... (Alex, 23 Dec). To make one:
   3. push to main (builds nothing).
   4. Alex: GitHub, Actions, build, Run workflow, tick "publish".
 The workflow (.github/workflows/build.yml) makes Linux and Windows on one
-machine and the Mac program on an Intel Mac, starts each on its own system
-(smoke.sh: the firmware's page must be the right one, to the pixel), then
-publishes those that started; a system that failed is named in the release
-and nothing else waits for it. A release is never replaced: next number.
-Older releases go, except those in docs/releases-keep.txt; tags stay.
+machine, the Raspberry Pi's on an ARM one (after tools/check-softmmu.sh, 52
+tests: a real ARM processor there), the Mac program on an Intel Mac, starts
+each on its own system (smoke.sh: the firmware's page must be the right one,
+to the pixel), then publishes those that started; a system that failed is
+named in the release and nothing else waits for it. A release is never
+replaced: next number. Older releases go, except those in
+docs/releases-keep.txt; tags stay.
 "m4" ticked: only the program for Apple silicon, kept 3 days. A release has
-four programs; one that fails keeps no other back, its notes say so. The two
+five programs, and three zips for the emulated Mac: Tiger's settings, the
+System Folder Cleaner, Classic propre (Alex, 28 Dec: the cleaners in the
+releases of PP, SSS and Basilisk II). A program that fails keeps no other
+back, its notes say so. The two
 newest releases stay on GitHub, and those named in docs/releases-keep.txt.
 The version's tag is signed, "Verified" on GitHub (ports/sign-tag.sh): the
 secret SIGNING_KEY, the same key as in Alex's three other repositories, on
@@ -549,7 +573,11 @@ M3  The graphics card (OpenGL)
     drawing tests pass.
     Done when: the same on Alex's three computers and ccmac6100's, moved
     windows faster than by the processor.
-M4  Raspberry Pi 5 (merge softmmu)
+M4  Raspberry Pi 5
+    [p9, on trial] merged, built, in the releases; Tiger to its desktop and
+    shut down on an emulated ARM (section 9: how). Alex has a Pi 5, 8 GB,
+    NVMe, PiMiga 5 on Debian 13. Then: its speed; the exits of section 4; the
+    3D card on V3D (OpenGL 3.1); the page of 16 KB for the disk.
 M5  Intel Macs, everything the others have
     [seen by Alex, 24 Dec, p3 on his M4 through Rosetta 2] Tiger, Classic,
     Unix folder, AppleShare. On a real Intel Mac: not yet.
@@ -891,6 +919,26 @@ is there: a file of version 0.1 is enough to have the true one.
     without them: error -2804, no RAVE.
   - The useful set and the tool that does it, "Classic propre.command":
     ports/tiger/, with what it was tried on.
+THE SYSTEM FOLDER CLEANER (ports/cleaner, 28 Dec, asked by Alex for SSS's
+9.0.4, Basilisk II's 8.1 and Classic): one 68k program for the three, 20 KB,
+made with Retro68 (make.sh; the .sit and the .zip are kept in the repository:
+GitHub has no Retro68). It asks Gestalt where it is: 'bbox' Classic, 'SSSi'
+SSS or its Basilisk II; elsewhere it touches nothing. Known by type and
+creator, or by the beginning of the name in English or French without
+accents (the French of 9.0.4 from a System Profiler report on
+forums.macg.co). Sure ones ticked: ATI, NVIDIA, 3dfx, USB, FireWire, modem,
+infrared, disc drives, sleep, clock, Apple's update; SSS's eight proven ones
+among them. Not ticked: speech, search by content, Location Manager,
+Multiple Users. Left alone and written in its report: all the rest. Ethernet
+is not touched in Basilisk II. Files that lost their resources: size 0, or in
+Classic no longer than Tiger's own copy without its texts.
+  Moved to the "(Disabled)" folders by FindFolder ('extD', 'ctrD', 'strD'),
+  noted in Preferences for "Put Back".
+  Tried: in Classic 9.2.2 whole: 34 found, set aside, put back; the damaged
+  PrintingLib found; also playing SSS's part, in French. Not tried: 9.0.4 and
+  8.1 themselves (no ROM here): SSS's lab.
+  What it gives, honestly: Classic's start by half; in SSS nothing that can
+  be measured (its manual: 8.2 s, 8.0 without the eight).
 CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
 32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
 the card, p6 39.3, p7 17.8. Alex's Mac Pro
@@ -1088,6 +1136,11 @@ fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
   without a word until the test with a real one.
 - The Tools' channel wants a private settings folder (0700), or the engine
   stops at its start.
+- ARM without a Pi: qemu-aarch64-static -cpu cortex-a76 -p 16384 (pages of
+  16 KB) in a Debian 13 arm64 folder, X11's socket shared: Tiger's desktop in
+  a quarter of an hour. It proves results, not speed; nor the instruction
+  cache (qemu sees each change of code by itself) nor the order in which two
+  threads see the memory (the lab's processor is stricter than an ARM).
 - Raspberry Pi OS Lite with X11: Xorg stops without
   /etc/X11/xorg.conf.d/99-v3d.conf.
 - Upstream's application also carries ATI's and 3dfx's Mac OS 9 drivers
@@ -1165,11 +1218,16 @@ here also gives the workflow and any secret kept in the repository.
   on PowerPC, under 10 %. No gain for his work: Tiger is the lightest.
 - The clock: log.txt says what a look at the system's costs, 20 to 40 ns is
   well; much more means a slow one (HPET), and Tiger slower with it.
-- Pi 5: speed not known before softmmu runs there.
+- Pi 5: speed not known before a real one has run p9.
 
 
 13. CHANGELOG
 -------------
+2026-12-28  p9: what p7 and p8 had (never published), the Raspberry Pi 5, the
+            System Folder Cleaner for Classic, SSS and Basilisk II, the
+            cleaners in the downloads. The interpreter saw 0 in the picture's
+            memory without the 3D card: main() told the processors of it too
+            early.
 2026-12-27  p8, fourth trial, after Alex's log of the third: the Mac Pro
             waits for code in 3D: code a third smaller, one table of pages for
             each address space; Classic's 68k at full speed at every start
