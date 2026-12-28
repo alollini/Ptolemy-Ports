@@ -409,6 +409,79 @@ A real USB disk (p5; setting "usbdisk": its name or UUID, "*" before it:
   usbdisk.cpp around SSS's usbdisk_unix.h, which finds and opens the disk
   (Linux: a rule for udev, that the box gives to copy; macOS: its own
   password box); the engine's USB storage does the rest. Not on Windows.
+  Only read ("*"), seen in the lab on a loop device (28 Dec, p10; Fusion's
+  REQUEST 1): Tiger mounts it "read-only, journaled", files read right,
+  every write answers "Read-only file system", and the device's MD5 is the
+  same afterwards: not one byte. What holds it: block.c's "writable" (EROFS)
+  and a SCSI device said write-protected. SSS's opener still opens O_RDWR
+  first; p11: on Linux the engine reads through a descriptor of its own,
+  O_RDONLY (/proc/self/fd/N; elsewhere dup() as before).
+  A volume not ejected the last time (journal not finished): Mac OS X does
+  not mount it when it may only read ("hfs: early journal init: volume on
+  disk1 is read-only and journal is dirty. Can not mount volume."): no
+  icon, no word. p11 says it once for a disk (kind.c pp_journal_dirty: the
+  journal's start is not its end): give it once without "*", or to another
+  Mac, and eject it there. A box of ours must be clicked away: while one is
+  up the Mac's window is not drawn and the program cannot end.
+  Empty setting: Alex is asked when a disk comes, and yes gives it to read
+  AND write: for a disk of work, "*NAME" is written BEFORE it is plugged in.
+  Not tried: a real USB disk, a whole disk with a partition map, macOS.
+
+"10.4.13 alollini" (ports/tiger/10.4.13-alollini.command; rewritten 28 Dec
+  to ORCHESTRE 006's contract, on branch p11-work): everything installed in
+  Tiger is ours (Coordination: only our lab has Tiger). The contract, in
+  Alex's words: in a chimpanzee's hands it breaks nothing. How it is kept:
+  - it knows where it is: in PP our disk says Ptolemy (ioreg -c IOMedia); a
+    real Mac gets only the update check off and the name; Fusion: to come
+    (our question in the mailbox, 28 Dec);
+  - it refuses before acting, in one sentence: not 10.4.11, not PowerPC,
+    less than 10 MB free, account unknown. No update of Apple's is needed
+    by today's pieces, so none is asked for;
+  - a folder of its own, /Library/Application Support/10.4.13 alollini:
+    note.txt ("what<tab>value", written BEFORE each change, once), state
+    (on-going, on, off-going), and the whole files set aside (path, size and
+    MD5 noted); a new file is written beside (.alollini), then renamed;
+  - Put back: each thing to its value of before, only where it is still as
+    we left it; else "X: changed since, left as it is."; a file that is
+    again the same to the byte gets its date back; its own folder goes last;
+  - cut anywhere: the next launch ends what was begun (state);
+  - twice: "installed already: nothing was changed."
+  Pieces today. In PP only: Spotlight off (hostconfig, mdutil; the index is
+  not erased), no sleep (pmset, judged by "pmset -g disk"), window effects
+  (five keys of the Dock, the Finder and the global domain), iTunesHelper
+  out of the login items. Everywhere: Software Update's check off, and the
+  name in SystemVersion.plist (ProductUserVisibleVersion only).
+  By hand: sudo sh FILE on|off USER; FILE check USER; FILE where. For the
+  lab only: ALOLLINI_WHERE=real|emulated, ALOLLINI_CUT=N (stops after N).
+  The proof (contract, 8), on a copy of the lab's disk (cp --reflink on the
+  btrfs image, "disk" set to the copy): the whole disk recorded by etat.py
+  in Tiger's own Python (mode, owner, both forks' sizes, MD5; 37 s, 81,400
+  items), install, put back, record, compare: 81,396 files have the size
+  and MD5 of before; only the dates of four of the user's preference files
+  move. Also seen: cut after each step then relaunched, both ways; "real"
+  forced; a value changed in between; each refusal, with false sw_vers,
+  uname and df; install, put back, install without a restart.
+  NOT tried: the password box of the double click (the lab types no
+  password), a restart between install and put back, a real G4 or G5.
+  In no release before Alex's trial on a real G4 that does no work; p9 and
+  p10 carry the old script, with the four faults Coordination found (it
+  does not look where it is; Put back sets sleep to 10 minutes, copies four
+  preference files of installation day back, and SystemVersion.plist was
+  rewritten in place). Nothing of Apple's nor of Shuriken's in it, ever.
+  Next piece, the Weather widget. Seen 28 Dec in the lab's Tiger, which has
+  Shuriken: its widget is a later one of Apple's (2.0.8) whose
+  weatherParser.js Wowfunhappy rewrote for HERE's service through a door of
+  his own; Apple's licence stands in its head: nothing taken. Tiger's own
+  parser.js (2005) lies beside it: it asks http://wu.apple.com/adcbin/apple/
+  Apple_Weather_Data.asp?zipcode= and Apple_find_city.asp?location=, plain
+  http, and reads XML (adc_Database, CurrentConditions, City, Time,
+  Temperature, WeatherText, WeatherIcon, Forecast, DayCode, Planets, Sun,
+  Moon). Proposed: install nothing; PP answers that name itself, as web.c
+  already stands between Safari and the web, in the XML this parser reads,
+  the data fetched by hote_web from a living free service (to choose; its
+  terms read first). Why: no file of Apple's changed, nothing to put back,
+  one piece for PP and Fusion; on a real Mac the widget stays as it is.
+  Open: where Shuriken's widget stands, ours is never asked.
 
 History (p5; setting "history": GB at most, 0: none): the bands of the disk
   are cloned (blocks shared: APFS, btrfs, XFS) beside it, "<disk> history",
@@ -527,7 +600,7 @@ openbios-ppc     the machine's firmware, made by rom.sh from
                  firmware/openbios; since p7 it asks the disk every 20 us,
                  not every ms (without that: to the byte Ptolemy 1.0's);
                  since p8 with up to four G4s (four-cpus.patch)
-tiger/           the settings for Tiger, "10.4.13 alollini" (section 12)
+tiger/           "10.4.13 alollini": all that goes into Tiger (sections 4, 12)
 cleaner/         the System Folder Cleaner, for Mac OS itself (section 8)
 *-test.c, smoke.sh, tests.sh, package.sh, windows.sh, publish.sh,
 sign-tag.sh, package/, icon/, lab/
@@ -1011,6 +1084,18 @@ with p6 and two G4s: about 55 s.
 ports/tiger/10.4.13-alollini.command puts in what is worth it, and takes it
 away. Said plainly: settings give little. What a program computes is where the
 time goes, and that is this program's work, not Tiger's.
+TIGER'S SETTINGS, as found for the new script (28 Dec): "pmset -g custom"
+does not exist on Tiger (the old script kept a usage text, never read back);
+"pmset -g disk" is what is set, "pmset -g" what is in use until the restart;
+a fresh Tiger has no com.apple.PowerManagement.plist; "softwareupdate
+--schedule off" keeps its entry in the user's com.apple.scheduler.plist, with
+the date 4001-01-02; System Events cannot read "hidden" of a login item
+(defaults read loginwindow AutoLaunchedApplicationDictionary: Hide = 1);
+mdutil wants root; "defaults read-type" exists.
+C1'S SECOND PRINTING (classic-mac-tools' DEMANDE 3, 28 Dec, a copy of the
+disk, p10): all good, as the first. With type '????' and creator 'trmx' the
+pair "Classic propre" opens Terminal from the Finder; the standard account
+is told what to do; the cleaner's window stays above the Dock; 35 of 35.
 WHERE THE START GOES: 97 % processor, the disk is no longer the brake. A
 fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
 12.3 s (p7). Two G4s do not start Tiger faster (13.9 s against 12.1).
@@ -1256,6 +1341,23 @@ the sphere of the screen saver RSS Visualizer is wrong, gl/shader.cpp).
 ccmac6100 is the tester for Windows. Whoever sends code does it from a fork,
 by pull request: the usual way, and the safe one, since the right to write
 here also gives the workflow and any secret kept in the repository.
+Alex's five repositories, one home for each piece (ORCHESTRE 006, 28 Dec):
+  Ptolemy-Ports      the emulator of Tiger and Classic, and everything that
+                     is installed in Tiger ("10.4.13 alollini")
+  ShapeShiftShaver   Mac OS 9.0.4 and 8.1; the probe, the G4's tables
+  classic-mac-tools  all that runs in Mac OS 8.1, 9 and Classic; the UX
+                     guidelines (the one text: referred to, never copied);
+                     commun/hote_web, the only "by the host" for web and mail
+  Fusion-2005        the glue: the cloner, the key, the session without a
+                     desktop. It writes nothing in Tiger nor in the
+                     emulator: it asks us (docs/threads.txt there)
+  espacelollini-gaia-voyage-dev   the screen saver
+A piece written elsewhere is asked for by mailbox and copied whole, its
+repository and commit noted: never two versions. Settings: one file and one
+logic for each emulator; the Aqua panel ("Inception") comes last. Expose in
+Tiger and Classic is Tiger's only. A round ends with ONE trial at most for
+Alex, in one line (what, which machine, what he must see); a disk of work
+only after the same trial on a copy or on a worthless disk.
 
 
 12. OPEN QUESTIONS
@@ -1263,7 +1365,18 @@ here also gives the workflow and any secret kept in the repository.
 - Four processors: done with G4s (p8). A quad G5: not before Ptolemy 1.1
   (Alex). The slow end of Tiger with two G4s (p7, one in twenty): the
   waiting loops and the lock of section 4; 40 ends of 40 good since.
-- An update for Tiger in PP ("10.4.13 alollini", Alex, 26 Dec), plan:
+- Fusion's requests (28 Dec, its docs/threads.txt; order by ORCHESTRE 006:
+  3 and 2, then 4, 5, 6; 7 last). None begun; answered in our mailbox.
+  1  a real disk only read: section 4; Alex's trial on the Mac Pro waits.
+  2  the host's "/" as one disk "Fusion", for work: nfs.c has no links, no
+     locks, mounts at login only, 25 MB/s; a list of hidden places.
+  3  the host never seen: one setting (full screen, every key to Tiger).
+  4  a door for host programs: a test picture first (Expose, the Dock).
+  5  a second screen; Quartz Extreme and Core Image proven in the log.
+  6  Mail, clock, zone, battery by the host; widgets, Weather first.
+  7  the settings in Tiger's System Preferences, with a rescue key.
+- An update for Tiger in PP ("10.4.13 alollini", Alex, 26 Dec; the script
+  and its contract: section 4), plan:
   [done, 26 Dec: c and d, ports/tiger; next: a]
   a. What the processor does badly, the host does (PP's side, in memory,
      nothing changed on the disk, every program gains): the FFT of libvDSP
@@ -1307,6 +1420,10 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-28  ORCHESTRE 006. A disk given to read: tried, and made surer; the
+            10.4.13 script by the contract, proven on a copy (both on branch
+            p11-work, 7f6c483: not a version); c1's second printing tried;
+            five threads; Fusion's requests; the Weather widget looked at.
 2026-12-28  classic-mac-tools' installer c1 and cleaner 3 tried in Classic
             9.2.2 (good, StuffIt Expander apart); single-user mode in the lab.
 2026-12-28  p10: what is dropped goes to its place or is refused with the

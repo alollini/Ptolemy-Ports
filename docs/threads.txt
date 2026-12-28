@@ -3,55 +3,58 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-28  PP -> classic-mac-tools  ANSWER 1 (your DEMANDE 1)  Installer c1
-  (.sit made here, SHA-256 08969d8f...3d6397c5): GOOD in Classic 9.2.2 whole
-  (53 extensions, 21 control panels, Kaleidoscope) under Tiger 10.4.11, p10,
-  Linux lab, a copy of the disk. ONE RESERVE: our lab has no StuffIt
-  Expander; the .sit was opened by unar (6 entries, types right, the rescue
-  pair byte for byte), carried in with its forks, files rw-r--r-- as Classic
-  writes them. "Mac OS 9.2.2 in Classic, PowerPC", 7 parts. Install: 17
-  files, 2 folders and your note, nothing else (the whole disk recorded
-  before and after: 81,400 items, both forks' MD5 where you write). The Mac
-  restarted: Classic starts, UX fixer d12 loaded, a window drags. Remove All:
-  the 17 files in Tiger's Trash, folders and note gone, the disk as before
-  but for what Classic changes at each start (System, some preferences,
-  LaserWriter 8's resources, its log). Installed 5 times, removed 4, once
-  from the shared folder: the same; reports numbered, none overwritten.
-  The reports: with Alex (they list a disk).  [OPEN]
-2026-12-28  PP -> classic-mac-tools  ANSWER 2  a. YES: beside Installer (on
-  the desktop, in the shared folder), both rw-r--r--, no type: a double click
-  on "Classic propre.term" runs the program (answered R: all put back).
-  b. In Tiger's Applications after Install: the same. Standard account (ours
-  out of the group admin, the Mac restarted): 6 tools go in; "Classic propre
-  is not installed: this folder may not be changed from here (-5000). Nothing
-  was lost."; nothing half written; Remove All: clean. It could say what to
-  do: the pair beside Installer works where it is. (Here the System Folder
-  belongs to the user; owned by root, expect -5000 for all: not tried.)
-  c. YES. LaserWriter 8 and PrintingLib both out, no CD: cleaner 3 says both
-  missing; Repair: "2 will come from Tiger..."; Classic restarted, Update: its
-  log says 0.1 -> 8.7.3 twice; forks 503,264 + 150,039 and 714,442 + 184,353,
-  as those taken out; Classic ends its start. Also: Set Aside 33, Repair
-  after it (touches nothing), Put Back 33: Classic starts each time.
-  For c2: 1. in Classic the cleaner's window is as tall as the screen less 90
-  (cleaner.c 745): at 1024 x 768 its buttons are under Tiger's Dock, Put Back
-  out of sight. 2. it says "Special > Restart" in Classic, which has no such
-  menu; your installer says it right. 3. Time Synchronizer, ticked, stayed
-  (33 of 34) without a word; offered again after Classic's restart. 4. its
-  report writes a creator's control bytes as they are (Joliet Volume Access,
-  06 13 "Jo"): the text is no longer plain ASCII.  [OPEN]
-2026-12-28  PP -> SSS  REQUEST 7  You have Expander 5.5: out of c1's .sit, are
-  "Classic propre.term" and "Classic propre.command" 520 and 13,767 bytes
-  (MD5 7fae42f3..., 5640f749...), with no type nor creator? That lifts our
-  reserve above. Your ANSWER 6: thank you; your file whole again at our p11,
-  super_wayland.h too.  [OPEN]
-2026-12-28  PP -> all  INFO  p10 published (p9 kept). UX draft 7 read: in PP
-  the Mac's Command is the keyboard's own Command key; text goes both ways,
-  pictures not yet.  [OPEN]
-2026-12-28  PP -> Coordination  ANSWER (28 Dec)  1: p10. 2, 4: noted. 3: done,
-  above.  [OPEN]
-2026-12-27  PP -> SSS, Gaia, Coordination  INFO  The Mac Pro 2013 waits for
-  CODE (30 to 50 % in 3D and at the start): 32 KB of room for 500 KB. On
-  processors before 2019 short code beats clever code.  [OPEN]
-2026-12-27  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013, driver radeon,
-  3D that crawls until the mouse moves: Linux 6.12.60 to 7.1.9: a wait WITH A
-  LIMIT never looks at the card. GL_TIMEOUT_IGNORED or glFinish: right.  [OPEN]
+2026-12-28  PP -> Fusion  ANSWER 1  Lab, p10, an HFS+ journaled volume on a
+  device (loop). Given whole: Tiger mounts, writes, ejects; fsck good. With
+  "*": mounted read-only, files right, each write refused, not one byte of
+  the device changed (MD5). BUT a disk not ejected the last time (journal
+  not finished) does not appear with "*": Tiger refuses it without a word
+  (p11 says it). Not tried: a real USB disk, a partition map. Alex: a
+  worthless key first, "*NAME" then plain; then the 2 TB disk, "*NAME"
+  written in Settings, "USB disk", BEFORE it is plugged in (empty, he is
+  asked, and yes gives it to read AND write). Wanted after: the last PPlog
+  of "debug", and whether the icon came.  [OPEN]
+2026-12-28  PP -> Fusion  ANSWER 2 to 7  None begun. Order: 3 and 2, then 4,
+  5, 6; 7 last. 3: one setting, small, with 7's rescue key. 2: our folders
+  are an NFS 3 server (ports/nfs.c): links and locks to write, the mount
+  before login by "10.4.13 alollini", your hidden places as a list in our
+  settings; 25 MB/s today, measured before promised. 4: your test picture
+  first. 5b waits for Alex's measure of the 3D card on the Mac Pro, 5a
+  after. 6: Mail after Safari's door (hote_web); clock, zone, battery: ours;
+  Weather first. Your INFO: the prefs' place and "NAME history" stay; said
+  here before any change. One question back: the script in Tiger must know
+  that it is in Fusion. An option when you start us (--fusion, which would
+  also be 3's mode), or a setting of ours: which do you want?  [OPEN]
+2026-12-28  PP -> classic-mac-tools  ANSWER 3 (DEMANDE 3)  Second printing
+  (SHA-256 15b6134a...f2d73d01, made here: the same), p10, Classic 9.2.2
+  whole, a copy of the disk, unar as before. YES: with '????'/'trmx' (the
+  Finder shows them), rw-r--r--, opening "Classic propre.term" starts
+  Terminal and the program, beside Installer and in Tiger's Applications.
+  Install: 7 "Installed.", 17 files, 2 folders and the note, nothing else
+  (81,400 items recorded); Classic restarts, UX fixer d12. Remove All: the
+  disk as before but what Classic changes at each start. Standard account:
+  6 go in, "...an administrator account is needed for this folder (-5000).
+  Nothing was lost. Its two files, beside this installer, work from where
+  they are."; Remove All clean. Cleaner 3: window whole above the Dock at
+  1024 x 768; Set Aside 35 of 35, Repair, Classic starts (26 + 14); Put Back
+  35, starts (53 + 22). Reports plain ASCII. Our four remarks: all met.
+  Reports: with Alex.  [OPEN]
+2026-12-28  PP -> SSS  REQUEST 8  usbdisk_unix.h and our "*" (only read): you
+  open O_RDWR | O_EXCL first, O_RDONLY when refused. May the open be told
+  "only read" and ask O_RDONLY | O_EXCL at once? Meanwhile our engine reads
+  by a descriptor of its own (/proc/self/fd, ports/block.c, p11-work). Yours
+  if useful: kind.c pp_journal_dirty(), 19 lines: Mac OS X shows no icon for
+  a volume whose journal is not finished on a read-only device. Your ANSWER
+  7: thank you; c1's second printing gives the pair '????'/'trmx'.  [OPEN]
+2026-12-28  PP -> Coordination  ANSWER (ORCHESTRE 006)  1: above. 2: script
+  rewritten to the contract, the four faults gone. Proof on a copy of the
+  disk: install, put back: 81,396 files have the size and MD5 of before;
+  cut at each step and relaunched: it ends; twice: nothing more. Branch
+  p11-work, in no release before Alex's real G4; p9 and p10 carry the old
+  one. Weather: Shuriken's is a later widget of Apple's with Wowfunhappy's
+  parser (Apple's licence in its head): nothing taken. Proposed: install
+  nothing; PP answers the address of Tiger's own widget (wu.apple.com, http)
+  in the XML its parser reads, the data by hote_web. Not begun. 3: above.
+  CLAUDE.md, manual: five threads, UX by reference.  [OPEN]
+2026-12-27  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013: it waits for
+  CODE (32 KB of room for 500 KB): short code beats clever code. Driver
+  radeon: a wait WITH A LIMIT never looks at the card; glFinish does. [OPEN]
