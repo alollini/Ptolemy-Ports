@@ -930,8 +930,11 @@ forums.macg.co). Sure ones ticked: ATI, NVIDIA, 3dfx, USB, FireWire, modem,
 infrared, disc drives, sleep, clock, Apple's update; SSS's eight proven ones
 among them. Not ticked: speech, search by content, Location Manager,
 Multiple Users. Left alone and written in its report: all the rest. Ethernet
-is not touched in Basilisk II. Files that lost their resources: size 0, or in
-Classic no longer than Tiger's own copy without its texts.
+is not touched in Basilisk II. Damaged ones, ticked too: no resources, a map
+that lies outside the file, or in Classic no longer than Tiger's own copy
+without its texts. At the top (Gaia's advice, 28 Dec: this is what stops
+programs), with "!": what ought to be there and is missing, off or too old
+(RAVE, OpenGL, the sprockets, Sound Manager 3.6, CarbonLib, printing).
   Moved to the "(Disabled)" folders by FindFolder ('extD', 'ctrD', 'strD'),
   noted in Preferences for "Put Back".
   Tried: in Classic 9.2.2 whole: 34 found, set aside, put back; the damaged

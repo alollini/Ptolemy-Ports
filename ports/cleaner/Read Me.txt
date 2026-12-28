@@ -5,15 +5,19 @@ SYSTEM FOLDER CLEANER 1.0
 For Mac OS 8.1 to 9.2.2 in ShapeShiftShaver, in its Basilisk II,
 and in Classic (Mac OS X Tiger in Ptolemy or Ptolemy-Ports).
 
-It shows the extensions, control panels and startup items that such
-a Mac has no use for (drivers of graphics cards, USB, FireWire,
-modems, disc drives; sleep; clock) and says why. Those that are
-ticked go to the folders "(Disabled)", as Extensions Manager does.
-Nothing is deleted.
+It first names useful extensions that are missing, turned off, too
+old or damaged by a copy (mark "!"). Then it shows the extensions,
+control panels and startup items that such a Mac has no use for
+(drivers of graphics cards, USB, FireWire, modems, disc drives;
+sleep; clock) and says why. Those that are ticked go to the folders
+"(Disabled)", as Extensions Manager does. Nothing is deleted.
 
 1. Copy the program to the Mac's own disk and open it.
 2. Untick what you want to keep.
 3. Click Set Aside. The next start does without them.
+
+Not for a System Folder that also starts a real Mac: that Mac needs
+its drivers.
 
 Something is missing afterwards? Open it again: Put Back.
 The Mac does not start any more? Start it with the Shift key held
@@ -35,15 +39,20 @@ NETTOYEUR DE DOSSIER SYSTEME 1.0
 Pour Mac OS 8.1 a 9.2.2 dans ShapeShiftShaver, dans son Basilisk II,
 et dans Classic (Tiger dans Ptolemy ou Ptolemy-Ports).
 
-Il montre les extensions, tableaux de bord et ouvertures au demarrage
-qui ne servent a rien sur un tel Mac (pilotes de cartes graphiques,
-USB, FireWire, modem, lecteurs de disques ; veille ; horloge) et dit
+Il nomme d'abord les extensions utiles qui manquent, sont coupees,
+trop vieilles ou abimees par une copie (marque "!"). Puis il montre
+les extensions, tableaux de bord et ouvertures au demarrage qui ne
+servent a rien sur un tel Mac (pilotes de cartes graphiques, USB,
+FireWire, modem, lecteurs de disques ; veille ; horloge) et dit
 pourquoi. Ceux qui sont coches vont dans les dossiers "desactives",
 comme le fait le Gestionnaire d'extensions. Rien n'est efface.
 
 1. Copiez le programme sur le disque du Mac, ouvrez-le.
 2. Decochez ce que vous voulez garder.
 3. Cliquez sur Mettre de cote. Le prochain demarrage s'en passe.
+
+Pas pour un Dossier Systeme qui demarre aussi un vrai Mac : ses
+pilotes y servent.
 
 Quelque chose manque ensuite ? Rouvrez-le : Remettre.
 Le Mac ne demarre plus ? Demarrez en tenant la touche Majuscule
