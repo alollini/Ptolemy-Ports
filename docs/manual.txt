@@ -90,6 +90,18 @@ Classic in the lab (p6): Alex's MacOS_9.2.2.sit (same folder as the Tiger
   then Classic Startup.app, Update. Gaia's bench: its Portable/mac9 with
   Retro68, the two layers of an image that its build.yml names; the
   MacBinary cut in a file and its "._". Xbench_1.3.dmg is there too.
+Root in the lab's Tiger, without any password: Mac OS X starts in
+  single-user mode when the machine's boot-args hold "-s". A lab tool of 15
+  lines does it on nvram.bin with the program stopped (pt_nvram_open,
+  pt_nvram_set_of "boot-args", pt_nvram_close; built with src/nvram.c and
+  build/src/platform.o); type /sbin/mount -uw / at the prompt, then "halt",
+  and empty boot-args again. The lab disk has a NOPASSWD line in
+  /etc/sudoers (sudo -S ... </dev/null; Tiger's sudo has no -n).
+  A trial that changes the disk: on a copy, cp -a --reflink=always of the
+  .sparsebundle on the btrfs image, the setting "disk" turned to it, then
+  back. The whole disk before and after: os.walk in Tiger's Python 2.3,
+  mode, owner, both forks' sizes (name/..namedfork/rsrc) and MD5: 37 s for
+  81,400 items.
 The history needs a disk that shares blocks: an image of btrfs, mounted;
   the USB disk, losetup on an HFS+ image (hfsprogs), whose /dev/loopN is
   the setting usbdisk; then fsck.hfsplus -fn on it.
@@ -973,6 +985,21 @@ programs), with "!": what ought to be there and is missing, off or too old
   line is cut near 1,000 characters.
   In Classic: FindFolder 'apps' gives "Applications (Mac OS 9)"; a Classic
   program may write in Tiger's Applications (user of the group admin).
+  THEIR INSTALLER c1 AND CLEANER 3, TRIED HERE (28 Dec, p10, a copy of the
+  disk, Classic 9.2.2 whole): good. Install writes 17 files, 2 folders and
+  its note, and nothing else; Classic restarts with UX fixer d12; Remove All
+  leaves the disk as before, the 17 files in Tiger's Trash. The pair
+  "Classic propre.term" + ".command" runs beside the Installer, from the
+  shared folder and from Tiger's Applications. A standard account: Tiger's
+  Applications refuses (-5000), the six other tools go in (here the System
+  Folder belongs to the user). Cleaner 3: LaserWriter 8 and PrintingLib taken
+  out, Repair puts two files of version 0.1, Classic's Update brings Tiger's
+  8.7.3 back, whole; Set Aside 33, Put Back 33, Classic starts each time.
+  NOT TRIED: StuffIt Expander (the lab has none: the .sit was opened by
+  unar); asked of SSS, which has Expander 5.5. Seen: in Classic the
+  cleaner's window goes under Tiger's Dock at 1024 x 768 (its height comes
+  from qd.screenBits; ours of p9 did the same). Answers: mailbox, 28 Dec;
+  the reports are with Alex, not here (they list a disk).
 CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
 32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
 the card, p6 39.3, p7 17.8. Alex's Mac Pro
@@ -1178,10 +1205,10 @@ fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
   for one program only), the drop does not. The question before a disk is
   replaced: Cancel is the default (UX guidelines, 6 and 9). The alert and the
   ring round the line that was filled are SSS's; in its file one call of ours,
-  ptolemy_ports_dropped(), and ring_if_lit() for the folders' lines (asked of
-  SSS by mailbox, REQUEST 6: until it has them, take its file and put the two
-  in again). Test: ports/kind-test.c; by hand: lab.sh drop, or
-  ports/lab/drop.py WINDOW FILE...
+  ptolemy_ports_dropped(), and ring_if_lit() for the folders' lines. SSS took
+  both back on 28 Dec (its mailbox, ANSWER 6): at p11 take its file whole,
+  there is nothing of ours to put in again. Test: ports/kind-test.c; by hand:
+  lab.sh drop, or ports/lab/drop.py WINDOW FILE...
 - PT_MEDIA_OPTICAL is 0: a CD image dropped on the window was ignored
   without a word until the test with a real one.
 - The Tools' channel wants a private settings folder (0700), or the engine
@@ -1280,6 +1307,8 @@ here also gives the workflow and any secret kept in the repository.
 
 13. CHANGELOG
 -------------
+2026-12-28  classic-mac-tools' installer c1 and cleaner 3 tried in Classic
+            9.2.2 (good, StuffIt Expander apart); single-user mode in the lab.
 2026-12-28  p10: what is dropped goes to its place or is refused with the
             reason, on all systems; what is not a disk never starts as one;
             SSS r87's settings window. The cleaners' home: classic-mac-tools.

@@ -19,9 +19,10 @@ round (the sections touched + one changelog line).
 - No Apple, ATI or 3dfx file in the repository or in a release: no disk,
   ROM, driver or font. Test disks stay in the lab; work on copies.
 - Before touching a window: "doc/UX guidelines.txt" in classic-mac-tools
-  (draft 6): what is dropped goes to its place by what is IN it, or is
+  (draft 7): what is dropped goes to its place by what is IN it, or is
   refused with the reason; nothing chosen is replaced without asking; what
-  replaces or erases is never the default button.
+  replaces or erases is never the default button; Command-C, V and X copy,
+  paste and cut everywhere, between the Mac and its host too.
 - Commits: name alollini, 12020669+alollini@users.noreply.github.com.
   Never force-push.
 
