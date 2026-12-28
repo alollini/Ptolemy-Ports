@@ -232,28 +232,24 @@ static void look_at_nvram(const char *file) {
     fprintf(stderr, "nvram: damaged, as after a crash; a new one\n");
     rename(file, aside);
 }
-/* The path of a disk in the settings; without it, and said so, when it is not there (another drive unplugged). */
+/* The path of a disk or a CD in the settings; without it, and said so, when it is not there (another drive unplugged), or is not one:
+ * Mac OS X would offer to erase it. */
 static char *present(const char *name) {
-    char text[PATH_MAX + 64], *path = strdup(pp_setting(name, ""));
-    struct stat st;
-    if (path && *path && stat(path, &st)) {
-        snprintf(text, sizeof text, "Not found, starting without it:\n%s", path);
+    char text[PATH_MAX + 500], *path = strdup(pp_setting(name, ""));
+    const char *why = "";
+    int kind = path && *path ? pp_kind(path, &why) : PP_IS_DISK;
+    if (kind == PP_IS_MISSING || kind == PP_IS_OTHER || kind == PP_IS_FOLDER) {
+        snprintf(text, sizeof text, kind == PP_IS_MISSING ? "Not found, starting without it:\n%s" : "Not a disk, starting without it:\n%s\n\nThis is %s", path, why);
         say(text);
         *path = 0;
     }
     return path;
 }
-static int again; /* a first disk was dropped on the window: start with it */
+static int bare, again; /* nothing to start from; a first disk was dropped on the window: start with it */
 static unsigned ram_mb(void) {
     unsigned long long bytes = strtoull(pp_setting("ramsize", "1610612736"), NULL, 10);
     unsigned mb = (unsigned)(bytes <= 8192 ? bytes : bytes >> 20); /* bytes, as ShapeShiftShaver; a small number: MB */
     return mb < 512 ? 512 : mb > 2048 ? 2048 : mb & ~63u;
-}
-static int is_folder(const char *path) { /* an ordinary one: a .sparsebundle is a folder too, with its bands in it */
-    char bands[PATH_MAX + 8];
-    struct stat st;
-    snprintf(bands, sizeof bands, "%s/bands", path);
-    return !stat(path, &st) && S_ISDIR(st.st_mode) && stat(bands, &st);
 }
 /* The shared folders, seen by the guest at once and at the next starts. As many as nfs.c has volumes; the names: extfs, extfs2... */
 static const char *shared(int i, const char *end) {
@@ -299,28 +295,30 @@ static void share(void) {
         pp_tools_mount();
     }
 }
-int pp_qemu_disk(const char *path) { /* settings.h */
-    char first[4] = "";
-    FILE *f = fopen(path, "rb");
-    if (f)
-        (void)!fread(first, 1, 4, f), fclose(f);
-    return !memcmp(first, "QFI\xfb", 4);
-}
-/* PT_MEDIA_DISK, PT_MEDIA_OPTICAL (which is 0), or PT_MEDIA_ATTACH after telling the user why not (quiet: without). */
+/* What it is (kind.c), after telling the user, unless quiet, why it is neither a disk nor a CD. */
 static int kind_of(const char *path, int quiet) {
-    struct stat st;
-    if (pp_qemu_disk(path)) {
-        if (!quiet)
-            say("This disk is in QEMU's own format (qcow2). Make a raw copy of it once, with QEMU's tool, and drop the copy here:\n\n"
-                "qemu-img convert -O raw disk.qcow2 disk.img");
-        return PT_MEDIA_ATTACH;
+    char text[PATH_MAX + 500];
+    const char *why;
+    int kind = pp_kind(path, &why);
+    if (kind != PP_IS_DISK && kind != PP_IS_CD && !quiet) {
+        snprintf(text, sizeof text, "%s\n\n%s%s", path, kind < PP_IS_OTHER ? "It cannot be opened: " : "This is ", why);
+        say(text);
     }
-    int kind = !stat(path, &st) && S_ISDIR(st.st_mode) ? is_folder(path) ? PT_MEDIA_ATTACH : PT_MEDIA_DISK : pt_block_media(path);
-    if (kind == PT_MEDIA_DISK || kind == PT_MEDIA_OPTICAL || quiet)
-        return kind == PT_MEDIA_DISK || kind == PT_MEDIA_OPTICAL ? kind : PT_MEDIA_ATTACH;
-    say("This is not a disk that this version reads. It reads a .sparsebundle folder made by Ptolemy, a raw disk "
-        "image, and a CD or DVD image (.iso, .cdr). Compressed images (.dmg) must be converted first.");
-    return PT_MEDIA_ATTACH;
+    return kind;
+}
+/* The startup disk is chosen already: another one takes its place on a yes only. */
+static int may_replace(const char *path) {
+    char now[PATH_MAX], text[2 * PATH_MAX + 200];
+    int answer = 0;
+    snprintf(now, sizeof now, "%s", pp_setting("disk", ""));
+    if (!*now || pp_kind(now, NULL) == PP_IS_OTHER)
+        return 1;
+    if (!strcmp(now, path))
+        return say("The Mac starts from this disk already."), 0;
+    snprintf(text, sizeof text, "Start from this disk?\n%s\n\nIt takes the place of this one, which stays as it is:\n%s", path, now);
+    const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Cancel"}, {0, 1, "Replace"}};
+    const SDL_MessageBoxData box = {0, NULL, "Ptolemy-Ports", text, 2, buttons, NULL};
+    return !SDL_ShowMessageBox(&box, &answer) && answer == 1;
 }
 static void put_cd(const char *path, int (*insert)(const char *, int)) {
     int e = insert(path, 0);
@@ -344,12 +342,12 @@ void pp_session_settings(int (*insert)(const char *, int)) {
     }
     free(cd);
 }
-/* Dropped on the window. A disk or a CD image: a machine without any starts again with it; a running one gets the CD in
+/* Dropped on the window. A disk or a CD image: a machine that had none to start from starts again with it; a running one gets the CD in
  * its drive at once, and a disk at the next start. A folder becomes a volume. Another file: a copy goes to the guest's
  * desktop. */
 int pp_dropped(const char *path, int (*insert)(const char *, int)) {
-    int empty = !*pp_setting("disk", "") && !*pp_setting("cdrom", ""), kind = kind_of(path, !empty);
-    if (kind == PT_MEDIA_ATTACH && !empty && is_folder(path)) {
+    int empty = bare, kind = kind_of(path, !empty);
+    if (kind == PP_IS_FOLDER && !empty) {
         char text[PATH_MAX + 500];
         int answer = 0, i = 0;
         while (i < PP_NFS_VOLUMES && *pp_setting(shared(i, ""), "") && strcmp(pp_setting(shared(i, ""), ""), path))
@@ -368,16 +366,20 @@ int pp_dropped(const char *path, int (*insert)(const char *, int)) {
         }
         return 0;
     }
-    if (kind == PT_MEDIA_ATTACH) {
+    if (kind != PP_IS_DISK && kind != PP_IS_CD) {
         if (!empty && !pp_tools_send(path))
             say("In this version, files go to Mac OS X through a folder: drop the folder that holds this file.");
         return 0;
     }
-    if (kind == PT_MEDIA_OPTICAL && !empty)
+    if (kind == PP_IS_CD && !empty)
         put_cd(path, insert);
+    else if (kind == PP_IS_CD)
+        pp_set("cdrom", path);
+    else if (!may_replace(path))
+        return 0;
     else
-        pp_set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", path);
-    if (kind == PT_MEDIA_DISK && !empty)
+        pp_set("disk", path);
+    if (kind == PP_IS_DISK && !empty)
         say("This disk will be used at the next start.");
     return again = empty;
 }
@@ -436,10 +438,12 @@ int main(int argc, char **argv) {
             fclose(f);
         }
     }
-    int kind = argc > 1 ? kind_of(argv[1], 0) : PT_MEDIA_ATTACH; /* a disk dropped on the program's icon */
-    if (kind != PT_MEDIA_ATTACH)
-        pp_set(kind == PT_MEDIA_DISK ? "disk" : "cdrom", argv[1]);
-    else if (!getenv("PP_NOGUI") && pp_settings_needed() && !pp_settings_window(NULL, 0))
+    int kind = argc > 1 ? kind_of(argv[1], 0) : PP_IS_OTHER; /* a disk dropped on the program's icon */
+    if (kind == PP_IS_DISK || kind == PP_IS_CD) {
+        if (kind == PP_IS_DISK && strcmp(pp_setting("disk", ""), argv[1]) && !may_replace(argv[1]))
+            return 0;
+        pp_set(kind == PP_IS_DISK ? "disk" : "cdrom", argv[1]);
+    } else if (!getenv("PP_NOGUI") && pp_settings_needed() && !pp_settings_window(NULL, 0))
         return 0;
 #ifdef PP_M4
     if (!getenv("PP_NOGUI")) { /* SDL has shown the settings: the engine, in Cocoa, gets a program without it */
@@ -517,6 +521,7 @@ int main(int argc, char **argv) {
         ADD("--interpreter"); /* one instruction after the other: slow, to compare when something goes wrong */
     if (!disk || !cd || !cpu)
         return 1;
+    bare = !*disk && !*cd;
     if (*disk)
         ADD("--disk"), ADD(disk);
     else if (!*cd)

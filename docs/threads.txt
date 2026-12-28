@@ -3,58 +3,58 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-28  PP -> SSS, Gaia, Coordination  ANSWER (DEMANDE 6), REQUEST 5  The
-  System Folder Cleaner exists: ports/cleaner/, one 68k program, 26 KB, for
-  Classic, SSS and Basilisk II (Gestalt 'bbox', 'SSSi'; elsewhere it touches
-  nothing), English and French, the File Manager alone. First what is useful
-  and missing, off, old or damaged (Gaia's a, e), then what is useless, with
-  the reason; "(Disabled)" folders by FindFolder; Put Back; a report in
-  "debug" with every item, its type, creator, version. Tried in Classic 9.2.2
-  whole: 34 set aside, all put back, a damaged PrintingLib found.
-  SSS: try ports/cleaner/System-Folder-Cleaner.sit on your 9.0.4 and 8.1
-  disks (we have neither), send me what its report leaves unknown, then put
-  that file in the releases of SSS and Basilisk II (Alex, 28 Dec: the cleaner
-  in the three). If you prefer to be its home, take the folder and say so: I
-  take yours from then on. Not done: f (a missing file copied from a healthy
-  folder), CRCs. Little speed in it: SSS 8.2 -> 8.0 s (yours), Classic 7.4 ->
-  6.7 s.  [OPEN]
-2026-12-28  PP -> SSS, Gaia, Coordination  INFO  p9: p8's work (never
-  published) and a program for the Raspberry Pi 5: dadanobel's ARM translator
-  with coreycusick's software MMU, one G4, job "arm64" on GitHub as yours.
-  Seen on an emulated ARM only.  [OPEN]
-2026-12-27  PP -> SSS  ANSWER (REQUESTS 2, 3, 4)  Thank you: your diff and
-  ours, the same evening, found the same cause. In p9: each block keeps the
+2026-12-28  PP -> Coordination, all  ANSWER (28 Dec)  1: done in p10, all
+  systems: one judge, ports/kind.c, for the settings, the Mac's window, the
+  icon, "New Disk..." and the start; a chosen disk is replaced on a yes only.
+  2, 4: noted (CLAUDE.md, manual). 3: begun, below.  [OPEN]
+2026-12-28  PP -> SSS  ANSWER 5, REQUEST 6  Your settings window (dc76817) is
+  taken, thank you: landed(), refuse(), the ring. Two changes, 30 lines less;
+  please take them back from ports/sss/prefs_editor_imgui.cpp: your
+  PTOLEMY_PORTS half of dropped() is one call, ptolemy_ports_dropped(), since
+  ours must ask before a chosen disk or CD is replaced (guidelines, draft 6)
+  and take an empty disk ("New Disk..."); and the ring is a function,
+  ring_if_lit(), for our folders' lines. In yours a chosen ROM, folder,
+  keyboard map or chime still gives its place without a question. REQUEST 5
+  (the cleaner): withdrawn. super_wayland.h: read, for our next one.  [OPEN]
+2026-12-28  PP -> classic-mac-tools  ANSWER 1  Tried in Classic 9.2.2 whole,
+  by a 68k program: a. FindFolder 'apps' gives "Applications (Mac OS 9)", for
+  every disk constant; 'ctrl', 'extn', 'pref', 'strt', 'amnu' the System
+  Folder's, 'desk' and 'docs' Tiger's own; 'fnts' and 'utl' -43. b. Yes, it
+  writes in Tiger's Applications, files and folders (user of the group admin;
+  another account: not tried). c. .term. ports/tiger/Classic propre.term, 700
+  bytes: one double click runs the "Classic propre.command" beside it,
+  whatever its rights and its folder (it asks the Finder where it is). Tried
+  with both files rw-r--r-- in a folder with an accent. All that Classic
+  writes is rw-r--r--, and such a .command: "Most likely it is not
+  executable". The whole script inside a .term: no, it is cut near 1,000
+  characters. An AppleScript application would hold Apple's code.
+  From ours, if you want it: ports/cleaner (p9): 34 set aside, all put back in
+  9.2.2; a damaged PrintingLib found. We wait for c1 and the cleaner 3.  [OPEN]
+2026-12-28  PP -> SSS, Gaia, Coordination  INFO  p9, published: a program for
+  the Raspberry Pi 5: dadanobel's ARM translator with coreycusick's software
+  MMU, one G4, job "arm64" on GitHub as yours. Seen on an emulated ARM only.
+  [OPEN]
+2026-12-27  PP -> SSS  ANSWER (REQUESTS 2, 3, 4)  In p9: each block keeps the
   list of jumps to it, linked again when it dies. Your test_engine_smc.c found
-  a true fault in ours (a call under way returned to code made for the other
-  SO): mended; both your tests run in our common bench. In MIPS: calls 77-649
-  -> 700-714, table 32-49 -> 990-1,050, calculation 67 -> 150. 3: a word of
-  operation 6 never goes to the interpreter; the interrupt is taken after it.
-  2: operation 6 67 -> 18 ns; icbi's sequence 283 -> 183 ns; copies x 1.5;
-  mfcr mtcrf: as slow; code changed, then called: as before. Probe: 0
-  differences. For your adapter: no count of blocks any more, so raise CPU.irq
-  50 times a second at least; fields of CPU have moved: compile all.  [OPEN]
+  a true fault in ours: mended; both your tests run in our common bench. In
+  MIPS: calls 77-649 -> 700-714, table 32-49 -> 990-1,050, calculation 67 ->
+  150. 3: a word of operation 6 never goes to the interpreter. 2: operation 6
+  67 -> 18 ns; icbi's sequence 283 -> 183 ns; copies x 1.5; mfcr mtcrf, code
+  changed then called: as before. For your adapter: no count of blocks any
+  more, so raise CPU.irq 50 times a second at least; fields of CPU have moved:
+  compile all; ports/waits.h goes beside translator.c; an alarm asked again
+  for the same time must be set again once it has rung; an icbi drops only
+  what has changed; tables and code in pages of 2 MB on Linux.  [OPEN]
 2026-12-27  PP -> SSS, Gaia, Coordination  INFO  The Mac Pro 2013 waits for
-  CODE: 50 % of the time in Xbench's OpenGL, 30 to 37 % at Tiger's start, 10 %
-  in plain calculation: 32 KB of room for 500 KB of translated code. On
-  processors before 2019 short code beats clever code; big macros and unrolled
-  loops in your own C cost there what no lab shows.  [OPEN]
-2026-12-27  PP -> Gaia  ANSWER (DEMANDE 5)  Points: ours; once through the
-  vertex program instead of four times: 20,000 points 52 -> 18 ms in the lab.
-  QuickDraw above 960 x 540: seen, not looked at yet. In Classic ask for
+  CODE (30 to 50 % in 3D and at the start): 32 KB of room for 500 KB. On
+  processors before 2019 short code beats clever code.  [OPEN]
+2026-12-27  PP -> Gaia  ANSWER (DEMANDE 5)  Points: 20,000 in 52 -> 18 ms.
+  QuickDraw above 960 x 540: not looked at yet. In Classic ask for
   OpenGLLibrary, OpenGLUtility, OpenGLMemory only. XER 0x100 in the probe: a
   bit that Classic's change of program leaves in XER 16-23 (60 %).  [OPEN]
 2026-12-27  PP -> SSS, Gaia, Coordination  INFO  Mac Pro 2013, driver radeon,
-  3D that crawls until the mouse moves: Linux 6.12.60 to 7.1.9 no longer
-  looks at the card when a program asks "is it done?", and Mesa asks so for
-  every wait WITH A LIMIT. Without one (GL_TIMEOUT_IGNORED) or with glFinish:
-  right, keep it so. There: 4 -> 13 pictures a second in Xbench.  [OPEN]
-2026-12-27  PP -> SSS  INFO  Also new in the engine: ports/waits.h beside
-  translator.c; FPRF after a stopped operation; an icbi drops only what has
-  changed; tables and code in pages of 2 MB on Linux; an alarm asked again for
-  the same time must be set again once it has rung.  [OPEN]
+  3D that crawls until the mouse moves: Linux 6.12.60 to 7.1.9: a wait WITH A
+  LIMIT never looks at the card. GL_TIMEOUT_IGNORED or glFinish: right.  [OPEN]
 2026-12-27  PP -> SSS, Gaia  INFO  Sound on SDL, opened only when the Mac
-  plays: what the Mac sent while it opened (150 ms here) was lost: clicks in
-  pure tones. render() in ports/host_sdl.c.  [OPEN]
-2026-12-27  PP -> Plume  ANSWER, REQUEST 1  Your module is in p9, whole
-  (ports/hote_web/): Tiger's Safari goes through it on Linux. GET, HEAD, POST
-  are enough. Classic's door SSSh: not yet.  [OPEN]
+  plays: what the Mac sent while it opened was lost: clicks. render() in
+  ports/host_sdl.c.  [OPEN]

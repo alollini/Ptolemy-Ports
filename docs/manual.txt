@@ -473,6 +473,7 @@ Resolutions: upstream's display driver knows them all; it offers those that
 -----------------------------------------------------------------------
 version.h        the version, only there
 main.c           start: settings, log, the engine's options, dropped disks
+kind.c           what a file is, by what is in it: disk, CD, folder, or why not
 host_sdl.c       window, drawing, mouse, keyboard, sound
 room.h           the size of the Mac's screen on this computer; SDL2 only,
                  for SSS too
@@ -544,10 +545,13 @@ replaced: next number. Older releases go, except those in
 docs/releases-keep.txt; tags stay.
 "m4" ticked: only the program for Apple silicon, kept 3 days. A release has
 five programs, and three zips for the emulated Mac: Tiger's settings, the
-System Folder Cleaner, Classic propre (Alex, 28 Dec: the cleaners in the
-releases of PP, SSS and Basilisk II). A program that fails keeps no other
-back, its notes say so. The two
-newest releases stay on GitHub, and those named in docs/releases-keep.txt.
+System Folder Cleaner, Classic propre. The two cleaners move to
+classic-mac-tools (Coordination, 28 Dec: one .sit with an installer). Once
+they are published there and Alex has tried them: take ports/cleaner,
+ports/tiger/classic-propre.command and their lines of ports/publish.sh away,
+and put a link in the notes and in both readmes. Tiger's settings stay. A
+program that fails keeps no other back, its notes say so. The two newest
+releases stay on GitHub, and those named in docs/releases-keep.txt.
 The version's tag is signed, "Verified" on GitHub (ports/sign-tag.sh): the
 secret SIGNING_KEY, the same key as in Alex's three other repositories, on
 his Mac mini M4: ~/.ssh/github_ci_signature. "sign" ticked in Run workflow:
@@ -957,6 +961,18 @@ programs), with "!": what ought to be there and is missing, off or too old
   What it gives, honestly, in speed: Classic's start 7.4 -> 6.7 s (p9, lab,
   four starts each; before p8's faster 68k it was more), in SSS nothing that
   can be measured (its manual: 8.2 s, 8.0 without the eight).
+  Its home is classic-mac-tools from now on (28 Dec), with a version 3 to
+  come: nothing new here. OUR LAB TRIES, in Classic 9.2.2 whole, their
+  installer, their cleaner 3 and "Classic propre" out of the .sit.
+  "CLASSIC PROPRE" OUT OF A .SIT (28 Dec, tried in Tiger): the file comes
+  out as rw-r--r--, as everything that a Classic program writes, and Terminal
+  says "Most likely it is not executable". The cure: ports/tiger/Classic
+  propre.term, a Terminal document of 700 bytes that needs no right: it asks
+  the Finder for its own place and runs the .command beside it. Not the whole
+  script in it: Terminal types the command before the shell is there, and the
+  line is cut near 1,000 characters.
+  In Classic: FindFolder 'apps' gives "Applications (Mac OS 9)"; a Classic
+  program may write in Tiger's Applications (user of the group admin).
 CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
 32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
 the card, p6 39.3, p7 17.8. Alex's Mac Pro
@@ -1150,6 +1166,22 @@ fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
   until it is pressed again (SSS has a cure, fix_stuck_modifiers). In full
   screen SDL grabs the keyboard (Linux, Windows), and must be told to leave
   Alt-Tab alone.
+- A FILE LET GO TOOK THE STARTUP DISK'S PLACE (p1 to p9, all systems): what
+  was dropped on the settings window was a CD by the end of its name, or else
+  the disk: a WAV, a ROM, a keyboard map; and a .sparsebundle, which is a
+  folder, went to the shared folders. Mac OS X offers to erase a disk that it
+  cannot read. Since p10 one judge, kind.c, for the window, the Mac's window,
+  the program's icon, "New Disk..." and the start: upstream's pt_block_media,
+  and what it leaves aside: an empty disk (128 KB of zeros), a PC's map, a
+  map without "ER" are disks; the rest is refused with what it is. When in
+  doubt the START takes it (a disk that cannot be opened: Windows opens it
+  for one program only), the drop does not. The question before a disk is
+  replaced: Cancel is the default (UX guidelines, 6 and 9). The alert and the
+  ring round the line that was filled are SSS's; in its file one call of ours,
+  ptolemy_ports_dropped(), and ring_if_lit() for the folders' lines (asked of
+  SSS by mailbox, REQUEST 6: until it has them, take its file and put the two
+  in again). Test: ports/kind-test.c; by hand: lab.sh drop, or
+  ports/lab/drop.py WINDOW FILE...
 - PT_MEDIA_OPTICAL is 0: a CD image dropped on the window was ignored
   without a word until the test with a real one.
 - The Tools' channel wants a private settings folder (0700), or the engine
@@ -1240,11 +1272,17 @@ here also gives the workflow and any secret kept in the repository.
   on PowerPC, under 10 %. No gain for his work: Tiger is the lightest.
 - The clock: log.txt says what a look at the system's costs, 20 to 40 ns is
   well; much more means a slow one (HPET), and Tiger slower with it.
-- Pi 5: speed not known before a real one has run p9.
+- Pi 5: speed not known before a real one has run p9. Its desktop (Wayland,
+  labwc) keeps the Super key, an Apple keyboard's Command: SSS r86 has the
+  cure (BasiliskII/src/SDL/super_wayland.h), to be taken. With a PC keyboard
+  Command is Alt: no trouble expected.
 
 
 13. CHANGELOG
 -------------
+2026-12-28  p10: what is dropped goes to its place or is refused with the
+            reason, on all systems; what is not a disk never starts as one;
+            SSS r87's settings window. The cleaners' home: classic-mac-tools.
 2026-12-28  p9: what p7 and p8 had (never published), the Raspberry Pi 5, the
             System Folder Cleaner for Classic, SSS and Basilisk II, the
             cleaners in the downloads. The interpreter saw 0 in the picture's

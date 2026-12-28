@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# drop.py WINDOW FILE: drops a file on a window, as a file manager does (XDND 5). lab.sh drop
+# drop.py WINDOW FILE...: drops files on a window, together, as a file manager does (XDND 5). lab.sh drop
 import sys, time, urllib.parse
 from Xlib import X, display, Xatom
 from Xlib.protocol import event
-d=display.Display(); w=int(sys.argv[1]); x=y=300; data=('file://'+urllib.parse.quote(sys.argv[2])+'\r\n').encode()
+d=display.Display(); w=int(sys.argv[1]); x=y=300; data=''.join('file://'+urllib.parse.quote(f)+'\r\n' for f in sys.argv[2:]).encode()
 r=d.screen().root; me=r.create_window(0,0,10,10,0,X.CopyFromParent); A=d.intern_atom
 sel,uri=A('XdndSelection'),A('text/uri-list'); me.set_selection_owner(sel,X.CurrentTime); t=d.create_resource_object('window',w)
 def send(name,*v):

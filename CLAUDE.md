@@ -18,6 +18,10 @@ round (the sections touched + one changelog line).
   folders (~/Library/Application Support/Ptolemy) nor SSS's.
 - No Apple, ATI or 3dfx file in the repository or in a release: no disk,
   ROM, driver or font. Test disks stay in the lab; work on copies.
+- Before touching a window: "doc/UX guidelines.txt" in classic-mac-tools
+  (draft 6): what is dropped goes to its place by what is IN it, or is
+  refused with the reason; nothing chosen is replaced without asking; what
+  replaces or erases is never the default button.
 - Commits: name alollini, 12020669+alollini@users.noreply.github.com.
   Never force-push.
 
@@ -25,8 +29,8 @@ round (the sections touched + one changelog line).
 - GitHub: a push builds nothing. One workflow, started by Alex only, when
   there is a version to try. Downloads kept 3 days. No Git LFS. Each release
   has Linux, Windows, Intel Mac, Apple silicon and Raspberry Pi 5, and the
-  cleaners; one that fails keeps no other back; the two newest releases stay
-  (Alex, 26 and 28 Dec).
+  cleaners until classic-mac-tools has them (below); one that fails keeps no
+  other back; the two newest releases stay (Alex, 26 and 28 Dec).
 - Tokens: read the lines needed, not whole files; tests print one line when
   they pass. Mechanical conversions: Sonnet. Design and bugs: Opus.
 - Energy: the engine sleeps when the guest does; the window draws only what
@@ -60,11 +64,14 @@ thread writes only in its own repository. Start of a round: read the
 others' (all of alollini); end of a round: write here what changes for them.
 - ShapeShiftShaver: docs/threads.txt
 - espacelollini-gaia-voyage-dev: FILS.txt
-- classic-mac-tools: ux-fixer/FILS.txt (branch ux-fixer-d11) and
-  plume/FILS.txt (branch plume-web-hote)
+- classic-mac-tools: FILS.txt, at its root (28 Dec: one thread, one
+  installer; ux-fixer/FILS.txt and plume/FILS.txt are out of date)
 One piece, one home: PP the PowerPC to x86-64 engine and the Windows program
 made on Debian; SSS the probe, the G4's tables, the settings window, the real
-USB disks, the "._" files, the clipboard, the OpenGL loader. The other copies
+USB disks, the "._" files, the clipboard, the OpenGL loader; classic-mac-tools
+the System Folder cleaner and "Classic propre" (28 Dec: our copies stay until
+they are published there and Alex has tried them, then go, with a link; "Tiger
+10.4.13 alollini" stays here). The other copies
 without touching, and asks by mailbox. Coordination sends "ORCHESTRE" files
 through Alex. Names kept for a common door: SSSi, SSSw, SSSh.
 

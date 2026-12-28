@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <map>
 #include <string>
-#include <sys/stat.h>
 
 // ---- what that file asks of its program: the settings, in memory until Save or Start ---------------------------------
 static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"extfsall", "false"},
@@ -57,16 +56,17 @@ namespace prefs_check {
 static std::string Problems(bool, bool *fatal, bool)
 {
 	std::string p;
-	struct stat st;
+	const char *why;
 	*fatal = false;
 	for (int i = -2; i < 8; i++) {
 		std::string v = now[i < 0 ? i + 2 ? "cdrom" : "disk" : all[FOLDERS + 2 * i][0]];
-		if (!v.empty() && stat(v.c_str(), &st))
+		const int kind = v.empty() ? PP_IS_LOCKED : pp_kind(v.c_str(), &why);
+		if (kind == PP_IS_MISSING)
 			p += "Not found: " + v + "\n";
-		else if (i == -2 && pp_qemu_disk(v.c_str())) {
-			*fatal = true;
-			p += "This disk is in QEMU's own format (qcow2). Make a raw copy of it once, with QEMU's tool, and choose the copy:\n"
-			     "qemu-img convert -O raw \"" + v + "\" \"" + v + ".img\"\n";
+		else if (kind != PP_IS_LOCKED && (i < 0 ? kind != PP_IS_DISK && kind != PP_IS_CD : kind != PP_IS_FOLDER)) {
+			*fatal |= i == -2;		// Mac OS X would offer to erase it
+			p += (i == -2 ? "Not a startup disk: " : i == -1 ? "Not the image of a CD: " : "Not a folder: ") + v + "\n" +
+				(i < 0 ? std::string("This is ") + why + "\n" : "");
 		}
 	}
 	if (now["disk"].empty() && now["cdrom"].empty()) {
@@ -79,6 +79,7 @@ static std::string Problems(bool, bool *fatal, bool)
 static std::string Notice(const std::string &p, bool, const char *then) { return p + then; }
 }
 namespace {
+void ptolemy_ports_dropped(const char *path);
 void pane_of_disks(void);
 void pane_of_history(void);
 void pane_of_screen(void);
@@ -106,8 +107,74 @@ void text(const char *t)
 	ImGui::TextDisabled("%s", t);
 	ImGui::PopTextWrapPos();
 }
+// What is dropped on this window, and a new disk: to its own place, by what is in it (kind.c), or refused with the reason
+// (landed, refuse: sss/). What is chosen already, the startup disk or the CD, gives its place on a yes only.
+std::string another, its_place;
+void ptolemy_ports_dropped(const char *path)
+{
+	const std::string p = path;
+	const char *why;
+	const int kind = pp_kind(path, &why);
+	std::string place;
+	if (kind == PP_IS_FOLDER && ends_with(p, ".app"))
+		return refuse(p, " is a program, not a folder to share.");
+	for (int i = 0; kind == PP_IS_FOLDER && i < 8; i++) {
+		const char *one = all[FOLDERS + 2 * i][0];
+		if (now[one] == p)
+			return landed("Disks", one, p, "Shared already");
+		if (place.empty() && now[one].empty())
+			place = one;
+	}
+	if (kind == PP_IS_FOLDER)
+		return place.empty() ? refuse(p, " is not shared: eight folders are already. Empty the line of one first.") : landed("Disks", place.c_str(), p, "Shared folder");
+	if (kind != PP_IS_DISK && kind != PP_IS_CD)
+		return refuse(p, (kind == PP_IS_OTHER ? " is " : " cannot be opened: ") + std::string(why));
+	place = kind == PP_IS_CD ? "cdrom" : "disk";
+	const std::string there = now[place];
+	if (there.empty() || there == p || pp_kind(there.c_str(), NULL) == PP_IS_OTHER)
+		landed("Disks", place.c_str(), p, kind == PP_IS_CD ? "CD or DVD" : "Startup disk");
+	else if (another.empty())
+		another = p, its_place = place, jump_tab = "Disks";
+	else
+		refuse(p, " was dropped with another disk: one at a time.");
+}
+void ask_for_the_place(void)
+{
+	if (another.empty() || !refused.empty())	// one dialog at a time
+		return;
+	const bool cd = its_place == "cdrom";
+	const ImVec2 room = ImGui::GetIO().DisplaySize;
+	if (!ImGui::IsPopupOpen("###another"))
+		ImGui::OpenPopup("###another");
+	ImGui::SetNextWindowPos(ImVec2(room.x * 0.5f, room.y * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	if (!ImGui::BeginPopupModal(cd ? "Another CD###another" : "Another startup disk###another", NULL,
+			ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse))
+		return;
+	const float bw = em(6.5f), w = std::min(em(34), room.x * 0.8f);
+	ImGui::PushTextWrapPos(w);
+	ImGui::TextUnformatted((std::string(cd ? "Put this one in the drive at the start?\n" : "Start from this disk?\n") + another +
+		"\n\nIt takes the place of this one, which stays as it is:\n" + now[its_place]).c_str());
+	ImGui::PopTextWrapPos();
+	ImGui::Spacing();
+	ImGui::SetCursorPosX(w - 2 * bw - ImGui::GetStyle().ItemSpacing.x);
+	bool done = ImGui::Button("Cancel", ImVec2(bw, 0));	// what replaces is never the default button (UX guidelines, 9)
+	default_ring();
+	for (ImGuiKey k : {ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Escape})
+		done |= ImGui::IsKeyPressed(k, false);
+	ImGui::SameLine();
+	if (ImGui::Button("Replace", ImVec2(bw, 0))) {
+		landed("Disks", its_place.c_str(), another, cd ? "CD or DVD" : "Startup disk");
+		done = true;
+	}
+	if (done) {
+		another.clear();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
+}
 void pane_of_disks(void)
 {
+	ask_for_the_place();
 	ImGui::SeparatorText("Disks");
 	label("Startup disk:");
 	path_field("##disk", "disk", 0, "A disk made by Ptolemy (a .sparsebundle) or a raw disk image. Work on a copy.");
@@ -117,8 +184,13 @@ void pane_of_disks(void)
 	check("Start from this CD", "bootcd", false, "To install Mac OS X");
 	label("");
 	if (ImGui::Button("New Disk..."))
-		picker_open("disk", "New disk", now["disk"], PICK_NEW_DISK);
+		picker_open("newdisk", "New disk", now["disk"], PICK_NEW_DISK);
 	tip("An empty disk, for an installation: Disk Utility, in the installer's Utilities menu, erases it first");
+	if (!now["newdisk"].empty()) {				// made: as if it were let go here
+		const std::string made = now["newdisk"];
+		field_set("newdisk", "");
+		ptolemy_ports_dropped(made.c_str());
+	}
 #ifndef _WIN32
 	static std::vector<std::string> usb;			// a disk may come while the window is there
 	static Uint32 looked;
@@ -131,14 +203,17 @@ void pane_of_disks(void)
 	ImGui::SeparatorText("Shared folders");
 	static const Choice kinds[] = {{"false", "For Dropbox"}, {"true", "For work"}};
 	bool empty = false;
-	for (int i = 0; i < 8 && !empty; i++) {			// those there are, and an empty line for another one
+	for (int i = 0; i < 8; i++) {				// those there are, and an empty line for another one
 		const char *pref = all[FOLDERS + 2 * i][0];
 		char *b = field_buf(pref);
-		empty = !*b;
+		if (!*b && empty)
+			continue;
+		empty |= !*b;
 		ImGui::PushID(i);
 		ImGui::SetNextItemWidth(-em(15.5f));
 		if (ImGui::InputText("##folder", b, 1024))
 			store_text(pref, b);
+		ring_if_lit(pref);
 		tip("A folder of this computer. Emptied: no longer shared; what is in it stays as it is");
 		ImGui::SameLine();
 		combo_text("##kind", all[FOLDERS + 2 * i + 1][0], kinds, 2, em(8.5f), "For Dropbox: Mac OS's own files go in it only when "
@@ -341,9 +416,11 @@ SDL_Rect pp_largest_screen(void)
 	best.h = std::min(best.h, 4096);
 	return best;
 }
-int pp_settings_needed(void)			// before the start: the first launch, the box, or no disk to start from
+int pp_settings_needed(void)			// before the start: the first launch, the box, no disk to start from, or one that is not a disk
 {
-	return strcmp(pp_setting("settingsatstart", "true"), "false") || (!*pp_setting("disk", "") && !*pp_setting("cdrom", ""));
+	const char *disk = pp_setting("disk", "");
+	const int kind = *disk ? pp_kind(disk, NULL) : PP_IS_LOCKED;
+	return strcmp(pp_setting("settingsatstart", "true"), "false") || (!*disk && !*pp_setting("cdrom", "")) || kind == PP_IS_OTHER || kind == PP_IS_FOLDER;
 }
 int pp_settings_window(const char *notice, int during)
 {
@@ -353,5 +430,10 @@ int pp_settings_window(const char *notice, int during)
 	here[0][0] = 0;
 	while_it_runs = during;
 	PrefsFirstLaunch = now["settingsatstart"].empty();
+	another.clear();
+	bool fatal;
+	const std::string wrong = prefs_check::Problems(false, &fatal, during) + "Fix it here, then Start.";
+	if (!during && !notice && fatal && !now["disk"].empty())
+		notice = wrong.c_str();
 	return during ? PrefsEditorNewSession() > 0 : PrefsEditorNew(notice) != PREFS_EDITOR_QUIT;
 }

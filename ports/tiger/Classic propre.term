@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>WindowSettings</key>
+<array>
+<dict>
+<key>CustomTitle</key>
+<string>Classic propre</string>
+<key>ExecutionString</key>
+<string>cd "$(dirname "$(osascript -e 'tell application "Finder" to POSIX path of (selection as alias)')")" &amp;&amp; clear &amp;&amp; python "Classic propre.command"; exit</string>
+</dict>
+</array>
+</dict>
+</plist>

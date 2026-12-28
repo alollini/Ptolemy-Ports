@@ -15,7 +15,7 @@ export MACOSX_DEPLOYMENT_TARGET=15.0
 S="-F$(dirname "$SDL") -I$SDL/Headers"
 C="-std=gnu11 -O2 -Wall -D_DARWIN_C_SOURCE -DPP_M4 -Iinclude $S"
 OURS=""
-for f in main nfs tools history; do clang $C -c ports/$f.c -o $O/$f.o; OURS="$OURS $O/$f.o"; done
+for f in main kind nfs tools history; do clang $C -c ports/$f.c -o $O/$f.o; OURS="$OURS $O/$f.o"; done
 for f in settings companion alone computer usbdisk sss/imgui_unity; do
 	clang++ -std=c++17 -O2 -w -DPP_M4 $S -c ports/$f.cpp -o $O/$(basename $f).o; OURS="$OURS $O/$(basename $f).o"
 done

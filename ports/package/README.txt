@@ -36,11 +36,14 @@ YOUR DISK
   Choose it in the settings, or drop it on their window: a disk made by
   Ptolemy (the folder whose name ends in .sparsebundle), a raw disk image,
   or a CD or DVD image (.iso, .cdr). USE A COPY: it is written to.
+  What is dropped goes to its own place: startup disk, CD, shared folder.
+  Another startup disk replaces the one chosen on your yes only; what is
+  none of these is not taken, and the window says why.
 
 SHARED FOLDERS
   Up to eight folders of this computer, on the Mac's desktop with their
   names, a few seconds after login. Choose them in the settings, or drop
-  them on the Mac's window. "For Dropbox": Mac OS's own files go in it only
+  them there or on the Mac's window. "For Dropbox": Mac OS's own files go in it only
   when something would be lost without them. "For work": all of them.
   They need Ptolemy Tools in the Mac, and its Ethernet in DHCP (System
   Preferences, Network). A Mac without the Tools gets their disc on its
