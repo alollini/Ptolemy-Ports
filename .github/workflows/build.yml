@@ -83,7 +83,7 @@ jobs:
       - name: Tools
         run: |
           apt-get update -q
-          apt-get install -y -q -o Acquire::Retries=5 --no-install-recommends g++ libc6-dev make libsdl2-dev python3-minimal curl ca-certificates git
+          apt-get install -y -q -o Acquire::Retries=5 --no-install-recommends g++ libc6-dev make libsdl2-dev python3-minimal curl ca-certificates git bc
       - uses: actions/checkout@v7
       - name: The translator against the interpreter
         run: sh tools/check-softmmu.sh

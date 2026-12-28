@@ -78,7 +78,7 @@ SCREEN
   display to sleep: here its picture stands still, until you move the mouse.
   In Mac OS X: System Preferences, Energy Saver, Never.
   On trial, a 3D card (Quartz Extreme, Core Image, OpenGL): settings,
-  "Drawn by this computer's graphics card". It takes OpenGL 3.3. Untick it
+  "Drawn by this computer's graphics card". It takes OpenGL 3.1. Untick it
   if the picture is wrong or does not come.
 
 TWO OR FOUR PROCESSORS (not on the Raspberry Pi)

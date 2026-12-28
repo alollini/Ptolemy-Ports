@@ -263,7 +263,7 @@ void pane_of_screen(void)
 		"Ctrl-Return: full screen, and back.");
 #ifndef PP_M4 // Metal does it there, always
 	check("Drawn by this computer's graphics card (on trial)", "gfxaccel", false, "At the next start");
-	text("The Mac then has its own 3D card: OpenGL, Quartz Extreme, Core Image. This computer's card does the work, with OpenGL 3.3. "
+	text("The Mac then has its own 3D card: OpenGL, Quartz Extreme, Core Image. This computer's card does the work, with OpenGL 3.1 or later. "
 	     "Untick it if the Mac's picture is wrong or does not come.");
 #endif
 	ImGui::SeparatorText("Sound");
