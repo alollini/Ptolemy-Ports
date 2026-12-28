@@ -169,6 +169,12 @@ static int follow(void *)
 				continue;
 			char path[32];
 			snprintf(path, sizeof path, "/dev/fd/%d", held);
+			static std::string told;			// once for a disk: it comes back here when the Mac shuts down
+			if ((ro || only_read) && told != disk->spec && pp_journal_dirty(path) && !(told = disk->spec).empty())
+				// Mac OS X will not show it, and would not say why
+				usb_note(disk, "The USB disk \"%s\" was not ejected the last time: its journal must be finished first, which needs "
+					"writing. Mac OS X does not show such a disk when it may only read it.\n\nGive it once without the \"*\", or to "
+					"another Mac, and eject it there.", disk->spec.c_str());
 			const int e = pp_media(path, 1, !(ro || only_read));
 			if (e == EINVAL)
 				usb_note(disk, "The USB disk \"%s\" is not a Mac OS disk (HFS, HFS+): it is left alone.", disk->spec.c_str());

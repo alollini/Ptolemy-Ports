@@ -64,7 +64,15 @@ static int real_open(const char *path, int how, int mode) {
     real = !strncmp(path, "/dev/fd/", 8);
     if (!real)
         return open(path, how, mode);
-    int f = dup(atoi(path + 8));
+    int f = -1;
+#ifdef __linux__ /* only read: a descriptor of its own, that cannot write whatever comes (the one handed over can) */
+    char own[40];
+    snprintf(own, sizeof own, "/proc/self/fd/%d", atoi(path + 8));
+    if ((how & O_ACCMODE) == O_RDONLY)
+        f = open(own, O_RDONLY | O_CLOEXEC);
+#endif
+    if (f < 0)
+        f = dup(atoi(path + 8));
     if (f >= 0)
         fcntl(f, F_SETFD, FD_CLOEXEC);
     if (f >= 0 && (how & O_ACCMODE) == O_RDWR)

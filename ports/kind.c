@@ -6,6 +6,7 @@
 #include "kind.h"
 #include <errno.h>
 #include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -86,4 +87,22 @@ int pp_kind(const char *path, const char **why) {
     if (!**why)
         *why = "not a disk that this version reads. It reads a .sparsebundle folder, a raw disk image, and the image of a CD or a DVD (.iso, .cdr).";
     return PP_IS_OTHER;
+}
+
+/* Mac OS X does not mount such a volume from a disk that it may only read, and says nothing (Tiger's kernel: "volume on disk1 is
+ * read-only and journal is dirty. Can not mount volume"): the user is told instead. The volume's header says where the journal's
+ * own header is; there, "start" and "end" are equal once all is replayed, in the byte order of whoever wrote them. */
+int pp_journal_dirty(const char *path) {
+    unsigned char v[512], j[52], h[24];
+    FILE *f = fopen(path, "rb");
+    int dirty = 0;
+#define BE32(p) ((uint32_t)(p)[0] << 24 | (p)[1] << 16 | (p)[2] << 8 | (p)[3])
+    if (f && !fseeko(f, 1024, SEEK_SET) && fread(v, 1, sizeof v, f) == sizeof v && v[0] == 'H' && (v[1] == '+' || v[1] == 'X') && BE32(v + 4) & 0x2000 &&
+        !fseeko(f, (off_t)BE32(v + 12) * BE32(v + 40), SEEK_SET) && fread(j, 1, sizeof j, f) == sizeof j && !(BE32(j) & 6) && /* in this volume, and made */
+        !fseeko(f, (off_t)((uint64_t)BE32(j + 36) << 32 | BE32(j + 40)), SEEK_SET) && fread(h, 1, sizeof h, f) == sizeof h &&
+        (!memcmp(h, "JNLx", 4) || !memcmp(h, "xLNJ", 4)))
+        dirty = memcmp(h + 8, h + 16, 8) != 0;
+    if (f)
+        fclose(f);
+    return dirty;
 }

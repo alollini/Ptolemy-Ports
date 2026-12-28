@@ -1,71 +1,221 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# 10.4.13 alollini: Mac OS X 10.4.11 at its best in Ptolemy-Ports. Settings only: no file of Apple's is replaced nor carried.
-# Double-click it: Install, or Put back what was there (kept in $KEPT). By hand: sudo sh this-file on|off USER.
-# Each setting was measured alone on a copy of a disk, or is there for the reason that is said; what gave nothing is not here (Beam
-# Sync, Dashboard, the network's buffers, prebinding: docs/manual.txt of Ptolemy-Ports, section 8).
+# 10.4.13 alollini: Mac OS X 10.4.11 at its best in Ptolemy-Ports, and harmless on a real G4 or G5. Settings only: no file of
+# Apple's is carried; four small ones are changed, each set aside first.
+# Double-click it: Install, or Put back. By hand: sudo sh this-file on|off USER; without sudo: check USER, where.
+#
+# THE CONTRACT (Alex, 28 Dec 2026: "in the hands of a chimpanzee it breaks nothing"; Coordination, ORCHESTRE 006):
+# 1. It knows where it is, and puts in only what serves there (an emulated Mac: the disk is named Ptolemy; else a real Mac).
+# 2. It refuses BEFORE it acts, in one sentence, and changes nothing: not 10.4.11, not a PowerPC, no room on the disk.
+# 3. Nothing is erased or overwritten: a file that is changed is first set aside and noted (place, size, fingerprint), the new
+#    one is written beside it, then renamed.
+# 4. Put back: each thing to ITS value of before, only what this changed, and only where it is still as this left it: what you
+#    changed since is yours.
+# 5. Cut in mid-work, it ends the work at the next launch: what was there is noted BEFORE each change, once.
+# 6. Twice is once: a step that finds its value there writes nothing.
+# 7. Each piece says where it works; elsewhere it is left out, and that is said.
+# Each setting was measured alone on a copy of a disk, or is there for the reason that is said (docs/manual.txt of
+# Ptolemy-Ports, section 8). The proof, at each change of this file: install, put back, compare the whole disk (the same manual).
 KEPT="/Library/Application Support/10.4.13 alollini"
+NOTE="$KEPT/note.txt"	# what was there before: "what<tab>value", a line a thing
+STATE="$KEPT/state"	# on-going, on, off-going
 VERSION=/System/Library/CoreServices/SystemVersion.plist
+POWER=/Library/Preferences/SystemConfiguration/com.apple.PowerManagement.plist
+NAME="10.4.13 alollini"
 WHO=$2
-HOME_OF=`eval echo "~$WHO"`
+SCHEDULE="`eval echo "~$WHO"`/Library/Preferences/com.apple.scheduler.plist"
+did=0			# how many things this run has changed
+left=			# something was changed since, and stays
+step=0
+count() { did=`expr $did + 1`; }
+stop() { echo "Stopped: no room to keep what was there. What was done is noted: Put back undoes it."; exit 1; }
 me() { sudo -u "$WHO" "$@"; }
+# Where: "emulated" (Ptolemy-Ports, Ptolemy, Fusion) or "real". ALOLLINI_WHERE: for the lab alone.
+where() {
+	if [ -n "$ALOLLINI_WHERE" ]; then echo "$ALOLLINI_WHERE"
+	elif ioreg -w0 -c IOMedia 2> /dev/null | grep -q Ptolemy; then echo emulated
+	else echo real; fi
+}
+# The sentence that refuses, if there is one: nothing has been touched yet.
+check() {
+	v=`sw_vers -productVersion`; free=`df -k / | awk 'NR == 2 { print int($4 / 1024) }'`
+	case $v in 10.4.11) ;; *) echo "Mac OS X 10.4.11 is needed; this one is $v. Nothing was changed."; return 1;; esac
+	[ "`uname -p`" = powerpc ] || { echo "A Mac with a PowerPC (G3, G4, G5) is needed; this one has another processor. Nothing was changed."; return 1; }
+	[ "$free" -ge 10 ] || { echo "The startup disk is full: $free MB free, 10 are needed. Nothing was changed."; return 1; }
+	id "$WHO" > /dev/null 2>&1 || { echo "No such account: \"$WHO\". Nothing was changed."; return 1; }
+}
+was() { [ -f "$NOTE" ] && awk -F'\t' -v k="$1" '$1 == k { print $2; f = 1; exit } END { exit !f }' "$NOTE"; }
+keep() { was "$1" > /dev/null || { printf '%s\t%s\n' "$1" "$2" >> "$NOTE"; sync; }; }
+sum() { echo "`wc -c < "$1" | tr -d ' '` `md5 -q "$1"`"; }
+# aside FILE: a copy is kept, once, and noted with its size and fingerprint, before the file is changed
+aside() {
+	was "file $1" > /dev/null && return
+	n=`basename "$1"`
+	cp -p "$1" "$KEPT/$n.new" && mv "$KEPT/$n.new" "$KEPT/$n" && keep "file $1" "`sum "$1"`"
+}
+# mine FILE: its fingerprint as this leaves it, the newest one
+mine() { awk -F'\t' -v k="ours $1" '$1 != k' "$NOTE" > "$NOTE.new"; printf 'ours %s\t%s\n' "$1" "`sum "$1"`" >> "$NOTE.new"; mv "$NOTE.new" "$NOTE"; sync; }
+# back FILE: a whole file that was set aside is given back if it is still as this left it; 1: it was changed since, and stays
+back() {
+	old=`was "file $1"` || return 0
+	now=`[ -f "$1" ] && sum "$1"`
+	if [ "$now" = "$old" ]; then return 0
+	elif [ "$now" != "`was "ours $1"`" ]; then return 1
+	elif [ "$old" = "(none)" ]; then rm -f "$1"	# it was not there before
+	else put "$1" < "$KEPT/`basename "$1"`"; fi
+}
+# put FILE: what comes on standard input takes its place: written beside it with its owner and rights, then renamed
+put() { cp -p "$1" "$1.alollini" && cat > "$1.alollini" && mv "$1.alollini" "$1"; }
+# The lab cuts the work after step ALOLLINI_CUT, as a power failure would.
+next() { step=`expr $step + 1`; [ "$ALOLLINI_CUT" = "$step" ] && { echo "cut after step $step"; exit 9; }; return 0; }
+# pref DOMAIN KEY TYPE VALUE SHOWN: a preference of the user's; SHOWN: how "defaults read" shows VALUE
+pref() {
+	now=`me defaults read "$1" "$2" 2> /dev/null` || now="(none)"
+	[ "$now" = "$5" ] && return
+	keep "pref $1 $2" "$now"; me defaults write "$1" "$2" "-$3" "$4"; count
+}
+unpref() {	# DOMAIN KEY TYPE SHOWN
+	old=`was "pref $1 $2"` || return
+	now=`me defaults read "$1" "$2" 2> /dev/null` || now="(none)"
+	[ "$now" = "$old" ] && return
+	[ "$now" = "$4" ] || { echo "$2: changed since, left as it is."; left=1; return; }
+	case "$3$old" in bool1) old=true;; bool0) old=false;; esac
+	if [ "$old" = "(none)" ]; then me defaults delete "$1" "$2"; else me defaults write "$1" "$2" "-$3" "$old"; fi
+	count
+}
+spotlight() { sed -n 's/^SPOTLIGHT=//p' /etc/hostconfig | tail -1; }
+indexed() { mdutil -s / 2> /dev/null | grep -c 'Indexing Enabled'; }
+# It never sleeps: so say the settings on the disk, for each source of power. (Those in use change only at the next start.)
+awake() { pmset -g disk | awk '$1 ~ /^(sleep|disksleep|displaysleep)$/ && $2 != 0 { n++ } END { exit n > 0 }'; }
+# The weekly check is on: Software Update has its line in the user's schedule, and not for the year 4001, which is how "off" is kept.
+checks() { me defaults read com.apple.scheduler 2> /dev/null | awk '/com.apple.SoftwareUpdate/ { s = 1 } /date = 4001/ { o = 1 } END { exit !(s && !o) }'; }
+helper() { me osascript -e 'tell application "System Events" to get path of (every login item whose name contains "iTunesHelper")' 2> /dev/null; }
+hidden() { me defaults read loginwindow AutoLaunchedApplicationDictionary 2> /dev/null | perl -0ne 'while (/\{(.*?)\}/sg) { print $1 =~ /Hide = 1/ ? "true" : "false" if $1 =~ /iTunesHelper/ }'; }
+shown() { defaults read /System/Library/CoreServices/SystemVersion ProductUserVisibleVersion; }
+named() { perl -0pe 's/(ProductUserVisibleVersion<.key>\s*<string>)[^<]*/${1}'"$1"'/' $VERSION | put $VERSION; }
+
 case $1 in
-"")	# by itself, for Terminal has nothing left that runs: it would hold up the restart
-	osascript - "$0" "$USER" <<'END' > /dev/null 2>&1 &
-on run {us, who}
-	set told to "10.4.13 alollini, for Mac OS X 10.4.11 in Ptolemy-Ports." & return & return & "Install: no Spotlight, no sleep, no update check, no slow window effects. No file of Apple's is replaced." & return & "Put back: as it was before."
+where)	where;;
+check)	check;;
+"")	# By itself, for Terminal has nothing left that runs: it would hold up the restart.
+	no=`sh "$0" check "$USER"` || { osascript -e 'on run {t}' -e 'tell application "Finder"' -e activate -e 'display dialog t buttons {"OK"} default button 1 with icon stop' -e 'end tell' -e 'end run' "$no" > /dev/null 2>&1; exit 1; }
+	case `cat "$STATE" 2> /dev/null` in on-going) cut=on;; off-going) cut=off;; *) cut=;; esac
+	osascript - "$0" "$USER" "`where`" "$cut" <<'END' > /dev/null 2>&1 &
+on run {us, who, place, cut}
+	set told to "10.4.13 alollini, for Mac OS X 10.4.11." & return & return
+	if place is "emulated" then
+		set told to told & "This Mac is an emulated one (Ptolemy, Ptolemy-Ports). Install: no Spotlight, no sleep, no update check, no slow window effects."
+	else
+		set told to told & "This is a real Mac. Install: no update check; Spotlight, sleep and the window effects stay as they are (changing them serves an emulated Mac only)."
+	end if
+	set told to told & return & "No file of Apple's is replaced." & return & "Put back: each setting as it was before, unless you changed it since."
 	tell application "Finder"
 		activate
-		set asked to button returned of (display dialog told buttons {"Cancel", "Put back", "Install"} default button "Install" with icon note)
+		if cut is "" then
+			set asked to button returned of (display dialog told buttons {"Cancel", "Put back", "Install"} default button "Install" with icon note)
+		else
+			display dialog "10.4.13 alollini: last time the work was cut before its end. It is finished now." buttons {"Cancel", "Finish"} default button "Finish" with icon note
+			set asked to cut
+		end if
 	end tell
 	if asked is "Cancel" then return
 	set what to " on "
-	if asked is "Put back" then set what to " off "
+	if asked is "Put back" or asked is "off" then set what to " off "
 	set said to do shell script "sh " & quoted form of us & what & quoted form of who & " 2>&1 || true" with administrator privileges
 	tell application "Finder"
-		if button returned of (display dialog said buttons {"Later", "Restart"} default button "Restart" with icon note) is "Restart" then restart
+		if said ends with "Restart the Mac." then
+			if button returned of (display dialog said buttons {"Later", "Restart"} default button "Restart" with icon note) is "Restart" then restart
+		else
+			display dialog said buttons {"OK"} default button 1 with icon note
+		end if
 	end tell
 end run
 END
 	;;
 on)
-	case `sw_vers -productVersion` in 10.4.1[12]) ;; *) echo "Mac OS X 10.4.11 is needed; this one is `sw_vers -productVersion`."; exit 1;; esac
-	if [ ! -d "$KEPT" ]; then
-		mkdir -p "$KEPT/user" && cp -p /etc/hostconfig $VERSION "$KEPT/" || exit 1
-		pmset -g custom > "$KEPT/pmset.txt" 2>/dev/null
-		for f in .GlobalPreferences com.apple.dock com.apple.finder loginwindow; do
-			cp -p "$HOME_OF/Library/Preferences/$f.plist" "$KEPT/user/" 2>/dev/null
-		done
-		chown -R "$WHO" "$KEPT/user"
+	check || exit 1
+	[ "`cat "$STATE" 2> /dev/null`" = off-going ] && { sh "$0" off "$WHO" > /dev/null || exit 1; }	# a put back that was cut: ended first
+	st=`cat "$STATE" 2> /dev/null`		# installed already: its state is not even touched
+	[ "$st" = on ] || { mkdir -p "$KEPT" && echo on-going > "$STATE"; } || { echo "Nothing was changed: \"$KEPT\" cannot be written."; exit 1; }
+	place=`where`
+	if [ "$place" = emulated ]; then
+		# Spotlight reads each file that is written. Off: a sixth less work in the half minute after the start. Its index stays.
+		if [ "`spotlight`" != -NO- ]; then
+			s=`spotlight`; keep "hostconfig SPOTLIGHT" "${s:-(none)}"; aside /etc/hostconfig || stop
+			if [ -n "$s" ]; then sed 's/^SPOTLIGHT=.*/SPOTLIGHT=-NO-/' /etc/hostconfig; else cat /etc/hostconfig; echo SPOTLIGHT=-NO-; fi | put /etc/hostconfig
+			count
+		fi
+		next
+		i=`indexed`; keep "spotlight index" "$i"; [ "$i" = 1 ] && { mdutil -i off / > /dev/null 2>&1; count; }
+		next
+		# An emulated Mac does not sleep by itself, nor its disk or its screen: the real computer does that. A Mac asleep cannot
+		# be told from a frozen one. Energy Saver's whole file is set aside: Put back gives it back if it is still as this left it.
+		if ! awake; then
+			if [ -f $POWER ]; then aside $POWER || stop; else keep "file $POWER" "(none)"; fi
+			pmset -a sleep 0 disksleep 0 displaysleep 0 > /dev/null 2>&1; mine $POWER; count
+		fi
+		next
+		# Pictures that nobody waits for: windows that grow, the genie of the Dock, icons that jump, sheets that unroll.
+		pref com.apple.dock mineffect string scale scale
+		pref com.apple.dock launchanim bool false 0
+		pref com.apple.finder AnimateWindowZoom bool false 0
+		pref com.apple.finder ZoomRects bool false 0
+		pref -g NSWindowResizeTime float 0.01 0.01
+		next
+		# iTunes' helper waits for an iPod, which an emulated Mac never sees.
+		p=`helper`
+		[ -n "$p" ] && { keep "login path" "$p"; keep "login hidden" "`hidden`"; me osascript -e 'tell application "System Events" to delete (every login item whose name contains "iTunesHelper")' > /dev/null 2>&1; count; }
+		next
 	fi
-	# Spotlight: it reads each file that is written. Off: a sixth less work in the half minute after the start, its index given back.
-	perl -pi -e 's/^SPOTLIGHT=.*/SPOTLIGHT=-NO-/' /etc/hostconfig
-	grep -q '^SPOTLIGHT=' /etc/hostconfig || echo 'SPOTLIGHT=-NO-' >> /etc/hostconfig
-	mdutil -i off / > /dev/null 2>&1; mdutil -E / > /dev/null 2>&1
-	# An emulated Mac does not sleep by itself, nor its disk: the real computer does that. A Mac asleep cannot be told from a frozen one.
-	pmset -a sleep 0 disksleep 0 displaysleep 0 > /dev/null 2>&1
-	# Nothing comes any more from Apple's update server for this system, asked each week.
-	softwareupdate --schedule off > /dev/null 2>&1
-	# Pictures that nobody waits for: windows that grow, the genie of the Dock, icons that jump, sheets that unroll.
-	me defaults write com.apple.dock mineffect scale
-	me defaults write com.apple.dock launchanim -bool false
-	me defaults write com.apple.finder AnimateWindowZoom -bool false
-	me defaults write com.apple.finder ZoomRects -bool false
-	me defaults write -g NSWindowResizeTime -float 0.01
-	# iTunes' helper waits for an iPod.
-	me osascript -e 'tell application "System Events" to delete (every login item whose name contains "iTunesHelper")' > /dev/null 2>&1
+	# Everywhere. Nothing comes any more from Apple's update server for this system, asked each week.
+	# The schedule's whole file is set aside, as Energy Saver's.
+	if checks; then aside "$SCHEDULE" || stop; me softwareupdate --schedule off > /dev/null 2>&1; mine "$SCHEDULE"; count; fi
+	next
 	# The name, in About This Mac only: programs and installers read ProductVersion, which stays as it is.
-	perl -0pi -e 's/(ProductUserVisibleVersion<.key>\s*<string>)[^<]*/${1}10.4.13 alollini/' $VERSION
-	echo "Done. Restart the Mac.";;
+	[ "`shown`" != "$NAME" ] && { keep name "`shown`"; aside $VERSION || stop; named "$NAME"; count; }
+	next
+	[ "$st" = on ] || echo on > "$STATE"
+	[ $did = 0 ] && { echo "10.4.13 alollini is installed already: nothing was changed."; exit 0; }
+	[ "$place" = real ] && echo "A real Mac: Spotlight, sleep and the window effects are left as they are."
+	echo "Installed. Restart the Mac.";;
 off)
-	[ -d "$KEPT" ] || { echo "10.4.13 alollini is not here."; exit 1; }
-	cp -p "$KEPT/hostconfig" /etc/hostconfig; cp -p "$KEPT/SystemVersion.plist" $VERSION
-	mdutil -i on / > /dev/null 2>&1; softwareupdate --schedule on > /dev/null 2>&1
-	pmset -a sleep 10 disksleep 10 displaysleep 10 > /dev/null 2>&1
-	for f in "$KEPT/user/"*.plist "$KEPT/user/".[A-Z]*; do
-		[ -f "$f" ] && cp -p "$f" "$HOME_OF/Library/Preferences/"
+	[ -d "$KEPT" ] || { echo "10.4.13 alollini is not here: nothing was changed."; exit 1; }
+	echo off-going > "$STATE"
+	if old=`was name`; then
+		if [ "`shown`" = "$NAME" ]; then named "$old"; elif [ "`shown`" != "$old" ]; then echo "The system's name: changed since, left as it is."; left=1; fi
+	fi
+	next
+	back "$SCHEDULE" || { echo "The update check: changed since, left as it is."; left=1; }
+	next
+	if old=`was "login path"`; then
+		[ -z "`helper`" ] && me osascript -e 'on run {p, h}' -e 'tell application "System Events" to make new login item at end with properties {path:p, hidden:(h is "true")}' -e 'end run' "$old" "`was 'login hidden'`" > /dev/null 2>&1
+	fi
+	next
+	unpref -g NSWindowResizeTime float 0.01
+	unpref com.apple.finder ZoomRects bool 0
+	unpref com.apple.finder AnimateWindowZoom bool 0
+	unpref com.apple.dock launchanim bool 0
+	unpref com.apple.dock mineffect string scale
+	next
+	back $POWER || { echo "Energy Saver: changed since, left as it is."; left=1; }
+	next
+	[ "`was 'spotlight index'`" = 1 ] && [ "`indexed`" = 0 ] && mdutil -i on / > /dev/null 2>&1
+	next
+	if old=`was "hostconfig SPOTLIGHT"`; then
+		now=`spotlight`
+		if [ "${now:-(none)}" = "$old" ]; then :
+		elif [ "$now" != -NO- ]; then echo "Spotlight: changed since, left as it is."; left=1
+		elif [ "$old" = "(none)" ]; then grep -v '^SPOTLIGHT=-NO-$' /etc/hostconfig | put /etc/hostconfig
+		else sed "s/^SPOTLIGHT=.*/SPOTLIGHT=$old/" /etc/hostconfig | put /etc/hostconfig; fi
+	fi
+	next
+	# A file that is again what it was, to the byte, gets its date back too. Then our own notes and copies go, one by one, and
+	# the folder if nothing else is in it.
+	for f in /etc/hostconfig $VERSION $POWER "$SCHEDULE"; do
+		k="$KEPT/`basename "$f"`"; [ -f "$k" ] && [ -f "$f" ] && [ "`sum "$f"`" = "`was "file $f"`" ] && touch -r "$k" "$f"
 	done
-	rm -rf "$KEPT"
-	echo "As before. Restart the Mac.";;
-*)	echo "on USER | off USER"; exit 2;;
+	for f in /etc/hostconfig $VERSION $POWER "$SCHEDULE"; do rm -f "$f.alollini" "$KEPT/`basename "$f"`" "$KEPT/`basename "$f"`.new"; done
+	rm -f "$NOTE" "$NOTE.new" "$STATE"; rmdir "$KEPT" 2> /dev/null
+	if [ -n "$left" ]; then echo "The rest is as before. Restart the Mac."; else echo "As before. Restart the Mac."; fi;;
+*)	echo "on USER | off USER | check USER | where"; exit 2;;
 esac

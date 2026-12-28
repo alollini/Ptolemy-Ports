@@ -56,6 +56,18 @@ int main(void) {
     file("b.sparsebundle/bands/0", 8 * M, 0, "encrypted", 9), is("b.sparsebundle", PP_IS_OTHER, "not a disk");
     file("b.sparsebundle/token", 100, 0, "x", 1), is("b.sparsebundle", PP_IS_OTHER, "encrypted");
     is("not there", PP_IS_MISSING, "");
+    /* a volume with a journal: its header at 1024 (journaled, the journal's place in block 2 of 4096), the journal's own header at 16384 */
+    unsigned char vol[4096] = {0}, jib[52] = {0}, jh[24] = "xLNJ";
+    memcpy(vol, "H+", 2), vol[6] = 0x20, vol[15] = 2, vol[42] = 0x10, jib[3] = 1, jib[42] = 0x40;
+    FILE *d = fopen("journal.img", "wb");
+    fseek(d, 1024, SEEK_SET), fwrite(vol, 1, 512, d), fseek(d, 8192, SEEK_SET), fwrite(jib, 1, 52, d);
+    jh[8] = jh[16] = 7, fseek(d, 16384, SEEK_SET), fwrite(jh, 1, 24, d), fclose(d);
+    bad += pp_journal_dirty("journal.img") != 0, seen++; /* start = end: clean */
+    d = fopen("journal.img", "rb+"), jh[16] = 9, fseek(d, 16384, SEEK_SET), fwrite(jh, 1, 24, d), fclose(d);
+    bad += pp_journal_dirty("journal.img") != 1, seen++; /* something to replay */
+    d = fopen("journal.img", "rb+"), fseek(d, 1024 + 6, SEEK_SET), fputc(0, d), fclose(d);
+    bad += pp_journal_dirty("journal.img") != 0, seen++; /* no journal in this volume */
+    bad += pp_journal_dirty("plain.dsk") != 0 || pp_journal_dirty("startup.wav") != 0 || pp_journal_dirty("not there") != 0, seen++;
     printf("%d kinds, %d wrong\n", seen, bad);
     return bad;
 }
