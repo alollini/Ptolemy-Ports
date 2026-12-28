@@ -311,7 +311,9 @@ void pane_of_machine(void)
 	combo_int("##ramsize", "ramsize", memory, 5, em(8), "Mac OS X 10.4 is at ease with 1.5 GB", "%d MB");
 	label("Processor:");
 	combo_text("##cpu", "cpu", cpus, 4, em(14), NULL);
-	if (now["cpu"] != "750") {
+	if (PP_ONE_G4)
+		text("One: on this kind of computer the translator has one for now.");
+	else if (now["cpu"] != "750") {
 		static const Choice many[] = {{"1", "One"}, {"2", "Two"}, {"4", "Four"}};
 		label("How many:");
 		combo_text("##cpus", "cpus", many, 3, em(8), NULL);

@@ -238,7 +238,10 @@ static void pp_released(CPU *c) {
 #ifdef __x86_64__
 void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns, uint64_t gap_ns);
 #else
-#define pp_counters(services, naps, asleep_ns, gap_ns) (void)0
+static void pp_counters(uint64_t services, uint64_t naps, uint64_t asleep_ns, uint64_t gap_ns) { /* since the start; the longest time without us */
+    fprintf(stderr, "G4: %llu services, %llu sleeps, %.1f s asleep; at most %.1f ms alone\n", (unsigned long long)services, (unsigned long long)naps,
+            asleep_ns / 1e9, gap_ns / 1e6);
+}
 #endif
 static uint64_t services, naps, asleep_ns;
 static int counted(void) {

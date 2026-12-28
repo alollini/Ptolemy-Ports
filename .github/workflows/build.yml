@@ -1,6 +1,6 @@
 # Ptolemy-Ports: the only workflow. Started by hand ("Run workflow", Alex alone): a push builds nothing.
-# One Linux machine makes the Linux and Windows programs, an Intel Mac makes the Mac one; then each starts on its own
-# system (ports/smoke.sh). With "publish" ticked, those that started become the release named in ports/version.h.
+# One Linux machine makes the Linux and Windows programs, an ARM one that of the Raspberry Pi 5, an Intel Mac makes the Mac
+# one; then each starts on its own system (ports/smoke.sh). With "publish" ticked, those that started become the release named in ports/version.h.
 # "m4" makes the program for Apple silicon alone, without a release.
 name: build
 
@@ -74,6 +74,34 @@ jobs:
           path: out/*
           retention-days: 3
 
+  arm64: # the Raspberry Pi 5, on GitHub's own ARM machine: a real ARM processor, whose instruction cache the lab cannot show
+    if: ${{ !inputs.sign && !inputs.m4 }}
+    timeout-minutes: 60
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q -o Acquire::Retries=5 --no-install-recommends g++ libc6-dev make libsdl2-dev python3-minimal curl ca-certificates git
+      - uses: actions/checkout@v7
+      - name: The translator against the interpreter
+        run: sh tools/check-softmmu.sh
+      - name: Linux on ARM
+        run: |
+          make -C ports -j4
+          ports/package.sh linux ports/build/ptolemy-ports out
+      - name: Install and start
+        run: |
+          HOME=/tmp/home sh out/*.run
+          A=/tmp/home/.local/share/Ptolemy-Ports
+          LD_LIBRARY_PATH=$A/lib ports/smoke.sh $A/ptolemy-ports
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arm64
+          path: out/*
+          retention-days: 3
+
   windows-start:
     needs: linux-windows
     runs-on: windows-latest
@@ -142,7 +170,7 @@ jobs:
           retention-days: 3
 
   release:
-    needs: [linux-windows, windows-start, macos, m4] # one that fails keeps no other from being published
+    needs: [linux-windows, arm64, windows-start, macos, m4] # one that fails keeps no other from being published
     if: ${{ !cancelled() && inputs.publish && !inputs.sign && !inputs.m4 }}
     runs-on: ubuntu-24.04
     permissions:
@@ -159,6 +187,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           LINUX: ${{ needs.linux-windows.result }}
+          ARM64: ${{ needs.arm64.result }}
           WINDOWS: ${{ needs.windows-start.result }}
           MACOS: ${{ needs.macos.result }}
           M4: ${{ needs.m4.result }}

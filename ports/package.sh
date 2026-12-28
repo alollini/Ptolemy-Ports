@@ -6,7 +6,8 @@ SYSTEM=$1; PROGRAM=$(cd "$(dirname "$2")" && pwd)/$(basename "$2"); mkdir -p "$3
 cd "$(dirname "$0")"
 V=$(sed -n 's/.*PP_VERSION "\(.*\)".*/\1/p' version.h); T=$(mktemp -d); NAME="Ptolemy-Ports $V"
 LICENSES="../LICENSE sss/imgui/LICENSE.txt"
-fill() { sed "s/@VERSION@/$V/g;s/@NUMBER@/${V#p}/g" "$1"; }
+case $(od -An -tx1 -j18 -N1 "$PROGRAM" | tr -d ' ') in b7) ARCH=arm64 MACHINE=aarch64 ;; *) ARCH=x86_64 MACHINE=x86_64 ;; esac # Linux: in the program's head
+fill() { sed "s/@VERSION@/$V/g;s/@NUMBER@/${V#p}/g;s/@ARCH@/$ARCH/g;s/@MACHINE@/$MACHINE/g" "$1"; }
 tools() { gzip -dc PtolemyTools.dmg.gz > "$1/PtolemyTools.dmg"; } # for a Mac without Ptolemy Tools: upstream's own disc (THIRD-PARTY.md)
 case $SYSTEM in
 linux) # installs itself, with the SDL 2 it was built with
@@ -15,7 +16,7 @@ linux) # installs itself, with the SDL 2 it was built with
 	cp -L "$(ldd "$PROGRAM" | awk '/libSDL2-2.0/ {print $3}')" "$P/lib/"
 	cp openbios-ppc icon/ptolemy-ports.png "$P/"; tools "$P"; cat $LICENSES > "$P/LICENSE"; fill package/README.txt > "$P/README.txt"
 	tar -cz -C "$P" --owner=0 --group=0 . > "$T/payload"
-	R=$OUT/Ptolemy-Ports-$V-linux-x86_64.run
+	R=$OUT/Ptolemy-Ports-$V-linux-$ARCH.run
 	fill package/header.sh | cat - "$T/payload" > "$R"; chmod +x "$R" ;;
 windows) # one folder; the program holds its SDL 2
 	P=$T/$NAME; mkdir -p "$P"

@@ -2,6 +2,11 @@
 /* Ptolemy-Ports: the settings, a file of "name value" lines (main.c), and their window (settings.cpp). */
 #pragma once
 #include <SDL_rect.h>
+#if defined(__aarch64__) && !defined(PP_M4) /* epicycle/nohv.c has one G4, whatever the setting says */
+#define PP_ONE_G4 1
+#else
+#define PP_ONE_G4 0
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif

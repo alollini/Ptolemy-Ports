@@ -1,8 +1,12 @@
 #!/bin/sh
-# Ptolemy-Ports @VERSION@ for Linux x86_64 (Debian 13, Q4OS). Installs itself, no sudo (as ShapeShiftShaver).
-#   sh Ptolemy-Ports-@VERSION@-linux-x86_64.run              install or update
-#   sh Ptolemy-Ports-@VERSION@-linux-x86_64.run --uninstall  remove it
+# Ptolemy-Ports @VERSION@ for Linux @ARCH@ (Debian 13, Q4OS, Raspberry Pi 5). Installs itself, no sudo (as ShapeShiftShaver).
+#   sh Ptolemy-Ports-@VERSION@-linux-@ARCH@.run              install or update
+#   sh Ptolemy-Ports-@VERSION@-linux-@ARCH@.run --uninstall  remove it
 set -e
+if [ "$(uname -m)" != @MACHINE@ ]; then
+	echo "This download is for @ARCH@ computers, and this one is $(uname -m): take the other linux one (x86_64: Intel and AMD; arm64: Raspberry Pi 5)."
+	exit 1
+fi
 APP="$HOME/.local/share/Ptolemy-Ports"
 BIN="$HOME/.local/bin/ptolemy-ports"
 MENU="$HOME/.local/share/applications/ptolemy-ports.desktop"

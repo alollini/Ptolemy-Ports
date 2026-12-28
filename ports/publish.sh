@@ -13,14 +13,18 @@ add() { # system, result of its build and start, its download
 	if [ "$2" = success ]; then FILES+=("$OUT"/$3)
 	else printf '\n**Not in this release: %s.** Its build, or its first start on a GitHub machine, failed.\n' "$1" >> "$NOTES"; fi
 }
-add Linux "$LINUX" '*linux*.run'
+add Linux "$LINUX" '*linux-x86_64.run'
+add "the Raspberry Pi 5" "$ARM64" '*linux-arm64.run'
 add Windows "$WINDOWS" '*windows*.zip'
 add "Intel Macs" "$MACOS" '*macOS-intel.zip'
 add "Apple silicon Macs" "$M4" '*macOS-apple-silicon.zip'
 [ ${#FILES[@]} -gt 0 ] || { echo "nothing started: nothing to publish"; exit 1; }
 # for Tiger itself (Alex, 26 Dec): ports/tiger's settings, a double click in Tiger; the zip keeps its permission to run
 T=$(mktemp -d); install -m 755 ports/tiger/10.4.13-alollini.command "$T/10.4.13 alollini.command"
-(cd "$T" && zip -q -X "$OUT/Tiger-10.4.13-alollini.zip" "10.4.13 alollini.command"); FILES+=("$OUT/Tiger-10.4.13-alollini.zip")
+install -m 755 ports/tiger/classic-propre.command "$T/Classic propre.command"
+(cd "$T" && zip -q -X "$OUT/Tiger-10.4.13-alollini.zip" "10.4.13 alollini.command" && zip -q -X "$OUT/Classic-propre.zip" "Classic propre.command")
+cp ports/cleaner/System-Folder-Cleaner.zip "$OUT/" # the cleaners (Alex, 28 Dec): this one, in English and French, is also ShapeShiftShaver's
+FILES+=("$OUT/Tiger-10.4.13-alollini.zip" "$OUT/System-Folder-Cleaner.zip" "$OUT/Classic-propre.zip")
 ls -l "${FILES[@]}"
 # GitHub refuses (403) a release on a commit that is no longer the last one when the workflow changed since
 HEAD=$(git ls-remote origin refs/heads/main | cut -f1)

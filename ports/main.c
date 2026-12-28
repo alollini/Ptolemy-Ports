@@ -168,7 +168,9 @@ int pp_rosetta(void);
 #endif
 /* What decides the speed, in the log: the processor, what it has (FMA3: fma.h), what a look at the clock costs. */
 static void log_host(void) {
-#ifdef __x86_64__
+#if PP_ONE_G4
+    fprintf(stderr, "computer: %d threads, memory in pages of %ld KB\n", SDL_GetCPUCount(), sysconf(_SC_PAGESIZE) / 1024);
+#elif defined __x86_64__
     uint32_t name[13] = {0};
     struct timespec t;
     for (uint32_t i = 0; i < 3; i++)
@@ -475,7 +477,7 @@ int main(int argc, char **argv) {
         snprintf(mode, sizeof mode, "%ux%u", w, h), setenv("PT_EDID_MODE", mode, 0);
     setenv("PP_MONITOR", pp_setting("monitor", "0"), 0); /* machine.c */
 #endif
-    setenv("PT_CPUS", pp_setting("cpus", "1"), anew);
+    setenv("PT_CPUS", PP_ONE_G4 ? "1" : pp_setting("cpus", "1"), anew || PP_ONE_G4);
     setenv("PT_WEB", strcmp(pp_setting("webgate", "true"), "true") ? "0" : "1", anew); /* the secure web for Safari: web.c, upstream's own on Apple silicon */
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
     setenv("PP_CORES", pp_setting("cores", "auto"), anew); /* cores.c */
