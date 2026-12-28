@@ -2,7 +2,8 @@ Ptolemy-Ports @VERSION@
 ===============
 
 Ptolemy, by dadanobel, emulates a PowerPC G4 Mac on Apple silicon. This is
-the same machine on Linux, on Windows and on Intel Macs.
+the same machine on Linux (Intel, AMD, Raspberry Pi 5), on Windows and on
+Intel Macs.
 
 WHAT THIS VERSION DOES
   It runs Mac OS X 10.4.11 Tiger, with Classic: desktop, network, sound. The
@@ -15,6 +16,8 @@ WHAT THIS VERSION DOES
 COMPUTER
   An Intel or AMD processor of 64 bits with SSE4.1 (Intel since 2008, AMD
   since 2011). Without it the program starts, and is very slow.
+  Or a Raspberry Pi 5 with a 64-bit system (download "linux-arm64"): 8 GB,
+  or 4 GB with a Mac of 1 GB. One G4 only there. New: tell us how it goes.
 
 START
   Linux    menu: System, Ptolemy-Ports (or its icon on the desktop)
@@ -75,7 +78,7 @@ SCREEN
   "Drawn by this computer's graphics card". It takes OpenGL 3.3. Untick it
   if the picture is wrong or does not come.
 
-TWO OR FOUR PROCESSORS
+TWO OR FOUR PROCESSORS (not on the Raspberry Pi)
   Settings, Machine. Two: for two programs at once, Classic beside Mac OS X,
   or one of Photoshop's filters. Four: only for a program that says that it
   uses four. Each takes a core of this computer when it works.
@@ -85,6 +88,11 @@ SAFARI AND TODAY'S SITES
   computer does it for it, and checks their certificates. Type the address
   with http://; settings, Network. Safari's own drawing of pages is of its
   time: many of today's are not shown as they should be.
+
+MAC OS 9'S SYSTEM FOLDER (CLASSIC)
+  System-Folder-Cleaner.zip, on the page of downloads: drop it on the
+  window. It shows the extensions that an emulated Mac has no use for, puts
+  aside those you leave ticked, and can put them back.
 
 STOP
   Close the window: the Mac asks whether to shut down, Return says yes.
@@ -114,8 +122,8 @@ WHERE THINGS ARE
   (here, please, not to dadanobel).
 
 THANKS
-  dadanobel (Ptolemy), PsychoSync (Ptolemy-x86_64), OpenBIOS, SDL 2,
-  Dear ImGui (the settings window).
+  dadanobel (Ptolemy), PsychoSync (Ptolemy-x86_64), coreycusick (ARM without
+  a virtual machine), OpenBIOS, SDL 2, Dear ImGui (the settings window).
   GPL-2.0-or-later: see LICENSE. Source of this very version:
   https://github.com/alollini/Ptolemy-Ports/tree/@VERSION@
   No Apple, ATI or 3dfx software is included.

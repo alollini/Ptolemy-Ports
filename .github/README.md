@@ -16,7 +16,7 @@ and AMD they want a processor with SSE4.1 (2008 and later).
 | Windows 10 and 11, 64-bit | the same code; Tiger seen under Wine only |
 | Intel Macs, macOS 10.13 and later | the same code; Tiger seen through Rosetta 2, not on an Intel Mac yet |
 | Apple silicon Macs, macOS 15 and later | Ptolemy itself, with our folders, disks and settings; new, hardly tried |
-| Raspberry Pi 5, Debian 13 | planned |
+| Raspberry Pi 5, 64-bit (Debian 13, Raspberry Pi OS) | new: Tiger seen on an emulated ARM processor only; its speed is not known |
 
 An Intel Mac with macOS 15 and an AMD graphics card can already use
 [Ptolemy-x86_64](https://github.com/PsychoSync/Ptolemy-x86_64), by PsychoSync.

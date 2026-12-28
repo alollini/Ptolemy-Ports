@@ -306,7 +306,7 @@ static int mirror_test(uint32_t *rw, int64_t delta) {
 }
 #endif
 static uint32_t *mirror_alloc(size_t n) {
-#ifdef __APPLE__
+#if PT_DARWIN_USER /* not with HVF, whose code has its own mapping (and which does not include <mach/mach.h>) */
     void *rw = mmap(0, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (rw == MAP_FAILED)
         return MAP_FAILED;

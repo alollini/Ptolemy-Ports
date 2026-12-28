@@ -24,8 +24,9 @@ round (the sections touched + one changelog line).
 ## Thrift (Alex)
 - GitHub: a push builds nothing. One workflow, started by Alex only, when
   there is a version to try. Downloads kept 3 days. No Git LFS. Each release
-  has Linux, Windows, Intel Mac and Apple silicon; one that fails keeps no
-  other back; the two newest releases stay (Alex, 26 Dec).
+  has Linux, Windows, Intel Mac, Apple silicon and Raspberry Pi 5, and the
+  cleaners; one that fails keeps no other back; the two newest releases stay
+  (Alex, 26 and 28 Dec).
 - Tokens: read the lines needed, not whole files; tests print one line when
   they pass. Mechanical conversions: Sonnet. Design and bugs: Opus.
 - Energy: the engine sleeps when the guest does; the window draws only what
