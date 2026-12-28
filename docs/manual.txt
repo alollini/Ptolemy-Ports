@@ -1365,6 +1365,11 @@ only after the same trial on a copy or on a worthless disk.
 - Four processors: done with G4s (p8). A quad G5: not before Ptolemy 1.1
   (Alex). The slow end of Tiger with two G4s (p7, one in twenty): the
   waiting loops and the lock of section 4; 40 ends of 40 good since.
+- The workflow started with "publish" while main still holds a published
+  number (28 Dec, 13:14 UTC, p10 plus texts): everything is built, then
+  "a release with the same tag name already exists": nothing is replaced,
+  nothing is lost, but 15 minutes of machines for nothing. For p11: stop
+  at the first step, with that sentence.
 - Fusion's requests (28 Dec, its docs/threads.txt; order by ORCHESTRE 006:
   3 and 2, then 4, 5, 6; 7 last). None begun; answered in our mailbox.
   1  a real disk only read: section 4; Alex's trial on the Mac Pro waits.
