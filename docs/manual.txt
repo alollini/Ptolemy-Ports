@@ -198,6 +198,9 @@ Processor, Pi 5 (p9): upstream's ARM64 translator, whole (ports/arm.c is an
   fault in a reservation of 4 GB. Pages of 16 KB (the Pi 5's kernel) or 4 KB:
   both good. The same work done in Tiger by this one and by the x86 one (gzip,
   bzip2, AES, perl, python, pictures scaled, JPEG): the same sums (28 Dec).
+  SSS's probe in it (ports/lab/banc-commun/sonde_pp.c says how), 21,684
+  cases against the real G4: every ordinary result right; 118 others, all
+  after an estimate or with an exception enabled; 1,902 finer estimates.
   One G4: nohv.c stops the program at the second (PP_ONE_G4, settings.h).
   Built without PP_G4: its estimates (fres, frsqrte, vrefp, vrsqrtefp) are
   finer than a G4's, as Ptolemy's on Apple silicon; the interpreter must say
