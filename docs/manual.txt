@@ -194,8 +194,10 @@ Processor, Pi 5 (p9): upstream's ARM64 translator, whole (ports/arm.c is an
   Why not a virtual machine (KVM) on the Pi: it would want /dev/kvm, a
   kernel with pages of 4 KB, and root's help; and 6,000 lines of hvf.c again.
   Each access to memory looks into a table (x28; x24, x25 are its own):
-  7 instructions more; a miss goes to a routine, a device to a fault in a
-  reservation of 4 GB. Pages of 16 KB (the Pi 5's kernel) or 4 KB: both good.
+  7 instructions more; a miss, or a device, goes to a routine; the rest to a
+  fault in a reservation of 4 GB. Pages of 16 KB (the Pi 5's kernel) or 4 KB:
+  both good. The same work done in Tiger by this one and by the x86 one (gzip,
+  bzip2, AES, perl, python, pictures scaled, JPEG): the same sums (28 Dec).
   One G4: nohv.c stops the program at the second (PP_ONE_G4, settings.h).
   Built without PP_G4: its estimates (fres, frsqrte, vrefp, vrsqrtefp) are
   finer than a G4's, as Ptolemy's on Apple silicon; the interpreter must say
