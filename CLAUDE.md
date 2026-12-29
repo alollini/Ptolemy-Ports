@@ -20,6 +20,10 @@ round (the sections touched + one changelog line).
   is SSS's. No way round it.
 - No Apple, ATI or 3dfx file in the repository or in a release: no disk,
   ROM, driver or font. Test disks stay in the lab; work on copies.
+- Reference-Tiger (ORCHESTRE 008): made by ports/reference alone, never by
+  hand; a new making, a new number. Alex's folder of originals is only read;
+  only REFERENCES is written. MOTS.txt, his manifest, the disks: never here.
+  No thread fetches a file of Apple's, nor accepts a licence, for him.
 - Before touching a window: read "doc/UX guidelines.txt" in
   classic-mac-tools (draft 7 on 28 Dec). It is the one text for all the
   threads: referred to, never copied here (ORCHESTRE 006).

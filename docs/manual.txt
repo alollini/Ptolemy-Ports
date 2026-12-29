@@ -648,6 +648,11 @@ REFERENCE-TIGER (ORCHESTRE 008): ports/reference
     disk of the first half; after, only signatures, read one by one.
   A trap: a driver that nobody has loaded: in single-user mode start kextd,
     or the USB disk is not there.
+  Made twice: of 80,370 elements 82 differ, all written by Mac OS itself at
+    its starts (dates, settings, caches, a keychain). Seen in the lab on a
+    copy: the desktop in 43 s, the cleaner: nothing missing, damaged, old or
+    needless; GaiaBench 40 to the end but its animation, no fault; as a second
+    disk, only read, by Tiger: good.
   The three lists for 9.2.2: docs/classic-9.2.2.txt.
 "PREFS" BESIDE THE PROGRAM (ORCHESTRE 008, 5): it serves alone, its paths are
   read from its folder, and what lies in that folder is written without it.
@@ -710,6 +715,9 @@ cleaner/         the System Folder Cleaner, for Mac OS itself (section 8)
 sign-tag.sh, package/, icon/, lab/
                  each says what it does in its first lines
 The icon: the lighthouse the Ptolemies built at the port of Alexandria.
+reference/       Reference-Tiger, a start disk that can be given: tiger.py,
+                 copy.sh and settle.sh in the Mac, classic.list, pieces.py
+
 
 
 6. VERSIONS AND RELEASES
