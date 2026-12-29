@@ -167,9 +167,35 @@ jobs:
           path: out/*
           retention-days: 3
 
+  # Bot M4 (29 Dec 2026): Alex's own Mac mini M4 makes it, no wait for one of GitHub's Macs (self-hosted runner "bot-m4", a service
+  # of his session, installed once by Outils/bot_m4/installer.sh of alollini/espacelollini-gaia-voyage-dev). M4 off: the job waits.
   m4: # Ptolemy itself for Apple silicon, with our folders and disks: ports/m4/build.sh
     needs: number
     if: ${{ !inputs.sign }}
+    runs-on: [self-hosted, bot-m4]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer # Xcode without xcode-select (no sudo there)
+    steps:
+      - uses: actions/checkout@v7
+      - name: SDL 2.26.5
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.26.5/SDL2-2.26.5.dmg
+          echo "58961e409f7966dd418e100c4d4a13321ea5a40652cea4fbe56914f06132748d  /tmp/SDL2.dmg" | shasum -a 256 -c
+          hdiutil detach /tmp/sdl 2> /dev/null || true # left by a run that failed
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/sdl /tmp/SDL2.dmg
+          ditto /tmp/sdl/SDL2.framework /tmp/SDL2.framework
+          hdiutil detach /tmp/sdl
+      - name: Apple silicon
+        run: ports/m4/build.sh /tmp/SDL2.framework out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: m4
+          path: out/*
+          retention-days: 3
+
+  m4-again: # the same on GitHub's machine, as before 29 Dec, when the M4 did not succeed
+    needs: [number, m4]
+    if: ${{ !cancelled() && !inputs.sign && needs.number.result == 'success' && needs.m4.result != 'success' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -189,7 +215,7 @@ jobs:
           retention-days: 3
 
   release:
-    needs: [number, linux-windows, arm64, windows-start, macos, m4] # one that fails keeps no other from being published
+    needs: [number, linux-windows, arm64, windows-start, macos, m4, m4-again] # one that fails keeps no other from being published
     if: ${{ !cancelled() && needs.number.result == 'success' && inputs.publish && !inputs.sign && !inputs.m4 }}
     runs-on: ubuntu-24.04
     permissions:
@@ -209,7 +235,7 @@ jobs:
           ARM64: ${{ needs.arm64.result }}
           WINDOWS: ${{ needs.windows-start.result }}
           MACOS: ${{ needs.macos.result }}
-          M4: ${{ needs.m4.result }}
+          M4: ${{ (needs.m4.result == 'success' || needs.m4-again.result == 'success') && 'success' || 'failure' }}
         run: ports/publish.sh out
       - name: Answer the issues that this version is about
         if: ${{ needs.windows-start.result == 'success' }} # they speak of the Windows program

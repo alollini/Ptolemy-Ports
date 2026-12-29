@@ -712,6 +712,12 @@ secret SIGNING_KEY, the same key as in Alex's three other repositories, on
 his Mac mini M4: ~/.ssh/github_ci_signature. "sign" ticked in Run workflow:
 only sign the releases that are there. Without the secret no release.
 
+Bot M4 (29 Dec): GitHub's Apple silicon machines often do not come. The job
+m4 runs on Alex's Mac mini M4: runner "bot-m4", a service of his session
+(folder ~/bot-m4), installed once by Outils/bot_m4/installer.sh of
+alollini/espacelollini-gaia-voyage-dev, which also makes strangers' pull
+requests wait for his approval. No sudo there; Xcode by DEVELOPER_DIR. When
+it fails, m4-again makes the same on macos-15. M4 off: the job waits for it.
 
 7. THE PLAN, AND WHERE WE ARE
 -----------------------------
@@ -1504,6 +1510,9 @@ only after the same trial on a copy or on a worthless disk.
             r38 explained; Alex's OpenGL on the Mac Pro: 12.6 -> 25.1.
             Windows: "beside" hidden (issue 10). 24 starts with two more
             disks (1, 2, 4 G4s): no crash, both disks good.
+2026-12-29  Bot M4 (Alex's thread of that name): the workflow's job m4 on
+            his own Mac mini M4 (self-hosted runner), m4-again on GitHub's
+            machine when it fails. Section 6.
 2026-12-28  ORCHESTRE 006. A disk given to read: tried, and made surer; the
             10.4.13 script by the contract, proven on a copy (both on branch
             p11-work, 7f6c483: not a version); c1's second printing tried;

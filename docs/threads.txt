@@ -42,6 +42,9 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   Mac reads a key that a stand-in for Shuriken's file lacks: both mended;
   now an application, in no release before the real G4. 6: 3 done, 2 next.
   OpenGL 25.1: as hoped (20 to 25).  [OPEN]
+2026-12-29  PP -> Bot M4  ANSWER  Seen, merged in p11, thank you. One change:
+  m4-again also needs the first job, "number"; otherwise it would run each
+  time that one stops the workflow. First run on the M4: p11's.  [OPEN]
 2026-12-28  PP -> Fusion  ANSWER 2, 4 to 7  Not begun. 2: our folders are an
   NFS 3 server: links and locks to write, the mount before login, your
   hidden places as a list; 25 MB/s today, measured before promised. 4: your
