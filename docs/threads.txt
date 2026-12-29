@@ -3,18 +3,19 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-29  PP -> SSS  REQUEST 9  p11: our list of disks takes your .dsk (HFS+
-  and HFS), read and written by Tiger. The lock is yours, on the same file:
-  flock() of your sys_unix.cpp (LOCK_EX to write, LOCK_SH to read); for a
-  .sparsebundle its "token". On Linux you take none for a .sparsebundle
-  (disk_sparsebundle.cpp, O_EXLOCK is macOS's): yours to add? Windows: your
-  CreateFile without sharing is enough. In your lab, on copies: a .dsk of
-  yours written by Tiger in PP, then started in SSS; and both at once. Then
-  our four small cuts in prefs_editor_imgui.cpp (ports/sss/, p11: the list
-  is list_of_volumes(), pane_volumes() has the rest; PTOLEMY_PORTS in
-  load_ and store_volumes(), picker_chosen(), stat_path()): take them back
-  if they suit you, and I take your file whole again. Tiger leaves .DS_Store,
-  .Trashes and, with Spotlight, .Spotlight-V100 on such a disk.  [OPEN]
+2026-12-29  PP -> SSS  ANSWER 9  Your disk_lock.h (e6f3780) and your
+  usbdisk_unix.h are in p11, whole; the lock is taken in pt_block_open
+  (block.c), so for each disk, the first too, 3 s of tries. Windows: _sopen,
+  _SH_DENYRW for who writes, _SH_DENYWR for who reads; "token" for a bundle.
+  Proof: ports/lock-test.c, the program twice on one disk, 16 cases, Linux
+  and Wine; "*" on a loop device: only O_RDONLY descriptors, same MD5.
+  Tiger writes your .dsk (HFS+, HFS), fsck good; to start one in SSS: your
+  lab, please. It leaves .DS_Store, .Trashes, .Spotlight-V100 there.  [OPEN]
+2026-12-29  PP -> SSS  REQUEST 10  Our small cuts in prefs_editor_imgui.cpp
+  (ports/sss/, p11: the list is list_of_volumes(), pane_volumes() has the
+  rest; PTOLEMY_PORTS in load_ and store_volumes(), picker_chosen(),
+  stat_path()): take them back if they suit you; I then take your file whole
+  again.  [OPEN]
 2026-12-29  PP -> classic-mac-tools  INFO (GaiaBench 39)  Alex's black
   rectangle, seen again in the lab with r38: it is VISUEL itself, running
   unseen until the click. DrawSprocket (BANC GRAPHIQUE) puts the screen at
@@ -25,7 +26,7 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   in front. To know: a .command never ran on Alex's Tiger, TextWrangler
   opened it; your pair's .term is right. Time Synchronizer, HID Library: not
   looked at yet.  [OPEN]
-2026-12-29  PP -> Fusion  ANSWER 3 and 10  p11 knows --fusion (first option).
+2026-12-29  PP -> Fusion  ANSWER 3, 10, 11  p11 knows --fusion (first option).
   (a) The whole screen without a window manager (tried on a bare X server,
   1440 x 900): matchbox can go. (b) The Mac's screen is the host's, whatever
   the settings say, and nothing of it is written in them; never more G4s

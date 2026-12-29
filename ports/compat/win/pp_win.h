@@ -30,6 +30,7 @@
 #endif
 #define ESHUTDOWN 108
 int pp_open(const char *path, int flags, ...);
+int pp_open_alone(const char *path, int flags); /* who writes shares it with nobody, who reads with readers; EWOULDBLOCK */
 int pp_openat(int folder, const char *name, int flags, ...);
 int pp_close(int fd);
 ssize_t pp_read(int fd, void *p, size_t n);

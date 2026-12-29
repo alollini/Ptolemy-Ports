@@ -413,9 +413,9 @@ A real USB disk (p5; setting "usbdisk": its name or UUID, "*" before it:
   REQUEST 1): Tiger mounts it "read-only, journaled", files read right,
   every write answers "Read-only file system", and the device's MD5 is the
   same afterwards: not one byte. What holds it: block.c's "writable" (EROFS)
-  and a SCSI device said write-protected. SSS's opener still opens O_RDWR
-  first; p11: on Linux the engine reads through a descriptor of its own,
-  O_RDONLY (/proc/self/fd/N; elsewhere dup() as before).
+  and a SCSI device said write-protected; from p11 the program has no
+  descriptor that can write either: SSS's file of 29 Dec (r89-work) opens
+  the disk O_RDONLY | O_EXCL (macOS: authopen -o 0, tried on no Mac).
   A volume not ejected the last time (journal not finished): Mac OS X does
   not mount it when it may only read ("hfs: early journal init: volume on
   disk1 is read-only and journal is dirty. Can not mount volume."): no
@@ -441,17 +441,18 @@ The list of disks (p11; Alex, ORCHESTRE 007): settings "disk", "disk2" to
   the settings, at the end of the list; on the running Mac's window, a word
   (Cancel, Only read, Read and write), and it is on the desktop at once.
   Ejected in the Mac, the file is let go; dropped again, it comes back.
-  ONE EMULATOR AT A TIME: a lock on the image itself, SSS's own (flock();
-  its sys_unix.cpp, since its 0.1.20): alone for who writes, together for
-  who reads; a .sparsebundle by its "token", as Apple's tools. It ends with
-  the program, whatever its end. In use elsewhere: it is said, and the disk
-  comes by itself when it is free. The first disk too. Windows: SSS opens
-  its images for itself alone, the system refuses the second. Dadanobel's
-  own Ptolemy takes no lock: nothing excludes it.
+  ONE EMULATOR AT A TIME: a lock on the image itself: ports/sss/disk_lock.h,
+  whose home is SSS, copied whole: flock(), alone for who writes, together
+  for who reads; a .sparsebundle by its "token", as Apple's tools. It ends
+  with the program, whatever its end. In use elsewhere: it is said, and the
+  disk comes by itself when it is free. The first disk too. Windows has no
+  such lock: the file is opened without sharing it (pp_open_alone), as SSS
+  does. ports/lock-test.c: the 16 cases, Linux and Wine. Dadanobel's own
+  Ptolemy takes no lock: nothing excludes it.
   Seen in the lab (29 Dec): HFS+ journaled and HFS written by Tiger, both
   forks, accents; ejected; fsck good; a locked one: same MD5; a disk held by
   another program: refused, then in when freed; Windows' program, in Wine.
-  NOT tried: started in SSS after Tiger wrote (its lab: REQUEST 9).
+  NOT tried: started in SSS after Tiger wrote (its lab: ANSWER 9).
   Tiger's Spotlight writes .Spotlight-V100 on each disk that it may write:
   "10.4.13 alollini" turns it off.
 
@@ -1508,8 +1509,9 @@ only after the same trial on a copy or on a worthless disk.
             image; one pointer; the exit code and --fusion; 10.4.13 as an
             application, for 10.4.12 too; the black rectangle after Gaia
             r38 explained; Alex's OpenGL on the Mac Pro: 12.6 -> 25.1.
-            Windows: "beside" hidden (issue 10). 24 starts with two more
-            disks (1, 2, 4 G4s): no crash, both disks good.
+            Windows: "beside" hidden (issue 10). 36 starts with two more
+            disks (1, 2, 4 G4s): no crash, both disks good. Then SSS's
+            disk_lock.h and usbdisk_unix.h (its REQUEST 9, ANSWER 8), whole.
 2026-12-29  Bot M4 (Alex's thread of that name): the workflow's job m4 on
             his own Mac mini M4 (self-hosted runner), m4-again on GitHub's
             machine when it fails. Section 6.

@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
+#include <share.h>
 #include <process.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -100,6 +101,13 @@ int pp_open(const char *path, int flags, ...) {
     if (flags & O_DIRECTORY)
         return open_folder(path);
     return _open(path, flags | _O_BINARY, _S_IREAD | _S_IWRITE);
+}
+int pp_open_alone(const char *path, int flags) {
+    path += *path == '/' && path[1] && path[2] == ':';
+    const int fd = _sopen(path, flags | _O_BINARY, flags & _O_RDWR ? _SH_DENYRW : _SH_DENYWR, _S_IREAD | _S_IWRITE);
+    if (fd < 0 && errno == EACCES && _doserrno == ERROR_SHARING_VIOLATION)
+        errno = EWOULDBLOCK;
+    return fd;
 }
 int pp_openat(int dir, const char *name, int flags, ...) {
     char path[4 * MAX_PATH];

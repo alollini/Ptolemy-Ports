@@ -154,7 +154,7 @@ static int follow(void *)
 			std::lock_guard<std::mutex> g(choosing);
 			only_read = chosen[0] == '*';
 			looking = chosen.empty();
-			disk = looking || chosen == "none" ? NULL : usb_disk_new(chosen.c_str() + only_read);
+			disk = looking || chosen == "none" ? NULL : usb_disk_new(chosen.c_str() + only_read, only_read);
 		}
 		if (looking && disk && held < 0 && !is_there(disk->spec))
 			disk = NULL;				// unplugged: any other may come
