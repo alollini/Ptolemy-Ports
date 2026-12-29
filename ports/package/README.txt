@@ -32,6 +32,13 @@ SETTINGS
   or, on a Mac, Settings... in the program's menu. It is ShapeShiftShaver's
   and Basilisk II's.
 
+A FOLDER TO COPY
+  A file named "prefs" beside the program (on a Mac, beside the
+  application) serves alone: the settings are read from it and written in
+  it, and a disk or a folder that lies there too is written by its name
+  only. Copy the whole folder to another computer: it starts as it was.
+  Without that file nothing changes. To make one: copy the settings file.
+
 YOUR DISKS
   The settings have a list of them: the Mac starts from the first, the
   others are on its desktop. Add..., or drop them on that window: a disk

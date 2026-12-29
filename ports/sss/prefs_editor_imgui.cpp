@@ -1143,6 +1143,25 @@ std::vector<std::pair<int, int> > screen_sizes(int sw, int sh)
 }
 
 int screen_w = 1920, screen_h = 1080;	// this computer's screen (points)
+
+// "1024 x 768  (4:3)" (issue 19, r89): in full screen a size of another shape
+// than the screen's has black bands. Shapes within 1 %: 1152 x 870 is a 4:3;
+// here: say too that it is this screen's shape (widths go by 8 points)
+void size_text(char *t, size_t n, int w, int h, bool here)
+{
+	static const struct { int w, h; } shapes[] = { {5, 4}, {4, 3}, {3, 2}, {16, 10}, {16, 9}, {21, 9} };
+	char shape[16] = "";
+	for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]) && h > 0; i++)
+		if (abs(w * shapes[i].h - h * shapes[i].w) * 100 <= h * shapes[i].w)
+			snprintf(shape, sizeof(shape), "%d:%d", shapes[i].w, shapes[i].h);
+	here = here && abs(w - (int)((long long)h * screen_w / screen_h)) <= 8;
+	const char *mine = here ? "this screen's shape" : "";
+	if (*shape || here)
+		snprintf(t, n, "%d x %d  (%s%s%s)", w, h, shape, *shape && here ? ", " : "", mine);
+	else
+		snprintf(t, n, "%d x %d", w, h);
+}
+
 SDL_Window *own_window;					// the settings window: its frame is the Mac window's
 
 void pane_screen_sound(void)
@@ -1186,7 +1205,7 @@ void pane_screen_sound(void)
 	snprintf(room_text, sizeof(room_text), "Room available (%d x %d)", room_w, room_h);
 	snprintf(full_text, sizeof(full_text), "The whole screen (%d x %d%s)", full_w, full_h,
 	         full_h < room.sh ? ", doubled" : "");
-	snprintf(cur, sizeof(cur), "%d x %d", w, h);
+	size_text(cur, sizeof(cur), w, h, false);
 	ImGui::SetNextItemWidth(em(17));
 	if (ImGui::BeginCombo("##size", !found ? cur : full ? full_text : room_text, ImGuiComboFlags_HeightLargest)) {
 		menu_begin();
@@ -1194,8 +1213,8 @@ void pane_screen_sound(void)
 			full = false, w = h = 0, changed = true;
 		std::vector<std::pair<int, int> > v = screen_sizes(screen_w, screen_h);
 		for (size_t i = 0; i < v.size(); i++) {
-			char t[32];
-			snprintf(t, sizeof(t), "%d x %d", v[i].second, v[i].first);
+			char t[64];
+			size_text(t, sizeof(t), v[i].second, v[i].first, true);
 			if (menu_item(t, w == v[i].second && h == v[i].first))
 				w = v[i].second, h = v[i].first, changed = true;
 		}
@@ -1205,7 +1224,8 @@ void pane_screen_sound(void)
 		ImGui::EndCombo();
 	}
 	tip("Room available: the largest window this screen has room for (without taskbar, Dock or menu bar), found again at each start. "
-	    "Then sizes that fit this screen: Apple's, this screen's own shape, half of it. Any other size: type it in the boxes.");
+	    "Then sizes that fit this screen: Apple's, this screen's own shape, half of it. Any other size: type it in the boxes. "
+	    "In full screen, a size of another shape than this screen's (4:3 on a 16:9 screen) has black bands.");
 	// The boxes show the size found too; typed in, it is a size of its own,
 	// never larger than this computer's screen (seen when the box is left)
 	int bw = found && !changed ? (full ? full_w : room_w) : w, bh = found && !changed ? (full ? full_h : room_h) : h;

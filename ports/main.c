@@ -79,8 +79,33 @@ static const char FIRST[] =
         "ether slirp\n"
         "nosound false\n";
 
-static char folder[PATH_MAX], settings[PATH_MAX + 16];
+static char folder[PATH_MAX], settings[PATH_MAX + 16], own_place[PATH_MAX];
 
+/* A file "prefs" beside the program (on macOS, beside the application) serves alone, and its paths are read from its folder: a
+ * folder that can be copied to another computer, as /EMULATION/Ptolemy-Ports is (ORCHESTRE 008). What the program keeps for
+ * itself (nvram, log, the Tools' channel) stays in our own folder. */
+static void look_near(const char *base) {
+    char there[PATH_MAX], own[PATH_MAX + 16];
+#ifdef __APPLE__
+    snprintf(there, sizeof there, "%s../../..", base); /* Contents/Resources/ */
+#else
+    snprintf(there, sizeof there, "%s.", base);
+#endif
+#ifdef _WIN32
+    snprintf(own_place, sizeof own_place, "%s", base);
+#else
+    if (!realpath(there, own_place) || strlen(own_place) + 2 > sizeof own_place)
+        own_place[0] = 0;
+    else if (own_place[1])
+        strcat(own_place, "/");
+#endif
+    snprintf(own, sizeof own, "%sprefs", own_place);
+    if (own_place[0] && !access(own, F_OK))
+        snprintf(settings, sizeof settings, "%s", own);
+    else
+        own_place[0] = 0;
+}
+static int is_path(const char *name) { return !strncmp(name, "disk", 4) || !strcmp(name, "cdrom") || (!strncmp(name, "extfs", 5) && !strstr(name, "all")); }
 /* Our own folder and file: never Ptolemy's nor ShapeShiftShaver's. Windows: beside the program, as ShapeShiftShaver. */
 static void find_settings(const char *base) {
 #ifdef _WIN32
@@ -105,6 +130,7 @@ static void find_settings(const char *base) {
     chmod(folder, 0700); /* the Tools' channel is in it: the engine refuses a folder that others can open */
     snprintf(settings, sizeof settings, "%sprefs", folder);
 #endif
+    look_near(base);
 }
 #ifndef _WIN32
 static void clean(void) { /* the Tools' channels left by programs that were killed */
@@ -133,6 +159,12 @@ const char *pp_setting(const char *name, const char *otherwise) {
         if (!strncmp(line, name, n) && line[n] == ' ' && line[n + 1])
             snprintf(out, PATH_MAX, "%s", line + n + 1);
     }
+    const char *path = out + (*out == '*'); /* "*": only read */
+    if (own_place[0] && strcmp(out, otherwise) && *path && *path != '/' && !strchr(path, ':') && is_path(name)) {
+        const size_t k = strlen(own_place), r = path - out;
+        if (r + k + strlen(path) < PATH_MAX)
+            memmove(out + r + k, path, strlen(path) + 1), memcpy(out + r, own_place, k);
+    }
     if (f)
         fclose(f);
     return out;
@@ -143,7 +175,8 @@ static int yes(const char *name) { return !strcmp(pp_setting(name, "false"), "tr
 /* Writes one setting; the other lines, the user's own notes included, stay as they are. */
 void pp_set(const char *name, const char *value) {
     char line[PATH_MAX], *old = NULL;
-    size_t bytes = 0, n = strlen(name);
+    size_t bytes = 0, n = strlen(name), only_read = *value == '*';
+    const int inside = own_place[0] && is_path(name) && !strncmp(value + only_read, own_place, strlen(own_place));
     FILE *f = fopen(settings, "r");
     while (f && fgets(line, sizeof line, f)) {
         size_t k = strlen(line);
@@ -158,7 +191,7 @@ void pp_set(const char *name, const char *value) {
     if (f)
         fclose(f);
     if ((f = fopen(settings, "w"))) {
-        fprintf(f, "%s%s %s\n", old ? old : "", name, value);
+        fprintf(f, "%s%s %s%s\n", old ? old : "", name, inside && only_read ? "*" : "", inside ? value + only_read + strlen(own_place) : value);
         fclose(f);
     }
     free(old);

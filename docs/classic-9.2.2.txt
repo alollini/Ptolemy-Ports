@@ -1,0 +1,51 @@
+MAC OS 9.2.2 IN CLASSIC: THREE LISTS (ORCHESTRE 008, 6 PP 3)     29 Dec 2026
+==============================================================================
+Compared with nettoyeur/reference.h of classic-mac-tools (31b4aab), its column
+9.2.2. Read in Alex's folder, by ports/reference:
+  iso     Mac_OS_9.2.2_Unsupported_G4.iso, the System Folder of the CD: 44
+          extensions, the same as in MacOS_9.2.2.sit. No font, no Color
+          Picker, no QuickDraw 3D; Norton and USB Overdrive have been there.
+  whole   the same iso, its file MacOS9LivesMR.img (Apple Software Restore's
+          image, opened by Tiger's hdiutil): a whole 9.2.2, 2,236 files.
+  game    GameSprockets_1.7.5.smi_.bin
+Apple's pieces that both have: the same versions; the same data fork, to the
+byte, but for five (preferences, ATI's drivers); 25 differ in their resources.
+Reference-Tiger takes its Classic from "whole" alone, by a list.
+
+1. WHAT IS MISSING IN THE .SIT (37 of 73), AND WHERE IT IS
+  In "whole", at the reference's version:
+    AppleScript 1.8.3, Application Switcher 1.0, CarbonLib 1.6.1, Color
+    Picker 2.1.1, ColorSync Extension 3.0.4, ColorSync 3.0.3, Default
+    Calibrator 3.0.4, Desktop Printer Spooler and Desktop PrintMonitor 2.2.1,
+    DNSPlugin 1.1.3, Extensions Manager 4.0.8, Folder Actions 1.6, FontSync
+    Extension 2.0, Apple Photo Access 5.3.3, Heidelberg CMM 3.0.1,
+    HTMLRenderingLib 1.0.4, NetSprocketLib 1.7.1, Network Setup Extension
+    1.3.3, PrintMonitor 7.1.4, QuickDraw 3D, 3D IR, 3D Viewer and
+    QD3DCustomElements 1.6, QuickTime MPEG Extension and VR 6.0.2, Shared
+    Library Manager 2.0.2, SOMobjects 2.0.8, Type 1 Scaler 1.0.1.
+  Brought by Tiger itself, when Classic starts for the first time ("Update"):
+    Classic RAVE 1.8.1, InputSprocket Classic 1.9; and it brings four pieces
+    of "whole" to the reference: Apple Guide 2.5.3 -> 2.5.4, Apple Menu
+    Options 1.2 -> 1.2.2, Internet 1.0.3 -> 1.0.4, LaserWriter 8 and
+    PrintingLib 8.7.1 -> 8.7.3.
+  Nowhere in the folder:
+    Desktop Printer Menu 2.2.1 (Apple's Desktop Printing 2.2.1).
+
+2. WHAT IS OLDER THAN THE REFERENCE, AFTER THAT
+    SoundSprocketLib and SoundSprocket Filter: 1.0 in "whole"; reference
+    1.7.1. They should be in "game" (not opened: its Installer asks to
+    accept Apple's licence, Alex's to answer).
+
+3. WHAT EXISTS NEWER, TO BE PROVEN
+    In the folder: nothing newer than the reference.
+    In "whole" and without a reference for 9.2.2, left out of Reference-Tiger
+    (Tiger does this work, or nothing in Classic asks for it): Foreign File
+    Access, Audio CD Access and ISO 9660 File Access 5.3.3, LDAP Client
+    Library 1.0, LDAPPlugin, NBP Plugin and NSL UI Library 1.1.3, SLPPlugin
+    1.1.4, the five pieces of Security 2.4, UDF Volume Access 1.5.3, URL
+    Access 2.5, Keychain Access 2.4.2, Monitors 8.6.4, Mouse 8.1.1.
+    For Tiger, not Classic: Apple's Software Update still answers and offers
+    QuickTime 7.6.4 (7.5.5 here). Not taken: a file of Apple's comes from Alex.
+
+Left out because known.h calls them needless in Classic: OpenGLEngine and
+OpenGLRenderer (Tiger has its own), the drivers of cards, USB, FireWire.
