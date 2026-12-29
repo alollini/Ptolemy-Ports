@@ -3,8 +3,10 @@
  * names, and starts upstream's engine (firmware.c, whose main() the build renames) with the options they stand for.
  * Started with options of its own ("--rom ..."), it hands them to the engine as they are: tests, and a restart. */
 #include "cores.h"
+#include "disks.h"
 #include "block.h"
 #include "history.h"
+#include "machine.h"
 #include "nfs.h"
 #include "nvram.h"
 #include "settings.h"
@@ -52,6 +54,7 @@ static void m4_engine(void) {
 static const char FIRST[] =
         "# Ptolemy-Ports settings, one \"name value\" a line (the names of ShapeShiftShaver).\n"
         "# disk: a disk made by Ptolemy (the .sparsebundle folder) or a raw disk image; work on a copy.\n"
+        "# disk2 to disk8: more disks on the Mac's desktop, .dsk of ShapeShiftShaver and of Basilisk II too; \"*\" before the path: only read.\n"
         "# cdrom: a CD or DVD image, .iso or .cdr; bootcd true starts from it.\n"
         "# cpu: 750 (G3), 7400, 7447a or 7455 (G4).\n"
         "# screen: win/0/0 the room that a window has here, dga/0/0 full screen, or a size: win/1024/768.\n"
@@ -237,7 +240,8 @@ static void look_at_nvram(const char *file) {
 static char *present(const char *name) {
     char text[PATH_MAX + 500], *path = strdup(pp_setting(name, ""));
     const char *why = "";
-    int kind = path && *path ? pp_kind(path, &why) : PP_IS_DISK;
+    int kind = path && *path == '*' ? (why = "locked, in the settings: Mac OS X does not start from a disk that it may only read.", PP_IS_OTHER) :
+               path && *path ? pp_kind(path, &why) : PP_IS_DISK;
     if (kind == PP_IS_MISSING || kind == PP_IS_OTHER || kind == PP_IS_FOLDER) {
         snprintf(text, sizeof text, kind == PP_IS_MISSING ? "Not found, starting without it:\n%s" : "Not a disk, starting without it:\n%s\n\nThis is %s", path, why);
         say(text);
@@ -273,6 +277,9 @@ static void share(void) {
         char what[PATH_MAX + 40];
         struct stat st;
         mkdir(beside, 0700);
+#ifdef _WIN32 /* not for the user's hands (issue 10); elsewhere the settings' folder is hidden already */
+        pp_hide(beside);
+#endif
         snprintf(what, sizeof what, "%sWHAT IS THIS.txt", beside);
         FILE *f = stat(what, &st) ? fopen(what, "w") : NULL;
         if (f)
@@ -306,19 +313,32 @@ static int kind_of(const char *path, int quiet) {
     }
     return kind;
 }
-/* The startup disk is chosen already: another one takes its place on a yes only. */
-static int may_replace(const char *path) {
-    char now[PATH_MAX], text[2 * PATH_MAX + 200];
+/* A disk is given, on the program's icon or on the running Mac's window. The Mac has none to start from: this one. Else it is one more
+ * in the list, after a word: which it starts from is never changed without it. 0: Cancel, or nothing was changed. */
+static int give_disk(const char *path, int runs) {
+    char now[PATH_MAX], text[2 * PATH_MAX + 300];
     int answer = 0;
     snprintf(now, sizeof now, "%s", pp_setting("disk", ""));
     if (!*now || pp_kind(now, NULL) == PP_IS_OTHER)
-        return 1;
+        return pp_set("disk", path), 1;
     if (!strcmp(now, path))
-        return say("The Mac starts from this disk already."), 0;
-    snprintf(text, sizeof text, "Start from this disk?\n%s\n\nIt takes the place of this one, which stays as it is:\n%s", path, now);
-    const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Cancel"}, {0, 1, "Replace"}};
-    const SDL_MessageBoxData box = {0, NULL, "Ptolemy-Ports", text, 2, buttons, NULL};
-    return !SDL_ShowMessageBox(&box, &answer) && answer == 1;
+        return runs ? say("The Mac starts from this disk already."), 0 : 1;
+    if (runs && pp_disks_has(path))
+        return pp_disks_use(), say("The Mac has this disk already, in its list. If it was ejected, it comes back on the desktop now."), 0;
+    snprintf(text, sizeof text, "One more disk for the Mac, on its desktop%s:\n%s\n\nOne emulator at a time may have it. The Mac starts from:\n%s",
+             runs ? " now and at each start" : "", path, now);
+    const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}, {0, 2, runs ? "Only read" : "Start from it"},
+                                                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, runs ? "Read and write" : "Add"}};
+    const SDL_MessageBoxData box = {0, NULL, "Ptolemy-Ports", text, 3, buttons, NULL};
+    if (SDL_ShowMessageBox(&box, &answer) || answer < 1)
+        return 0;
+    if (!runs && answer == 2)
+        return pp_disks_first(path), 1;
+    if (!pp_disks_add(path, runs && answer == 2))
+        return say("Eight disks are in the list already: the settings, Ctrl and the comma, have it."), 0;
+    if (runs)
+        pp_disks_use();
+    return 1;
 }
 static void put_cd(const char *path, int (*insert)(const char *, int)) {
     int e = insert(path, 0);
@@ -335,6 +355,7 @@ void pp_session_settings(int (*insert)(const char *, int)) {
     if (cd && pp_settings_window(NULL, 1)) {
         const char *c = pp_setting("cdrom", "");
         share();
+        pp_disks_use();
         if (*c && strcmp(c, cd))
             put_cd(c, insert);
         setenv("PP_MODKEYS", pp_setting("modkeys", ""), 1); /* host_sdl.c */
@@ -343,7 +364,7 @@ void pp_session_settings(int (*insert)(const char *, int)) {
     free(cd);
 }
 /* Dropped on the window. A disk or a CD image: a machine that had none to start from starts again with it; a running one gets the CD in
- * its drive at once, and a disk at the next start. A folder becomes a volume. Another file: a copy goes to the guest's
+ * its drive, and the disk on its desktop, at once. A folder becomes a volume. Another file: a copy goes to the guest's
  * desktop. */
 int pp_dropped(const char *path, int (*insert)(const char *, int)) {
     int empty = bare, kind = kind_of(path, !empty);
@@ -375,12 +396,8 @@ int pp_dropped(const char *path, int (*insert)(const char *, int)) {
         put_cd(path, insert);
     else if (kind == PP_IS_CD)
         pp_set("cdrom", path);
-    else if (!may_replace(path))
+    else if (!give_disk(path, !empty))
         return 0;
-    else
-        pp_set("disk", path);
-    if (kind == PP_IS_DISK && !empty)
-        say("This disk will be used at the next start.");
     return again = empty;
 }
 
@@ -428,6 +445,8 @@ int main(int argc, char **argv) {
     if (!base)
         return 1;
     find_settings(base);
+    if (argc > 1 && !strcmp(argv[1], "--fusion")) /* Fusion-2005's session: host_sdl.c; also after a restart of the Mac */
+        setenv("PP_FUSION", "1", 1), argc--, argv++;
     if (argc > 1 && argv[1][0] == '-')
         return pt_engine_main(argc, argv);
     struct stat st;
@@ -440,11 +459,12 @@ int main(int argc, char **argv) {
     }
     int kind = argc > 1 ? kind_of(argv[1], 0) : PP_IS_OTHER; /* a disk dropped on the program's icon */
     if (kind == PP_IS_DISK || kind == PP_IS_CD) {
-        if (kind == PP_IS_DISK && strcmp(pp_setting("disk", ""), argv[1]) && !may_replace(argv[1]))
-            return 0;
-        pp_set(kind == PP_IS_DISK ? "disk" : "cdrom", argv[1]);
+        if (kind == PP_IS_CD)
+            pp_set("cdrom", argv[1]);
+        else if (!give_disk(argv[1], 0))
+            return PP_EXIT_STOPPED;
     } else if (!getenv("PP_NOGUI") && pp_settings_needed() && !pp_settings_window(NULL, 0))
-        return 0;
+        return PP_EXIT_STOPPED;
 #ifdef PP_M4
     if (!getenv("PP_NOGUI")) { /* SDL has shown the settings: the engine, in Cocoa, gets a program without it */
         static char me[PATH_MAX];
@@ -481,7 +501,12 @@ int main(int argc, char **argv) {
         snprintf(mode, sizeof mode, "%ux%u", w, h), setenv("PT_EDID_MODE", mode, 0);
     setenv("PP_MONITOR", pp_setting("monitor", "0"), 0); /* machine.c */
 #endif
-    setenv("PT_CPUS", PP_ONE_G4 ? "1" : pp_setting("cpus", "1"), anew || PP_ONE_G4);
+    int g4s = PP_ONE_G4 ? 1 : atoi(pp_setting("cpus", "1")), most = SDL_GetCPUCount() / 2;
+    char cpus[8]; /* the settings may come from a larger computer: each G4 has a processor here, and as many are left for the rest */
+    snprintf(cpus, sizeof cpus, "%d", g4s > most && most ? most : g4s);
+    if (atoi(cpus) != g4s)
+        fprintf(stderr, "processors: %s G4 and not %d: this computer has %d threads\n", cpus, g4s, 2 * most);
+    setenv("PT_CPUS", cpus, anew || PP_ONE_G4);
     setenv("PT_WEB", strcmp(pp_setting("webgate", "true"), "true") ? "0" : "1", anew); /* the secure web for Safari: web.c, upstream's own on Apple silicon */
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
     setenv("PP_CORES", pp_setting("cores", "auto"), anew); /* cores.c */
@@ -516,11 +541,17 @@ int main(int argc, char **argv) {
         ADD("--agent-socket"), ADD(tools), pp_tools_start(tools, yes("bootcd") || !*pp_setting("disk", "") || !strcmp(pp_setting("toolsdisc", "true"), "false") ? "" : tools_disc);
     share();
     pp_usb_start(pp_setting("usbdisk", ""));
+    pp_disks_start();
     ADD("--of"), ADD("auto-boot?=true");
     if (!strcmp(pp_setting("jit", "true"), "false") || !can_translate())
         ADD("--interpreter"); /* one instruction after the other: slow, to compare when something goes wrong */
     if (!disk || !cd || !cpu)
         return 1;
+    if (*disk && pp_block_busy(disk)) {
+        char text[PATH_MAX + 300];
+        snprintf(text, sizeof text, "The disk that the Mac starts from is %s\n\n%s", pp_busy, disk);
+        return say(text), PP_EXIT_STOPPED;
+    }
     bare = !*disk && !*cd;
     if (*disk)
         ADD("--disk"), ADD(disk);
@@ -543,6 +574,10 @@ int main(int argc, char **argv) {
     setenv("PP_NOGUI", "1", 1); /* when it starts itself again: here below, and for a Restart (machine.c) */
     setenv("PP_SETTINGS", "1", 1);
     int code = pt_engine_main(n, a);
+    /* For who starts this program and goes on when it ends (Fusion): 0, the Mac was shut down by its own menu; anything else, not. */
+    if (!code && pp_stopping())
+        code = PP_EXIT_STOPPED;
+    fprintf(stderr, "end: %s (exit code %d)\n", code == PP_EXIT_STOPPED ? "stopped from outside, not by the Mac" : code ? "not by the Mac's menu" : "the Mac was shut down by its menu", code);
     pp_threads_end();
     pp_alone_end();
     static char self[PATH_MAX];

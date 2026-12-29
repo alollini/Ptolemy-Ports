@@ -215,6 +215,7 @@ int pp_statvfs(const char *path, struct statvfs *v) {
     *v = (struct statvfs){4096, all.QuadPart / 4096, left.QuadPart / 4096, mine.QuadPart / 4096, 1000000, 1000000};
     return 0;
 }
+void pp_hide(const char *folder) { SetFileAttributesA(folder, FILE_ATTRIBUTE_HIDDEN); }
 int pp_flock(int fd, int how) {
     OVERLAPPED o = {0};
     DWORD f = (how & 2 ? LOCKFILE_EXCLUSIVE_LOCK : 0) | (how & 4 ? LOCKFILE_FAIL_IMMEDIATELY : 0);

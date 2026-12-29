@@ -4,6 +4,7 @@
 #include "radeon.h"
 /* pt_radeon_frame_acquire(), but the picture may be the guest's own memory: it can change while it is read. */
 int pp_picture(PtRadeon *d, PtRadeonFrame *f);
+#define PP_EXIT_STOPPED 97 /* the exit code of a session that the Mac did not end itself by its menu (that is 0) */
 void pp_keep_size(void); /* host_sdl.c: what was chosen in Mac OS X, for our settings window */
 /* host_sdl.c: the Mac plays something. The window's thread opens this computer's sound. */
 void pp_sound_wanted(uint64_t gap); /* the longest time, ns, that its sound went without service */

@@ -46,6 +46,7 @@ int pp_linkat(int from_folder, const char *from, int to_folder, const char *to, 
 int pp_rename(const char *from, const char *to); /* replaces the target, as POSIX does */
 int pp_link(const char *from, const char *to);
 int pp_flock(int fd, int how);
+void pp_hide(const char *folder); /* the Explorer does not show it */
 int pp_socket_flags(int fd); /* fcntl F_SETFL O_NONBLOCK */
 int pp_lstat(const char *path, struct stat *st);
 char *pp_realpath(const char *path, char *out);

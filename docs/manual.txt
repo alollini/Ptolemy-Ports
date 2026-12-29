@@ -427,15 +427,62 @@ A real USB disk (p5; setting "usbdisk": its name or UUID, "*" before it:
   AND write: for a disk of work, "*NAME" is written BEFORE it is plugged in.
   Not tried: a real USB disk, a whole disk with a partition map, macOS.
 
+The list of disks (p11; Alex, ORCHESTRE 007): settings "disk", "disk2" to
+  "disk8", "*" before the path: only read. The Mac starts from the first;
+  the others are on its desktop: .dsk of SSS and of Basilisk II (HFS+, HFS,
+  without a partition map too), any raw disk, a .sparsebundle. In the
+  settings, SSS's own list and buttons (its file, split by a few lines).
+  How: disks.c; machine.c gives each a USB disk of its own, on ports of the
+  root hub that upstream does not have (include/ohci.h: 12 instead of 5;
+  the Mac sees two more than it needs, for what comes during a session).
+  Why USB and not a second ATA disk: it comes and leaves while the Mac
+  runs, and the code was there. 43 MB/s written, in the lab.
+  A disk that is dropped is one more, never in the place of the first: on
+  the settings, at the end of the list; on the running Mac's window, a word
+  (Cancel, Only read, Read and write), and it is on the desktop at once.
+  Ejected in the Mac, the file is let go; dropped again, it comes back.
+  ONE EMULATOR AT A TIME: a lock on the image itself, SSS's own (flock();
+  its sys_unix.cpp, since its 0.1.20): alone for who writes, together for
+  who reads; a .sparsebundle by its "token", as Apple's tools. It ends with
+  the program, whatever its end. In use elsewhere: it is said, and the disk
+  comes by itself when it is free. The first disk too. Windows: SSS opens
+  its images for itself alone, the system refuses the second. Dadanobel's
+  own Ptolemy takes no lock: nothing excludes it.
+  Seen in the lab (29 Dec): HFS+ journaled and HFS written by Tiger, both
+  forks, accents; ejected; fsck good; a locked one: same MD5; a disk held by
+  another program: refused, then in when freed; Windows' program, in Wine.
+  NOT tried: started in SSS after Tiger wrote (its lab: REQUEST 9).
+  Tiger's Spotlight writes .Spotlight-V100 on each disk that it may write:
+  "10.4.13 alollini" turns it off.
+
+One pointer (p11; Alex, Photoshop 7): once the Mac has shown a pointer, this
+  computer's is never seen on its screen again. Until p10 it came back each
+  time that a program hides the Mac's: Photoshop, to draw its brushes, and
+  every text being typed.
+
+The end (p11, for Fusion): exit code 0: the Mac was shut down by its own
+  menu; 97: stopped from outside (the close box twice, a signal, the
+  settings closed), or not started; others: a fault. A Restart is no end:
+  the program starts itself again. log.txt says it, line "end:".
+
+--fusion (p11; Fusion's REQUEST 3 and 10): this computer is never seen. Our
+  window is the whole screen, with or without a window manager (X11:
+  override-redirect); the Mac's screen has this computer's size, whatever
+  the settings say (they travel with a clone), a monitor of its own for
+  each size, so that Tiger keeps what is chosen there; no pointer of ours;
+  Ctrl-Return and Ctrl-comma are the Mac's; the settings by Ctrl-Alt-comma.
+  It lasts through a Restart. Tried on a bare X server, 1440 x 900.
+  Everywhere: never more G4s than half of the computer's threads.
+
 "10.4.13 alollini" (ports/tiger/10.4.13-alollini.command; rewritten 28 Dec
   to ORCHESTRE 006's contract, on branch p11-work): everything installed in
   Tiger is ours (Coordination: only our lab has Tiger). The contract, in
   Alex's words: in a chimpanzee's hands it breaks nothing. How it is kept:
   - it knows where it is: in PP our disk says Ptolemy (ioreg -c IOMedia); a
-    real Mac gets only the update check off and the name; Fusion: to come
-    (our question in the mailbox, 28 Dec);
-  - it refuses before acting, in one sentence: not 10.4.11, not PowerPC,
-    less than 10 MB free, account unknown. No update of Apple's is needed
+    real Mac gets only the update check off and the name;
+  - it refuses before acting, in one sentence: not 10.4.11 nor the 10.4.12
+    of Shuriken (Alex's Tiger; ORCHESTRE 007), not PowerPC, less than 10 MB
+    free, account unknown. No update of Apple's is needed
     by today's pieces, so none is asked for;
   - a folder of its own, /Library/Application Support/10.4.13 alollini:
     note.txt ("what<tab>value", written BEFORE each change, once), state
@@ -468,6 +515,25 @@ A real USB disk (p5; setting "usbdisk": its name or UUID, "*" before it:
   does not look where it is; Put back sets sleep to 10 minutes, copies four
   preference files of installation day back, and SystemVersion.plist was
   rewritten in place). Nothing of Apple's nor of Shuriken's in it, ever.
+  29 Dec, WHY ALEX'S "ABOUT THIS MAC" STAYED AT 10.4.12: two causes, both
+  mended. a. p10's file never ran there: his log names, second by second,
+  the archive's opener, then TextWrangler, never Terminal, osascript nor the
+  password's box (90 %): a .command opens in the editor that takes such
+  files. So it is an application now, "10.4.13 alollini.app" (app.sh: a
+  bundle whose program is the script; it gets "-psn_..." as its argument;
+  no Dock icon, or it would jump for ever). b. It would have changed
+  nothing: without the key ProductUserVisibleVersion, About This Mac shows
+  ProductVersion, and p10's looked for the key. Shuriken's file was not
+  seen: a stand-in without the key, made on a copy, shows 10.4.12 with
+  p10's, 10.4.13 with this one. It adds the key, and Put back takes it
+  away, to the byte. A third case, the number written in About's own text
+  (AboutThisMac.strings without "%@"), is said, not changed.
+  An installation of p7 to p10 is taken over: what they kept is noted, and
+  can be put back, but for Energy Saver and the update check (not kept).
+  The whole way of the double click was tried on a copy where no password is
+  asked (/etc/authorization): install, restart, put back, restart: 81,404
+  files, nine differ, all rewritten by Tiger itself at each start.
+  In no release (ports/publish.sh) until the real G4 has said yes.
   Next piece, the Weather widget. Seen 28 Dec in the lab's Tiger, which has
   Shuriken: its widget is a later one of Apple's (2.0.8) whose
   weatherParser.js Wowfunhappy rewrote for HERE's service through a door of
@@ -584,8 +650,10 @@ nohv.c           "no virtual machine": short answers for the translator, the
 net.c, nfs.c     upstream's net_user.c + the shared folders; marks.h:
                  accents; companion.cpp: which "._" file matters;
                  alone.cpp: those whose file is gone (SSS's code)
-block.c          upstream's block.c + real disks, no room left, a pause
-usbdisk.cpp      the USB disk; history.c: the earlier states of the disk
+block.c          upstream's block.c + real disks, no room left, a pause,
+                 one emulator at a time
+usbdisk.cpp      the USB disk; history.c: the earlier states of the disk;
+                 disks.c: the disks of the list after the first
 web.c            the secure web for Safari; hote_web/: Plume's module, whole
 tools.c          Ptolemy Tools: folders at login, dropped files, clipboard,
                  their disc (PtolemyTools.dmg.gz) when the Mac has none
@@ -600,7 +668,8 @@ openbios-ppc     the machine's firmware, made by rom.sh from
                  firmware/openbios; since p7 it asks the disk every 20 us,
                  not every ms (without that: to the byte Ptolemy 1.0's);
                  since p8 with up to four G4s (four-cpus.patch)
-tiger/           "10.4.13 alollini": all that goes into Tiger (sections 4, 12)
+tiger/           "10.4.13 alollini": all that goes into Tiger (sections 4, 12);
+                 app.sh makes it an application
 cleaner/         the System Folder Cleaner, for Mac OS itself (section 8)
 *-test.c, smoke.sh, tests.sh, package.sh, windows.sh, publish.sh,
 sign-tag.sh, package/, icon/, lab/
@@ -629,12 +698,13 @@ named in the release and nothing else waits for it. A release is never
 replaced: next number. Older releases go, except those in
 docs/releases-keep.txt; tags stay.
 "m4" ticked: only the program for Apple silicon, kept 3 days. A release has
-five programs, and three zips for the emulated Mac: Tiger's settings, the
-System Folder Cleaner, Classic propre. The two cleaners move to
-classic-mac-tools (Coordination, 28 Dec: one .sit with an installer). Once
-they are published there and Alex has tried them: take ports/cleaner,
-ports/tiger/classic-propre.command and their lines of ports/publish.sh away,
-and put a link in the notes and in both readmes. Tiger's settings stay. A
+five programs, and two zips for the emulated Mac: the System Folder Cleaner,
+Classic propre (Tiger's settings: when a real G4 has tried them, section 4).
+A number that is out already stops the workflow at its first job, "number".
+The two cleaners move to classic-mac-tools (Coordination, 28 Dec: one .sit
+with an installer). Once they are published there and Alex has tried them:
+take ports/cleaner, ports/tiger/classic-propre.command and their lines of
+ports/publish.sh away, and put a link in the notes and in both readmes. A
 program that fails keeps no other back, its notes say so. The two newest
 releases stay on GitHub, and those named in docs/releases-keep.txt.
 The version's tag is signed, "Verified" on GitHub (ports/sign-tag.sh): the
@@ -1311,7 +1381,16 @@ fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
   /etc/X11/xorg.conf.d/99-v3d.conf.
 - Upstream's application also carries ATI's and 3dfx's Mac OS 9 drivers
   (its THIRD-PARTY.md says why). PP does not: Tiger does not need them.
-
+- A black rectangle of 640 x 480 and an empty menu bar in Classic, after
+  Gaia r38 (Alex's picture, 29 Dec; seen again in the lab at once): it is
+  the last trial, running unseen until the click. DrawSprocket had put the
+  screen at 640 x 480; Classic cuts the windows that are open then, and does
+  not give them their size back with the screen's. The visual alone fills
+  the screen. Not ours (95 %: no real G4 was asked): the program makes its
+  window again after each change of the screen (classic-mac-tools told).
+- Tiger's "head" has no -c (dd bs=N count=1); its Python 2.3 no plistlib.
+- Who had the processor, in log.txt ("works for"), says which programs a user
+  really opened: it told that a script never ran.
 
 10. GIVING BACK
 ---------------
@@ -1365,17 +1444,11 @@ only after the same trial on a copy or on a worthless disk.
 - Four processors: done with G4s (p8). A quad G5: not before Ptolemy 1.1
   (Alex). The slow end of Tiger with two G4s (p7, one in twenty): the
   waiting loops and the lock of section 4; 40 ends of 40 good since.
-- The workflow started with "publish" while main still holds a published
-  number (28 Dec, 13:14 UTC, p10 plus texts): everything is built, then
-  "a release with the same tag name already exists": nothing is replaced,
-  nothing is lost, but 15 minutes of machines for nothing. For p11: stop
-  at the first step, with that sentence.
 - Fusion's requests (28 Dec, its docs/threads.txt; order by ORCHESTRE 006:
-  3 and 2, then 4, 5, 6; 7 last). None begun; answered in our mailbox.
+  3 and 2, then 4, 5, 6; 7 last). 3 and 10 done (p11: --fusion, section 4).
   1  a real disk only read: section 4; Alex's trial on the Mac Pro waits.
   2  the host's "/" as one disk "Fusion", for work: nfs.c has no links, no
      locks, mounts at login only, 25 MB/s; a list of hidden places.
-  3  the host never seen: one setting (full screen, every key to Tiger).
   4  a door for host programs: a test picture first (Expose, the Dock).
   5  a second screen; Quartz Extreme and Core Image proven in the log.
   6  Mail, clock, zone, battery by the host; widgets, Weather first.
@@ -1425,6 +1498,12 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2026-12-29  p11 (ORCHESTRE 007): the list of disks, with one lock for each
+            image; one pointer; the exit code and --fusion; 10.4.13 as an
+            application, for 10.4.12 too; the black rectangle after Gaia
+            r38 explained; Alex's OpenGL on the Mac Pro: 12.6 -> 25.1.
+            Windows: "beside" hidden (issue 10). 24 starts with two more
+            disks (1, 2, 4 G4s): no crash, both disks good.
 2026-12-28  ORCHESTRE 006. A disk given to read: tried, and made surer; the
             10.4.13 script by the contract, proven on a copy (both on branch
             p11-work, 7f6c483: not a version); c1's second printing tried;
@@ -1507,6 +1586,10 @@ only after the same trial on a copy or on a worthless disk.
 14. ALEX'S FIGURES (kept at his wish)
 -------------------------------------
 XBENCH 1.3, IN TIGER
+Mac Pro 2013, Q4OS, p10, two G4s, his own Tiger (29 Dec 2026): OpenGL 25.11
+pictures a second without the mouse (p9 and before: 12.6); Quartz 54.0; User
+Interface 37.1; Memory 124.7; Thread 88.8; Disk 274.6; CPU 9.1 (floating
+point 3.23, FFT 6.05: no FMA3 in that Xeon).
 Mac Pro 2013, Q4OS, p2 (24 Dec 2026) / Mac mini G4 1.5 GHz, ATI 64 MB, the
 least that is usable / Power Mac 2x G5 2.7 GHz, GeForce 6800 Ultra, SSD:
 comfortable, the aim.

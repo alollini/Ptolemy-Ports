@@ -3,11 +3,13 @@
 #define PT_OHCI_H
 #include "dma.h"
 #include "hid.h"
+/* Ptolemy-Ports: the most that the root hub can have; upstream, 5. pt_ohci_init() gives it four, as before */
+#define PT_OHCI_PORTS 12
 typedef struct {
     PtRam ram;
-    PtUsbDevice device[5];
-    uint32_t reg[24], ports[5], done;
-    unsigned reset_ticks[5], done_delay, nports; /* nports: 4, or 5 once a camera is attached */
+    PtUsbDevice device[PT_OHCI_PORTS];
+    uint32_t reg[24], ports[PT_OHCI_PORTS], done;
+    unsigned reset_ticks[PT_OHCI_PORTS], done_delay, nports; /* nports: 4, or 5 once a camera is attached */
     int default_port, bus_master; /* board updates PCI command bit 2 */
     int quiet, waiting; /* quiet: see pt_ohci_quiet; waiting: a control or bulk transfer got no answer in this frame */
     void (*irq)(void *, int);

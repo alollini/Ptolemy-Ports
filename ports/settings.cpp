@@ -4,6 +4,7 @@
 #define PTOLEMY_PORTS 1
 #include "history.h"
 #include "room.h"
+#include "disks.h"
 #include "settings.h"
 #include "usbdisk.h"
 #include "version.h"
@@ -17,13 +18,35 @@ static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "fa
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
 	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"}, {"webgate", "true"}, {"toolsdisc", "true"},
-	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"cpus", "1"}, {"jit", "true"}, {"jitcounters", "false"}, {"settingsatstart", ""}};
+	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"cpus", "1"}, {"jit", "true"}, {"jitcounters", "false"}, {"settingsatstart", ""},
+	{"disk2", ""}, {"disk3", ""}, {"disk4", ""}, {"disk5", ""}, {"disk6", ""}, {"disk7", ""}, {"disk8", ""}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
 static std::map<std::string, std::string> now, saved;
-static const char *PrefsFindString(const char *name, int i = 0) { return i || now[name].empty() ? NULL : now[name].c_str(); }
+// "disk" is a list there: here disk, disk2 to disk8 (disks.h). The others are one
+static const char *PrefsFindString(const char *name, int i = 0)
+{
+	if (strcmp(name, "disk"))
+		return i || now[name].empty() ? NULL : now[name].c_str();
+	for (int k = 0; k < PP_DISKS; k++)
+		if (!now[pp_disk_name(k)].empty() && !i--)
+			return now[pp_disk_name(k)].c_str();
+	return NULL;
+}
 static void PrefsReplaceString(const char *name, const char *v, int = 0) { now[name] = v; }
-static void PrefsAddString(const char *name, const char *v) { now[name] = v; }
-static void PrefsRemoveItem(const char *name, int = 0) { now[name].clear(); }
+static void PrefsAddString(const char *name, const char *v)
+{
+	int k = 0;
+	while (!strcmp(name, "disk") && k < PP_DISKS - 1 && !now[pp_disk_name(k)].empty())
+		k++;
+	now[k ? pp_disk_name(k) : name] = v;
+}
+static void PrefsRemoveItem(const char *name, int = 0)
+{
+	int k = strcmp(name, "disk") ? 0 : PP_DISKS - 1;
+	while (k && now[pp_disk_name(k)].empty())
+		k--;
+	now[k ? pp_disk_name(k) : name].clear();
+}
 static bool PrefsFindBool(const char *name) { return now[name] == "true"; }
 static void PrefsReplaceBool(const char *name, bool v) { now[name] = v ? "true" : "false"; }
 static int PrefsFindInt32(const char *name)		// memory: bytes in the file, megabytes here
@@ -58,15 +81,20 @@ static std::string Problems(bool, bool *fatal, bool)
 	std::string p;
 	const char *why;
 	*fatal = false;
-	for (int i = -2; i < 8; i++) {
-		std::string v = now[i < 0 ? i + 2 ? "cdrom" : "disk" : all[FOLDERS + 2 * i][0]];
+	for (int i = -1 - PP_DISKS; i < 8; i++) {	// the disks, the CD, the folders
+		const bool first = i == -1 - PP_DISKS;
+		std::string v = now[i < -1 ? pp_disk_name(i + 1 + PP_DISKS) : i < 0 ? "cdrom" : all[FOLDERS + 2 * i][0]];
+		if (first && v[0] == '*')
+			*fatal = true, p += "Mac OS X does not start from a locked disk: " + v.substr(1) + "\n";
+		if (i < -1 && v[0] == '*')
+			v.erase(0, 1);
 		const int kind = v.empty() ? PP_IS_LOCKED : pp_kind(v.c_str(), &why);
 		if (kind == PP_IS_MISSING)
 			p += "Not found: " + v + "\n";
-		else if (kind != PP_IS_LOCKED && (i < 0 ? kind != PP_IS_DISK && kind != PP_IS_CD : kind != PP_IS_FOLDER)) {
-			*fatal |= i == -2;		// Mac OS X would offer to erase it
-			p += (i == -2 ? "Not a startup disk: " : i == -1 ? "Not the image of a CD: " : "Not a folder: ") + v + "\n" +
-				(i < 0 ? std::string("This is ") + why + "\n" : "");
+		else if (kind != PP_IS_LOCKED && (i < 0 ? kind != PP_IS_DISK && (i < -1 || kind != PP_IS_CD) : kind != PP_IS_FOLDER)) {
+			*fatal |= first;		// Mac OS X would offer to erase it
+			p += (first ? "Not a startup disk: " : i < -1 ? "Not a disk: " : i < 0 ? "Not the image of a CD: " : "Not a folder: ") + v + "\n" +
+				(i < 0 ? std::string("This is ") + (kind == PP_IS_CD ? "a CD: it goes in the drive, below the list." : why) + "\n" : "");
 		}
 	}
 	if (now["disk"].empty() && now["cdrom"].empty()) {
@@ -76,10 +104,25 @@ static std::string Problems(bool, bool *fatal, bool)
 	}
 	return p;
 }
+static bool never_a_disk(const char *) { return false; }	// it stays in the list, in red: what it is is said
 static std::string Notice(const std::string &p, bool, const char *then) { return p + then; }
 }
 namespace {
 void ptolemy_ports_dropped(const char *path);
+long long ptolemy_ports_size(const char *bundle)	// what a .sparsebundle can hold, by its own list
+{
+	char text[4096] = "";
+	FILE *f = fopen((std::string(bundle) + "/Info.plist").c_str(), "r");
+	if (f)
+		text[fread(text, 1, sizeof text - 1, f)] = 0, fclose(f);
+	const char *at = strstr(text, "<key>size</key>"), *n = at ? strstr(at, "<integer>") : NULL;
+	return n ? atoll(n + 9) : 0;
+}
+bool ptolemy_ports_disk(const char *path)
+{
+	const int kind = pp_kind(path, NULL);
+	return kind == PP_IS_DISK || kind == PP_IS_LOCKED;
+}
 void pane_of_disks(void);
 void pane_of_history(void);
 void pane_of_screen(void);
@@ -108,8 +151,8 @@ void text(const char *t)
 	ImGui::PopTextWrapPos();
 }
 // What is dropped on this window, and a new disk: to its own place, by what is in it (kind.c), or refused with the reason
-// (landed, refuse: sss/). What is chosen already, the startup disk or the CD, gives its place on a yes only.
-std::string another, its_place;
+// (landed, refuse: sss/). A disk is one more in the list, after the others: nothing gives its place. The CD does, on a yes only.
+std::string another;
 void ptolemy_ports_dropped(const char *path)
 {
 	const std::string p = path;
@@ -129,31 +172,35 @@ void ptolemy_ports_dropped(const char *path)
 		return place.empty() ? refuse(p, " is not shared: eight folders are already. Empty the line of one first.") : landed("Disks", place.c_str(), p, "Shared folder");
 	if (kind != PP_IS_DISK && kind != PP_IS_CD)
 		return refuse(p, (kind == PP_IS_OTHER ? " is " : " cannot be opened: ") + std::string(why));
-	place = kind == PP_IS_CD ? "cdrom" : "disk";
-	const std::string there = now[place];
+	if (kind == PP_IS_DISK) {
+		jump_tab = "Disks";
+		if (vols.size() >= PP_DISKS)
+			return refuse(p, " is not added: eight disks are in the list already. Remove one first; its file stays.");
+		return add_volume(p, 0);
+	}
+	const std::string there = now["cdrom"];
 	if (there.empty() || there == p || pp_kind(there.c_str(), NULL) == PP_IS_OTHER)
-		landed("Disks", place.c_str(), p, kind == PP_IS_CD ? "CD or DVD" : "Startup disk");
+		landed("Disks", "cdrom", p, "CD or DVD");
 	else if (another.empty())
-		another = p, its_place = place, jump_tab = "Disks";
+		another = p, jump_tab = "Disks";
 	else
-		refuse(p, " was dropped with another disk: one at a time.");
+		refuse(p, " was dropped with another CD: one at a time.");
 }
 void ask_for_the_place(void)
 {
 	if (another.empty() || !refused.empty())	// one dialog at a time
 		return;
-	const bool cd = its_place == "cdrom";
 	const ImVec2 room = ImGui::GetIO().DisplaySize;
 	if (!ImGui::IsPopupOpen("###another"))
 		ImGui::OpenPopup("###another");
 	ImGui::SetNextWindowPos(ImVec2(room.x * 0.5f, room.y * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	if (!ImGui::BeginPopupModal(cd ? "Another CD###another" : "Another startup disk###another", NULL,
+	if (!ImGui::BeginPopupModal("Another CD###another", NULL,
 			ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse))
 		return;
 	const float bw = em(6.5f), w = std::min(em(34), room.x * 0.8f);
 	ImGui::PushTextWrapPos(w);
-	ImGui::TextUnformatted((std::string(cd ? "Put this one in the drive at the start?\n" : "Start from this disk?\n") + another +
-		"\n\nIt takes the place of this one, which stays as it is:\n" + now[its_place]).c_str());
+	ImGui::TextUnformatted(("Put this one in the drive at the start?\n" + another +
+		"\n\nIt takes the place of this one, which stays as it is:\n" + now["cdrom"]).c_str());
 	ImGui::PopTextWrapPos();
 	ImGui::Spacing();
 	ImGui::SetCursorPosX(w - 2 * bw - ImGui::GetStyle().ItemSpacing.x);
@@ -163,7 +210,7 @@ void ask_for_the_place(void)
 		done |= ImGui::IsKeyPressed(k, false);
 	ImGui::SameLine();
 	if (ImGui::Button("Replace", ImVec2(bw, 0))) {
-		landed("Disks", its_place.c_str(), another, cd ? "CD or DVD" : "Startup disk");
+		landed("Disks", "cdrom", another, "CD or DVD");
 		done = true;
 	}
 	if (done) {
@@ -176,21 +223,11 @@ void pane_of_disks(void)
 {
 	ask_for_the_place();
 	ImGui::SeparatorText("Disks");
-	label("Startup disk:");
-	path_field("##disk", "disk", 0, "A disk made by Ptolemy (a .sparsebundle) or a raw disk image. Work on a copy.");
+	list_of_volumes("Disks Mac OS X sees: it starts from the first. The others are on its desktop.", 17, 2);
 	label("CD or DVD:");
 	path_field("##cdrom", "cdrom", 0, "The image of a CD or a DVD (.iso, .cdr), in the drive at the start");
 	label("");
 	check("Start from this CD", "bootcd", false, "To install Mac OS X");
-	label("");
-	if (ImGui::Button("New Disk..."))
-		picker_open("newdisk", "New disk", now["disk"], PICK_NEW_DISK);
-	tip("An empty disk, for an installation: Disk Utility, in the installer's Utilities menu, erases it first");
-	if (!now["newdisk"].empty()) {				// made: as if it were let go here
-		const std::string made = now["newdisk"];
-		field_set("newdisk", "");
-		ptolemy_ports_dropped(made.c_str());
-	}
 #ifndef _WIN32
 	static std::vector<std::string> usb;			// a disk may come while the window is there
 	static Uint32 looked;

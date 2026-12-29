@@ -32,13 +32,15 @@ SETTINGS
   or, on a Mac, Settings... in the program's menu. It is ShapeShiftShaver's
   and Basilisk II's.
 
-YOUR DISK
-  Choose it in the settings, or drop it on their window: a disk made by
-  Ptolemy (the folder whose name ends in .sparsebundle), a raw disk image,
-  or a CD or DVD image (.iso, .cdr). USE A COPY: it is written to.
-  What is dropped goes to its own place: startup disk, CD, shared folder.
-  Another startup disk replaces the one chosen on your yes only; what is
-  none of these is not taken, and the window says why.
+YOUR DISKS
+  The settings have a list of them: the Mac starts from the first, the
+  others are on its desktop. Add..., or drop them on that window: a disk
+  made by Ptolemy (the folder whose name ends in .sparsebundle), a raw disk
+  image, a .dsk of ShapeShiftShaver or of Basilisk II. USE A COPY: they are
+  written to; "Disk, locked": only read. On the running Mac's window too.
+  One emulator at a time has a disk: the second one says that it is in use.
+  A CD or DVD image (.iso, .cdr) goes in the drive, a folder is shared.
+  What is none of these is not taken, and the window says why.
 
 SHARED FOLDERS
   Up to eight folders of this computer, on the Mac's desktop with their

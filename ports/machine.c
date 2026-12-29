@@ -73,6 +73,8 @@ static PtBlock *pp_block_open(const char *path, int writable, PtEvent *done) {
 }
 static void pp_service(PtDevices *d, uint64_t now);
 #define pt_devices_service pp_service
+static int pp_devices_close(PtDevices *d);
+#define pt_devices_close pp_devices_close
 static int pp_nap(PtEvent *e, uint64_t seen, uint64_t ns);
 #define pt_event_wait pp_nap
 #ifndef PP_M4 /* its picture is always the card's */
@@ -411,11 +413,49 @@ uint8_t *pp_guest_ram(uint64_t *size) { /* nfs.c */
     return cpu0 ? cpu0->preg[0].host : NULL;
 }
 #undef pt_devices_service
-/* A second USB disk, for a state of the history: a real one may be there too, and upstream has one. On the port that it keeps
- * for a camera. */
-static PtUsbMsc pp_usb;
-static _Atomic(PtMedia *) pp_wanted;
-static PtMedia *pp_here;
+#undef pt_devices_close
+/* More USB disks than upstream's one, on ports of their own: slot 2, a state of the history or the Tools' disc, on the port that
+ * upstream keeps for a camera; slots 3 to 9, the other disks of the list (disks.c), on ports that it does not have. */
+void pp_block_hold(PtBlock *b, int on); /* block.c */
+int pp_block_writable(const PtBlock *b);
+static struct {
+    PtUsbMsc usb;
+    _Atomic(PtMedia *) wanted;
+    PtMedia *here;
+} pp_more[PP_MEDIA_SLOTS - 2];
+_Static_assert(PT_OHCI_PORTS >= PP_MEDIA_SLOTS + 2, "a port for each slot: ports/Makefile");
+static unsigned pp_ports = 5;
+void pp_media_room(int slots) { pp_ports = (unsigned)slots + 2; } /* usbdisk.h */
+static void pp_more_service(PtDevices *d, unsigned i) {
+    PtOhci *o = &d->usb;
+    const unsigned port = 4 + i;
+    PtScsi *s = &pp_more[i].usb.scsi;
+    PtBlock *old = NULL;
+    if (pt_usb_msc_service(&pp_more[i].usb))
+        d->service_requested = 1;
+    PtMedia *m = atomic_load(&pp_more[i].wanted);
+    if (!m || !pt_usb_msc_quiescent(&pp_more[i].usb) || pt_scsi_media(s, m->block, m->block && !pp_block_writable(m->block), &old))
+        return;
+    if (m->block)
+        pt_block_set_kick(m->block, &cpu0->irq);
+    o->device[port] = m->block ? pt_usb_msc_device(&pp_more[i].usb) : (PtUsbDevice){0};
+    o->ports[port] = 0x10100 | (m->block != NULL);
+    o->reset_ticks[port] = 0;
+    o->default_port = o->default_port == (int)port ? -1 : o->default_port;
+    o->reg[3] |= 0x40;
+    o->irq(o->opaque, !!(o->reg[4] & 0x80000000u && o->reg[3] & o->reg[4] & 0x7fffffffu));
+    media_release_later(pp_more[i].here);
+    pp_more[i].here = m;
+    atomic_store(&pp_more[i].wanted, NULL); /* last: the slot is free for pp_media() */
+    d->service_requested = 1;
+}
+static int pp_devices_close(PtDevices *d) { /* the machine has stopped: what it wrote is in the files, and they are let go */
+    for (unsigned i = 0; i < PP_MEDIA_SLOTS - 2; i++) {
+        media_release(atomic_exchange(&pp_more[i].wanted, NULL));
+        media_release(pp_more[i].here), pp_more[i].here = NULL;
+    }
+    return pt_devices_close(d);
+}
 static void pp_service(PtDevices *d, uint64_t now) {
     static int ready;
     static uint64_t line, last, gap; /* the longest time without us: more than a few ms, and the Mac's clock stands still */
@@ -437,40 +477,28 @@ static void pp_service(PtDevices *d, uint64_t now) {
         }
     }
     PtOhci *o = &d->usb;
-    PtBlock *old = NULL;
     if (!ready) {
-        ready = 1, pt_usb_msc_init(&pp_usb), pt_ohci_camera(o, &(PtUsbDevice){0});
+        ready = 1, pt_ohci_camera(o, &(PtUsbDevice){0});
+        for (o->nports = pp_ports, o->reg[18] += pp_ports - 5; pp_ports > 5; pp_ports--)
+            o->ports[pp_ports - 1] = 0x100;
+        for (unsigned i = 0; i < PP_MEDIA_SLOTS - 2; i++)
+            pt_usb_msc_init(&pp_more[i].usb);
 #ifndef PP_M4
         plain_known(cpu0); /* main() has told the processors of the memory alone, after the card was made */
 #endif
     }
-    if (pt_usb_msc_service(&pp_usb))
-        d->service_requested = 1;
-    PtMedia *m = atomic_load(&pp_wanted);
-    if (m && pt_usb_msc_quiescent(&pp_usb) && !pt_scsi_media(&pp_usb.scsi, m->block, 0, &old)) {
-        atomic_store(&pp_wanted, NULL);
-        if (m->block)
-            pt_block_set_kick(m->block, &cpu0->irq);
-        o->device[4] = m->block ? pt_usb_msc_device(&pp_usb) : (PtUsbDevice){0};
-        o->ports[4] = 0x10100 | (m->block != NULL);
-        o->reset_ticks[4] = 0;
-        o->default_port = o->default_port == 4 ? -1 : o->default_port;
-        o->reg[3] |= 0x40;
-        o->irq(o->opaque, !!(o->reg[4] & 0x80000000u && o->reg[3] & o->reg[4] & 0x7fffffffu));
-        media_release_later(pp_here);
-        pp_here = m;
-        d->service_requested = 1;
-    }
+    for (unsigned i = 0; i + 4 < o->nports; i++)
+        pp_more_service(d, i);
     pt_devices_service(d, now);
 }
 int pp_media(const char *path, int slot, int write) { /* usbdisk.h. Mac OS X offers to erase a disk that it cannot read */
-    if (slot == 2) {
+    if (slot >= 2) {
         PtMedia *m = calloc(1, sizeof *m), *none = NULL;
         if (!m || (path && !(m->block = pt_block_open(path, write, &wake_of[0])))) {
             free(m);
             return errno ? errno : EIO;
         }
-        if (atomic_compare_exchange_strong(&pp_wanted, &none, m))
+        if (atomic_compare_exchange_strong(&pp_more[slot - 2].wanted, &none, m))
             return 0;
         media_release(m);
         return EBUSY;
@@ -483,11 +511,12 @@ int pp_media(const char *path, int slot, int write) { /* usbdisk.h. Mac OS X off
     return e;
 }
 int pp_media_state(int slot) {
-    PtMedia *m = slot == 2 ? pp_here : media_now[slot];
-    PtScsi *s = slot == 2 ? &pp_usb.scsi : &peripherals.storage.scsi;
+    if (slot >= 2 && atomic_load(&pp_more[slot - 2].wanted))
+        return PP_MEDIA_THERE; /* on its way */
+    PtMedia *m = slot >= 2 ? pp_more[slot - 2].here : media_now[slot];
+    PtScsi *s = slot >= 2 ? &pp_more[slot - 2].usb.scsi : &peripherals.storage.scsi;
     return !m || !m->block ? PP_MEDIA_NONE : !s->present ? PP_MEDIA_EJECTED : PP_MEDIA_THERE;
 }
-void pp_block_hold(PtBlock *b, int on); /* block.c */
 void pp_disk_hold(int on) { /* history.h */
     static PtBlock *held;
     if (on)

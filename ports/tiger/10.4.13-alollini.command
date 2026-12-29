@@ -1,12 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# 10.4.13 alollini: Mac OS X 10.4.11 at its best in Ptolemy-Ports, and harmless on a real G4 or G5. Settings only: no file of
+# 10.4.13 alollini: Mac OS X 10.4.11, or the 10.4.12 of Shuriken, at its best in Ptolemy-Ports, and harmless on a real G4 or G5. Settings only: no file of
 # Apple's is carried; four small ones are changed, each set aside first.
-# Double-click it: Install, or Put back. By hand: sudo sh this-file on|off USER; without sudo: check USER, where.
+# It is the program of "10.4.13 alollini.app" (app.sh): double-click it: Install, or Put back. An application and no .command file, for
+# such a file opens in a text editor where the user has one that takes them (Alex's TextWrangler: p10's never ran there).
+# By hand: sudo sh this-file on|off USER; without sudo: check USER, where.
 #
 # THE CONTRACT (Alex, 28 Dec 2026: "in the hands of a chimpanzee it breaks nothing"; Coordination, ORCHESTRE 006):
 # 1. It knows where it is, and puts in only what serves there (an emulated Mac: the disk is named Ptolemy; else a real Mac).
-# 2. It refuses BEFORE it acts, in one sentence, and changes nothing: not 10.4.11, not a PowerPC, no room on the disk.
+# 2. It refuses BEFORE it acts, in one sentence, and changes nothing: not 10.4.11 nor 10.4.12, not a PowerPC, no room on the disk.
 # 3. Nothing is erased or overwritten: a file that is changed is first set aside and noted (place, size, fingerprint), the new
 #    one is written beside it, then renamed.
 # 4. Put back: each thing to ITS value of before, only what this changed, and only where it is still as this left it: what you
@@ -39,7 +41,7 @@ where() {
 # The sentence that refuses, if there is one: nothing has been touched yet.
 check() {
 	v=`sw_vers -productVersion`; free=`df -k / | awk 'NR == 2 { print int($4 / 1024) }'`
-	case $v in 10.4.11) ;; *) echo "Mac OS X 10.4.11 is needed; this one is $v. Nothing was changed."; return 1;; esac
+	case $v in 10.4.1[12]) ;; *) echo "Mac OS X 10.4.11 is needed, or the 10.4.12 of Shuriken; this one is $v. Nothing was changed."; return 1;; esac
 	[ "`uname -p`" = powerpc ] || { echo "A Mac with a PowerPC (G3, G4, G5) is needed; this one has another processor. Nothing was changed."; return 1; }
 	[ "$free" -ge 10 ] || { echo "The startup disk is full: $free MB free, 10 are needed. Nothing was changed."; return 1; }
 	id "$WHO" > /dev/null 2>&1 || { echo "No such account: \"$WHO\". Nothing was changed."; return 1; }
@@ -91,9 +93,39 @@ awake() { pmset -g disk | awk '$1 ~ /^(sleep|disksleep|displaysleep)$/ && $2 != 
 checks() { me defaults read com.apple.scheduler 2> /dev/null | awk '/com.apple.SoftwareUpdate/ { s = 1 } /date = 4001/ { o = 1 } END { exit !(s && !o) }'; }
 helper() { me osascript -e 'tell application "System Events" to get path of (every login item whose name contains "iTunesHelper")' 2> /dev/null; }
 hidden() { me defaults read loginwindow AutoLaunchedApplicationDictionary 2> /dev/null | perl -0ne 'while (/\{(.*?)\}/sg) { print $1 =~ /Hide = 1/ ? "true" : "false" if $1 =~ /iTunesHelper/ }'; }
-shown() { defaults read /System/Library/CoreServices/SystemVersion ProductUserVisibleVersion; }
-named() { perl -0pe 's/(ProductUserVisibleVersion<.key>\s*<string>)[^<]*/${1}'"$1"'/' $VERSION | put $VERSION; }
+# The name that About This Mac shows: ProductUserVisibleVersion; without that key, "(none)" here, it shows ProductVersion.
+shown() { defaults read ${1:-/System/Library/CoreServices/SystemVersion} ProductUserVisibleVersion 2> /dev/null || echo "(none)"; }
+named() {
+	f=$VERSION; [ "`dd if=$VERSION bs=6 count=1 2> /dev/null`" = bplist ] && plutil -convert xml1 -o "$KEPT/version.new" $VERSION > /dev/null && f="$KEPT/version.new"
+	N="$1" perl -0pe 'if ($ENV{N} eq "(none)") { s/\s*<key>ProductUserVisibleVersion<\/key>\s*<string>[^<]*<\/string>// }
+		elsif (!s/(<key>ProductUserVisibleVersion<\/key>\s*<string>)[^<]*/$1$ENV{N}/) {
+			s/(\s*)(<key>ProductVersion<\/key>)/$1<key>ProductUserVisibleVersion<\/key>$1<string>$ENV{N}<\/string>$1$2/ }' "$f" | put $VERSION
+	rm -f "$KEPT/version.new"
+}
+# A system whose About This Mac has the number written in its own text (no "%@"), and shows no key: in which languages.
+fixed() {
+	for f in /System/Library/CoreServices/loginwindow.app/Contents/Resources/*.lproj/AboutThisMac.strings; do
+		tr -d '\000' < "$f" | grep '"ABOUT_BOX_VERSION_FORMAT_STRING"' | grep -qv '%@' && basename "`dirname "$f"`" .lproj
+	done
+}
+# The versions p7 to p10 of this file kept whole files, and no note: what they say of before is noted, then they go.
+adopt() {
+	[ -f "$KEPT/pmset.txt" ] && [ -f "$KEPT/hostconfig" ] || return
+	s=`sed -n 's/^SPOTLIGHT=//p' "$KEPT/hostconfig" | tail -1`
+	keep adopted p10; keep "hostconfig SPOTLIGHT" "${s:-(none)}"; keep "file /etc/hostconfig" "`sum "$KEPT/hostconfig"`"; keep "spotlight index" 1
+	keep "file $VERSION" "`sum "$KEPT/SystemVersion.plist"`"; keep name "`shown "$KEPT/SystemVersion"`"; mine $VERSION
+	for p in com.apple.dock/mineffect com.apple.dock/launchanim com.apple.finder/AnimateWindowZoom com.apple.finder/ZoomRects .GlobalPreferences/NSWindowResizeTime; do
+		d=`dirname $p`; k=`basename $p`; v=`defaults read "$KEPT/user/$d" $k 2> /dev/null` || v="(none)"
+		[ $d = .GlobalPreferences ] && d=-g
+		keep "pref $d $k" "$v"
+	done
+	defaults read "$KEPT/user/loginwindow" AutoLaunchedApplicationDictionary 2> /dev/null |
+		perl -0ne 'while (/\{(.*?)\}/sg) { $e = $1; next if $e !~ /iTunesHelper/; print $e =~ /Hide = 1/ ? "true\n" : "false\n"; print "$1\n" if $e =~ /Path = "?([^";]*)/ }' > "$KEPT/helper"
+	[ -s "$KEPT/helper" ] && { keep "login hidden" "`sed -n 1p "$KEPT/helper"`"; keep "login path" "`sed -n 2p "$KEPT/helper"`"; }
+	rm -f "$KEPT/helper" "$KEPT/pmset.txt" "$KEPT/user/".[A-Z]*.plist "$KEPT/user/"*.plist; rmdir "$KEPT/user" 2> /dev/null
+}
 
+case $1 in -psn*) set --;; esac	# what a double click on an application gives it
 case $1 in
 where)	where;;
 check)	check;;
@@ -102,7 +134,7 @@ check)	check;;
 	case `cat "$STATE" 2> /dev/null` in on-going) cut=on;; off-going) cut=off;; *) cut=;; esac
 	osascript - "$0" "$USER" "`where`" "$cut" <<'END' > /dev/null 2>&1 &
 on run {us, who, place, cut}
-	set told to "10.4.13 alollini, for Mac OS X 10.4.11." & return & return
+	set told to "10.4.13 alollini, for Mac OS X 10.4.11 and for Shuriken's 10.4.12." & return & return
 	if place is "emulated" then
 		set told to told & "This Mac is an emulated one (Ptolemy, Ptolemy-Ports). Install: no Spotlight, no sleep, no update check, no slow window effects."
 	else
@@ -137,6 +169,7 @@ on)
 	[ "`cat "$STATE" 2> /dev/null`" = off-going ] && { sh "$0" off "$WHO" > /dev/null || exit 1; }	# a put back that was cut: ended first
 	st=`cat "$STATE" 2> /dev/null`		# installed already: its state is not even touched
 	[ "$st" = on ] || { mkdir -p "$KEPT" && echo on-going > "$STATE"; } || { echo "Nothing was changed: \"$KEPT\" cannot be written."; exit 1; }
+	adopt
 	place=`where`
 	if [ "$place" = emulated ]; then
 		# Spotlight reads each file that is written. Off: a sixth less work in the half minute after the start. Its index stays.
@@ -172,17 +205,20 @@ on)
 	if checks; then aside "$SCHEDULE" || stop; me softwareupdate --schedule off > /dev/null 2>&1; mine "$SCHEDULE"; count; fi
 	next
 	# The name, in About This Mac only: programs and installers read ProductVersion, which stays as it is.
-	[ "`shown`" != "$NAME" ] && { keep name "`shown`"; aside $VERSION || stop; named "$NAME"; count; }
+	[ "`shown`" != "$NAME" ] && { keep name "`shown`"; aside $VERSION || stop; named "$NAME"; mine $VERSION; count; }
 	next
 	[ "$st" = on ] || echo on > "$STATE"
 	[ $did = 0 ] && { echo "10.4.13 alollini is installed already: nothing was changed."; exit 0; }
 	[ "$place" = real ] && echo "A real Mac: Spotlight, sleep and the window effects are left as they are."
+	l=`fixed | tr '\n' ' '`
+	[ -n "$l" ] && echo "About This Mac has its version written in its own text in this system (${l% }): it goes on showing that one."
 	echo "Installed. Restart the Mac.";;
 off)
 	[ -d "$KEPT" ] || { echo "10.4.13 alollini is not here: nothing was changed."; exit 1; }
 	echo off-going > "$STATE"
+	adopt
 	if old=`was name`; then
-		if [ "`shown`" = "$NAME" ]; then named "$old"; elif [ "`shown`" != "$old" ]; then echo "The system's name: changed since, left as it is."; left=1; fi
+		if [ "`shown`" = "$NAME" ]; then back $VERSION || named "$old"; elif [ "`shown`" != "$old" ]; then echo "The system's name: changed since, left as it is."; left=1; fi
 	fi
 	next
 	back "$SCHEDULE" || { echo "The update check: changed since, left as it is."; left=1; }
@@ -214,6 +250,7 @@ off)
 	for f in /etc/hostconfig $VERSION $POWER "$SCHEDULE"; do
 		k="$KEPT/`basename "$f"`"; [ -f "$k" ] && [ -f "$f" ] && [ "`sum "$f"`" = "`was "file $f"`" ] && touch -r "$k" "$f"
 	done
+	was adopted > /dev/null && echo "Energy Saver and the update check stay as they are: the earlier version of this program did not keep what they were."
 	for f in /etc/hostconfig $VERSION $POWER "$SCHEDULE"; do rm -f "$f.alollini" "$KEPT/`basename "$f"`" "$KEPT/`basename "$f"`.new"; done
 	rm -f "$NOTE" "$NOTE.new" "$STATE"; rmdir "$KEPT" 2> /dev/null
 	if [ -n "$left" ]; then echo "The rest is as before. Restart the Mac."; else echo "As before. Restart the Mac."; fi;;

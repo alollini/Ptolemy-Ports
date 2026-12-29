@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Ptolemy-Ports: upstream's disks (src/block.c), whole and untouched, with three things more.
+/* Ptolemy-Ports: upstream's disks (src/block.c), whole and untouched, with four things more.
  *
  * A real disk of this computer, that usbdisk.cpp has opened and hands over as "/dev/fd/N". It can be written, is as long as its
  * device says, and usbdisk.cpp hears of each write, to have it on the disk itself two seconds later at most.
  *
  * No room left on this computer's disk. An error here would be a broken disk for the guest, and files lost. So the write waits,
  * the machine too, and the user is told (main.c); it goes on when there is room.
+ *
+ * An image is in one emulator at a time.
  *
  * A moment without any work, for the history. */
 #include "usbdisk.h"
@@ -15,6 +17,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifndef _WIN32
+#include <sys/file.h>
+#endif
 #ifdef __linux__
 #include <linux/fs.h>
 #include <sys/ioctl.h>
@@ -97,7 +102,81 @@ static int real_fstat(int fd, struct stat *s) {
 #define open(...) PP_OPEN(__VA_ARGS__, 0, 0)
 #define fstat real_fstat
 #endif
+#define pt_block_open upstreams_open
+#define pt_block_close upstreams_close
 #include "../src/block.c"
+#undef pt_block_open
+#undef pt_block_close
+/* A disk image is in one emulator at a time: two would each keep their own idea of what is in it, and damage it. The lock is
+ * ShapeShiftShaver's (its sys_unix.cpp: flock(), alone for who writes, together for who reads), on the same file; for a
+ * .sparsebundle on its "token", as Apple's own tools do. It ends with the program, whatever its end. A file system without
+ * locks: no lock. Windows refuses by itself what ShapeShiftShaver has opened, and the other way round. */
+#ifndef _WIN32
+static struct {
+    PtBlock *b;
+    int token;
+} held[16];
+static pthread_mutex_t held_lock = PTHREAD_MUTEX_INITIALIZER;
+static int alone(PtBlock *b, const char *path, int alone_in_it) {
+    int fd = b->fd, tries = 0;
+    if (b->band) {
+        char token[PATH_MAX + 8];
+        snprintf(token, sizeof token, "%s/token", path);
+        if ((fd = open(token, O_RDONLY | O_CLOEXEC, 0)) < 0)
+            return 0;
+        pthread_mutex_lock(&held_lock);
+        for (unsigned i = 0; i < sizeof held / sizeof *held; i++)
+            if (!held[i].b) {
+                held[i].b = b, held[i].token = fd;
+                break;
+            }
+        pthread_mutex_unlock(&held_lock);
+    }
+    while (flock(fd, (alone_in_it ? LOCK_EX : LOCK_SH) | LOCK_NB)) {
+        if (errno != EWOULDBLOCK)
+            return 0;
+        if (tries++ == 10) /* a second: the one that ends lets it go */
+            return EWOULDBLOCK;
+        usleep(100000);
+    }
+    return 0;
+}
+#endif
+int pt_block_close(PtBlock *b) {
+    int e = upstreams_close(b);
+#ifndef _WIN32
+    pthread_mutex_lock(&held_lock);
+    for (unsigned i = 0; b && i < sizeof held / sizeof *held; i++)
+        if (held[i].b == b)
+            close(held[i].token), held[i].b = NULL;
+    pthread_mutex_unlock(&held_lock);
+#endif
+    return e;
+}
+PtBlock *pt_block_open(const char *path, int writable, PtEvent *completion) {
+    PtBlock *b = upstreams_open(path, writable, completion);
+#ifndef _WIN32
+    if (b && strncmp(path, "/dev/", 5) && alone(b, path, writable == 1)) {
+        pt_block_close(b);
+        errno = EWOULDBLOCK;
+        return NULL;
+    }
+#endif
+    return b;
+}
+int pp_block_writable(const PtBlock *b) { return b->writable; }
+int pp_block_busy(const char *path) { /* disks.h */
+    PtEvent none = {0};
+    int busy = 0;
+#ifndef _WIN32
+    PtBlock *b = pt_block_open(path, 1, &none);
+    busy = !b && errno == EWOULDBLOCK;
+    pt_block_close(b);
+#else
+    (void)path, (void)none;
+#endif
+    return busy;
+}
 void pp_block_hold(PtBlock *b, int on) { /* history.c: the machine's requests wait, none is half done */
     if (!on) {
         pthread_mutex_unlock(&b->mutex);

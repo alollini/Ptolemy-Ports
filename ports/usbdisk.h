@@ -15,9 +15,12 @@ extern void (*pp_on_write)(void);     /* a real disk was written */
 extern int (*pp_on_full)(int tries);  /* no room here for the guest's disk: waits a little; 0: the program ends. -1: there is room again */
 void pp_pause(int on);                /* machine.c: the guest's time stands still */
 int pp_stopping(void);
-/* machine.c. A disk for the guest's USB (slots 1 and 2), NULL: it leaves; 0 or an errno, EINVAL: not a Mac OS disk. write: 1, or
+/* machine.c. A disk for the guest's USB, NULL: it leaves. Slot 1: a real one (usbdisk.cpp); 2: a state of the history, or the Tools'
+ * disc; 3 to 9: the other disks of the list (disks.c). 0 or an errno, EINVAL: not a Mac OS disk. write: 1, or
  * 2: what is written stays in memory. */
+enum { PP_MEDIA_SLOTS = 10 };
 int pp_media(const char *path, int slot, int write);
+void pp_media_room(int slots); /* before the machine starts: how many of these slots it has, 3 to 10 */
 enum { PP_MEDIA_NONE, PP_MEDIA_THERE, PP_MEDIA_EJECTED }; /* ejected: by the guest, whose device still holds it */
 int pp_media_state(int slot);
 #ifdef __cplusplus

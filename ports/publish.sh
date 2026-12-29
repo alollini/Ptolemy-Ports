@@ -19,12 +19,12 @@ add Windows "$WINDOWS" '*windows*.zip'
 add "Intel Macs" "$MACOS" '*macOS-intel.zip'
 add "Apple silicon Macs" "$M4" '*macOS-apple-silicon.zip'
 [ ${#FILES[@]} -gt 0 ] || { echo "nothing started: nothing to publish"; exit 1; }
-# for Tiger itself (Alex, 26 Dec): ports/tiger's settings, a double click in Tiger; the zip keeps its permission to run
-T=$(mktemp -d); install -m 755 ports/tiger/10.4.13-alollini.command "$T/10.4.13 alollini.command"
-install -m 755 ports/tiger/classic-propre.command "$T/Classic propre.command"
-(cd "$T" && zip -q -X "$OUT/Tiger-10.4.13-alollini.zip" "10.4.13 alollini.command" && zip -q -X "$OUT/Classic-propre.zip" "Classic propre.command")
+# "10.4.13 alollini" is in no release before Alex has tried it on a real G4 (ORCHESTRE 006, contract, 8). Then, here:
+#   sh ports/tiger/app.sh "$T" && (cd "$T" && zip -q -X -r "$OUT/Tiger-10.4.13-alollini.zip" "10.4.13 alollini.app"), and in FILES below
+T=$(mktemp -d); install -m 755 ports/tiger/classic-propre.command "$T/Classic propre.command"
+(cd "$T" && zip -q -X "$OUT/Classic-propre.zip" "Classic propre.command")
 cp ports/cleaner/System-Folder-Cleaner.zip "$OUT/" # the cleaners (Alex, 28 Dec): this one, in English and French, is also ShapeShiftShaver's
-FILES+=("$OUT/Tiger-10.4.13-alollini.zip" "$OUT/System-Folder-Cleaner.zip" "$OUT/Classic-propre.zip")
+FILES+=("$OUT/System-Folder-Cleaner.zip" "$OUT/Classic-propre.zip")
 ls -l "${FILES[@]}"
 # GitHub refuses (403) a release on a commit that is no longer the last one when the workflow changed since
 HEAD=$(git ls-remote origin refs/heads/main | cut -f1)

@@ -16,12 +16,16 @@ round (the sections touched + one changelog line).
   pull request in anyone's repository without Alex's yes to the text.
 - Our program has its own name, icon and settings; never touch Ptolemy's
   folders (~/Library/Application Support/Ptolemy) nor SSS's.
+- A disk is opened by one emulator at a time: the lock of ports/block.c, which
+  is SSS's. No way round it.
 - No Apple, ATI or 3dfx file in the repository or in a release: no disk,
   ROM, driver or font. Test disks stay in the lab; work on copies.
 - Before touching a window: read "doc/UX guidelines.txt" in
   classic-mac-tools (draft 7 on 28 Dec). It is the one text for all the
   threads: referred to, never copied here (ORCHESTRE 006).
 - Everything installed in Tiger is ours: "10.4.13 alollini", ports/tiger.
+  An application (ports/tiger/app.sh), never a .command: TextWrangler took
+  it on Alex's Tiger. In no release before his trial on a real G4.
   Its contract and its proof: manual, section 4. It breaks nothing in
   anyone's hands; proven on a COPY of the lab's disk (install, put back,
   compare the whole disk) before any release, then by Alex on a real G4

@@ -43,6 +43,9 @@ static SDL_Rect shown; /* where the guest's picture is, in the window's points *
 static unsigned buttons;
 static double mouse_u, mouse_v; /* the mouse over the guest's picture, 0 to 1, as last sent, and when */
 static Uint32 mouse_at;
+/* --fusion (main.c): this computer is never seen. Our window is its whole screen, with or without a window manager; the Mac's screen
+ * has its size; every key and corner is the Mac's, Ctrl-Return and Ctrl-comma too, but Ctrl-Alt-comma for the settings. */
+static int fusion;
 static int seen_pointer; /* the guest has shown a pointer: a system runs */
 static int edges_cut = 1; /* see learn_edges(); 1 as in 10.4.11, the likeliest guest */
 static void send_mouse(int x, int y, int wheel, int pan);
@@ -210,6 +213,14 @@ static int choose_size(int *w, int *h) {
     if (given && sscanf(given, "%dx%d", w, h) == 2) /* by the lab */
         return 0;
     char v[48];
+    if (fusion) { /* the settings came from another computer, perhaps: they are not read, nor written. A monitor for each size */
+        SDL_Rect r = pp_largest_screen();
+        *w = r.w, *h = r.h;
+        snprintf(v, sizeof v, "%d/%d/%d", 1 << 24 | r.w << 12 | r.h, r.w, r.h), setenv("PP_MONITOR", v, 1);
+        snprintf(v, sizeof v, "%dx%d", r.w, r.h), setenv("PT_EDID_MODE", v, 1);
+        fprintf(stderr, "window: fusion: the Mac's screen is this computer's, %s\n", v);
+        return 1;
+    }
     int full = pp_screen_size(setting, win, w, h), n = 0, was_w = 0, was_h = 0;
 #ifdef __linux__
     snprintf(v, sizeof v, "/%d/%d", *w, *h);
@@ -240,7 +251,7 @@ static Uint32 size_since;
 void pp_keep_size(void) {
     char v[32], *given = getenv("PT_EDID_MODE");
     snprintf(v, sizeof v, "%ux%u", stays_w, stays_h);
-    if (stays_w && given)
+    if (stays_w && given && !fusion)
         pp_set("macsize", strcmp(v, given) ? v : "");
 }
 /* Draws the newest frame, only the rows that changed: what is on the screen is kept (seen) to compare the next one with.
@@ -290,9 +301,9 @@ static void present(int again) {
                     y0 = y0 < y1 ? SDL_min(y0, top) : top, y1 = SDL_max(y1, end);
             }
         } else if (tex_w != f.width || tex_h != f.height) {
-            if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN))
+            if (!fusion && !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN))
                 pp_keep_shape(win, (int)f.width, (int)f.height);
-            if (tex_w && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
+            if (!fusion && tex_w && !(SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)))
                 fit_screen((int)f.width, (int)f.height);
             if (tex)
                 SDL_DestroyTexture(tex);
@@ -356,7 +367,9 @@ static void present(int again) {
         }
         pthread_mutex_unlock(&c->lock);
         seen_pointer |= visible;
-        SDL_ShowCursor(visible ? SDL_DISABLE : SDL_ENABLE); /* one pointer: the guest's as soon as it has one */
+        /* One pointer: once the guest has shown one, never this computer's again. A program that hides the guest's draws its own (the
+         * brushes of Photoshop), or wants none (a text being typed, a full screen). */
+        SDL_ShowCursor(seen_pointer || fusion ? SDL_DISABLE : SDL_ENABLE);
         PtRadeonFrame old = held;
         held = f, f = old;
     }
@@ -539,6 +552,10 @@ static void full_screen(int full) {
     if (!full)
         pp_mac_edges(win, 1);
 #endif
+    if (fusion) {
+        SDL_SetWindowKeyboardGrab(win, full ? SDL_TRUE : SDL_FALSE);
+        return;
+    }
     if (full)
         pp_keep_shape(win, 0, 0);
     SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -566,14 +583,14 @@ static Uint32 window_changed; /* when */
 static int before_w, before_h;  /* the window's size, before it went to the taskbar */
 static void event(const SDL_Event *e, int *again) {
     int x, y;
-    if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_COMMA && e->key.keysym.mod & KMOD_CTRL) { /* as ShapeShiftShaver */
+    if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_COMMA && e->key.keysym.mod & KMOD_CTRL && (!fusion || e->key.keysym.mod & KMOD_ALT)) { /* as ShapeShiftShaver */
         settings(again);
         return;
     }
     switch (e->type) {
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
-        if (e->key.keysym.scancode == SDL_SCANCODE_RETURN && e->key.keysym.mod & KMOD_CTRL) { /* as ShapeShiftShaver */
+        if (e->key.keysym.scancode == SDL_SCANCODE_RETURN && e->key.keysym.mod & KMOD_CTRL && !fusion) { /* as ShapeShiftShaver */
             if (e->type == SDL_KEYDOWN && !e->key.repeat)
                 full_screen(!(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN));
         } else if (!e->key.repeat) /* the guest repeats keys itself */
@@ -713,6 +730,9 @@ int pt_stand_window_main(PtStandWindow *w) {
     SDL_SetHint(SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED, "0");
     SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+    fusion = getenv("PP_FUSION") != NULL;
+    if (fusion)
+        SDL_SetHint(SDL_HINT_X11_FORCE_OVERRIDE_REDIRECT, "1"); /* no window manager is asked, nor needed */
     find_modkeys();
 #ifdef __linux__
     SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
@@ -733,7 +753,7 @@ int pt_stand_window_main(PtStandWindow *w) {
     const char *name = getenv("PT_MACHINE_NAME");
     snprintf(own_title, sizeof own_title, "%s", name && *name ? name : "Ptolemy-Ports " PP_VERSION);
     const char *card = getenv("PP_CARD");
-    const Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_HIDDEN;
+    const Uint32 flags = (fusion ? SDL_WINDOW_BORDERLESS : SDL_WINDOW_RESIZABLE) | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_HIDDEN;
     if (card ? !strcmp(card, "radeon") : !strcmp(pp_setting("gfxaccel", "false"), "true"))
         win = pp_gl_open(own_title, width, height, flags);
     pp_card_draws = by_card = win != NULL;
@@ -753,8 +773,15 @@ int pt_stand_window_main(PtStandWindow *w) {
     fprintf(stderr, "window: SDL %s, %s, drawn by %s; modkeys %s\n", SDL_GetRevision(), SDL_GetCurrentVideoDriver(),
             info.name, modkeys);
     int full = choose_size(&width, &height);
-    fit_screen(width, height); /* before it is seen: with its title in reach, whole beside the taskbar (issue 3) */
+    if (fusion) {
+        SDL_Rect r = {0, 0, width, height};
+        SDL_GetDisplayBounds(0, &r);
+        SDL_SetWindowPosition(win, r.x, r.y), SDL_SetWindowSize(win, r.w, r.h);
+    } else
+        fit_screen(width, height); /* before it is seen: with its title in reach, whole beside the taskbar (issue 3) */
     SDL_ShowWindow(win);
+    if (fusion)
+        SDL_SetWindowInputFocus(win);
     if (full)
         full_screen(1);
     SDL_AddEventWatch(uncovered, NULL);

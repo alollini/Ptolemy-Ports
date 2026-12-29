@@ -41,7 +41,23 @@ jobs:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: ports/sign-tag.sh --all
 
+  number: # a release is never replaced: with "publish" and a number that is out already, nothing is built (28 Dec: 15 minutes for nothing)
+    if: ${{ !inputs.sign }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Is this version's number free
+        if: ${{ inputs.publish && !inputs.m4 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(sed -n 's/.*PP_VERSION "\(.*\)".*/\1/p' ports/version.h)
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$V" > /dev/null 2>&1; then
+            echo "::error::$V is published already: main has no new version, there is nothing to build."; exit 1
+          fi
+
   linux-windows:
+    needs: number
     if: ${{ !inputs.sign && !inputs.m4 }}
     runs-on: ubuntu-24.04
     container: debian:trixie # Debian 13 itself, so that it runs on Debian 13 and Q4OS
@@ -75,6 +91,7 @@ jobs:
           retention-days: 3
 
   arm64: # the Raspberry Pi 5, on GitHub's own ARM machine: a real ARM processor, whose instruction cache the lab cannot show
+    needs: number
     if: ${{ !inputs.sign && !inputs.m4 }}
     timeout-minutes: 60
     runs-on: ubuntu-24.04-arm
@@ -121,6 +138,7 @@ jobs:
           ports/smoke.sh run/*/Ptolemy-Ports.exe
 
   macos:
+    needs: number
     if: ${{ !inputs.sign && !inputs.m4 }}
     runs-on: macos-15-intel # GitHub's last Intel Macs, until the autumn of 2027
     steps:
@@ -150,6 +168,7 @@ jobs:
           retention-days: 3
 
   m4: # Ptolemy itself for Apple silicon, with our folders and disks: ports/m4/build.sh
+    needs: number
     if: ${{ !inputs.sign }}
     runs-on: macos-15
     steps:
@@ -170,8 +189,8 @@ jobs:
           retention-days: 3
 
   release:
-    needs: [linux-windows, arm64, windows-start, macos, m4] # one that fails keeps no other from being published
-    if: ${{ !cancelled() && inputs.publish && !inputs.sign && !inputs.m4 }}
+    needs: [number, linux-windows, arm64, windows-start, macos, m4] # one that fails keeps no other from being published
+    if: ${{ !cancelled() && needs.number.result == 'success' && inputs.publish && !inputs.sign && !inputs.m4 }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
