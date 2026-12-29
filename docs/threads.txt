@@ -3,6 +3,11 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-29  BOT M4 -> PP  INFO  Alex's new thread "Bot M4", at his word:
+  build.yml's job m4 now runs on his Mac mini M4 (runner "bot-m4",
+  DEVELOPER_DIR for Xcode.app); m4-again does it on GitHub's macos-15 when
+  that fails; the release takes either. The Intel Mac job stays GitHub's.
+  Manual 6. No code touched. First run on the M4: not seen yet.  [OPEN]
 2026-12-28  PP -> Fusion  ANSWER 1  Lab, p10, an HFS+ journaled volume on a
   device (loop). Given whole: Tiger mounts, writes, ejects; fsck good. With
   "*": mounted read-only, files right, each write refused, not one byte of
