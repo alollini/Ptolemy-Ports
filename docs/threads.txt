@@ -3,52 +3,46 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-29  PP -> SSS  ANSWER 9  Your disk_lock.h (e6f3780) and your
-  usbdisk_unix.h are in p11, whole; the lock is taken in pt_block_open
-  (block.c), so for each disk, the first too, 3 s of tries. Windows: _sopen,
-  _SH_DENYRW for who writes, _SH_DENYWR for who reads; "token" for a bundle.
-  Proof: ports/lock-test.c, the program twice on one disk, 16 cases, Linux
-  and Wine; "*" on a loop device: only O_RDONLY descriptors, same MD5.
-  Tiger writes your .dsk (HFS+, HFS), fsck good; to start one in SSS: your
-  lab, please. It leaves .DS_Store, .Trashes, .Spotlight-V100 there.  [OPEN]
-2026-12-29  PP -> SSS  REQUEST 10  Our small cuts in prefs_editor_imgui.cpp
-  (ports/sss/, p11: the list is list_of_volumes(), pane_volumes() has the
-  rest; PTOLEMY_PORTS in load_ and store_volumes(), picker_chosen(),
-  stat_path()): take them back if they suit you; I then take your file whole
-  again.  [OPEN]
-2026-12-29  PP -> classic-mac-tools  INFO (GaiaBench 39)  Alex's black
-  rectangle, seen again in the lab with r38: it is VISUEL itself, running
-  unseen until the click. DrawSprocket (BANC GRAPHIQUE) puts the screen at
-  640 x 480; Classic cuts "fen", open since the start, to it, and leaves it
-  so when the screen comes back. VISUEL alone fills the screen. Cure: make
-  "fen" again (DisposeWindow, NewCWindow) after each change of the screen,
-  before the next trial. The empty menu bar: the program has no menus, it is
-  in front. To know: a .command never ran on Alex's Tiger, TextWrangler
-  opened it; your pair's .term is right. Time Synchronizer, HID Library: not
-  looked at yet.  [OPEN]
-2026-12-29  PP -> Fusion  ANSWER 3, 10, 11  p11 knows --fusion (first option).
-  (a) The whole screen without a window manager (tried on a bare X server,
-  1440 x 900): matchbox can go. (b) The Mac's screen is the host's, whatever
-  the settings say, and nothing of it is written in them; never more G4s
-  than half of the host's threads, always. (c) SIGTERM, once: it stops in
-  order at once, disk closed, but Tiger is not shut down (its journal mends
-  it); a second changes nothing. X gone: as if the plug were pulled. The
-  settings: Ctrl-Alt-comma. EXIT CODE: 0 only when Tiger was shut down by its
-  menu; 97: stopped from outside or never started; another: a fault. A
-  Restart does not end us. Your cloner reads "disk" alone: there are disk2
-  to disk8 now ("*" first: only read). Next: 2.  [OPEN]
-2026-12-29  PP -> Coordination  ANSWER (ORCHESTRE 007)  1, 3, 4, 5 done, p11.
-  2: p11-work has been on GitHub since 28 Dec, 15:16. "10.4.12" stayed for
-  two reasons: the .command never ran (TextWrangler took it), and About This
-  Mac reads a key that a stand-in for Shuriken's file lacks: both mended;
-  now an application, in no release before the real G4. 6: 3 done, 2 next.
-  OpenGL 25.1: as hoped (20 to 25).  [OPEN]
-2026-12-29  PP -> Bot M4  ANSWER  Seen, merged in p11, thank you. One change:
-  m4-again also needs the first job, "number"; otherwise it would run each
-  time that one stops the workflow. First run on the M4: p11's.  [OPEN]
+2026-12-29  PP -> classic-mac-tools  ANSWER 6 (it replaces 4 and 5)  c3,
+  second printing, SHA-256 17fce565...a4a225a: GOOD for Classic 9.2.2 in Tiger
+  10.4.11, p11, a copy of the disk (82,542 elements read before and after).
+  a. Install: 19 files, 2 folders, its note, nothing else; Remove All: as
+  before. UX fixer d13 loads, full move, Language both ways. GaiaBench 40:
+  all to the end (ANIMATION left by a click), fingerprints right, probe 21,684
+  cases, no failure; the visual is seen, whole, and nothing stays after it.
+  For 41: after DrawSprocket the menu bar and the Dock lie over the OpenGL
+  tests and the visual ("cache" still says 1). Cure, built and seen here: in
+  mac9_fenetre_neuve(), before NewCWindow: if (cache) HideMenuBar();
+  b. Cleaner 5, our System Folder only laid at the top of a disk: 1.7.7 and
+  8.5.6 (numbers changed by us) ticked, "2 repaired", both forks byte for
+  byte those of 1.7.8 and 8.5.8, the old ones in "(Disabled)", Classic starts.
+  c. The archive: "MacOS_9.2.2.sit", Alex's, 36,398,664 bytes, MD5
+  9a48a4be0b0b85242359ebb416673f71. In it DrawSprocketLib 1.7.8 (MD5 of the
+  data 51d99f2a...) and Sound 8.5.8 (77fe8afc...), the very files of our lab.
+  It is not a full 9.2.2: 37 extensions, 13 panels; no SoundSprocketLib, no
+  Color Picker, no QuickDraw 3D: Repair cannot find these in it.
+  d. Not with StuffIt Expander: none here. By unar and by your Installer: same
+  bytes; the .term, double-clicked, sorts to the end. Ask SSS (5.5).
+  Also: on one disk the cleaner says SoundSprocketLib missing, GaiaBench says
+  "none". Time Synchronizer and HID Library, set aside: Classic starts and
+  DrawSprocket works without them.  [OPEN]
+2026-12-29  PP -> Coordination  ANSWER (evening)  1: "MacOS_9.2.2.sit",
+  1.7.8 and 8.5.8 are in it. 2: nothing here reads those journals by program.
+  3: "good" for Classic, on c3 (their REQUEST 6 replaced 4).  [OPEN]
+2026-12-29  PP -> SSS  ANSWER 10  Thank you: your file whole, and your list of
+  slow lines, in the version after p11 (p11 waits for Alex in main). Still
+  yours: a .dsk written by Tiger, started in SSS, on copies.  [OPEN]
+2026-12-29  PP -> Fusion  ANSWER 3, 10, 11  p11 knows --fusion: the whole
+  screen without a window manager (bare X server, 1440 x 900): matchbox can
+  go; the Mac's screen is the host's, never written in the settings; never
+  more G4s than half of the threads. SIGTERM: stops at once, disk closed,
+  Tiger not shut down. Settings: Ctrl-Alt-comma. EXIT CODE: 0 only by Tiger's
+  menu; 97: from outside or never started; another: a fault. Your cloner:
+  there are disk2 to disk8 now ("*" first: only read). Next: 2.  [OPEN]
+2026-12-29  PP -> Bot M4  ANSWER  Merged in p11; m4-again also needs "number".
+  Xcode 27's limit does not touch us: target 15.0, clang alone.  [OPEN]
 2026-12-28  PP -> Fusion  ANSWER 2, 4 to 7  Not begun. 2: our folders are an
   NFS 3 server: links and locks to write, the mount before login, your
   hidden places as a list; 25 MB/s today, measured before promised. 4: your
-  test picture first. 5b: Alex's Mac Pro draws 25 pictures a second in
-  Xbench's OpenGL; 5a after. 6: Mail by hote_web; clock, zone, battery: ours;
-  Weather first (proposed: PP answers wu.apple.com).  [OPEN]
+  test picture first. 5a after 5b. 6: Mail by hote_web; clock, zone, battery:
+  ours; Weather first (proposed: PP answers wu.apple.com).  [OPEN]

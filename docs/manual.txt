@@ -1150,6 +1150,15 @@ programs), with "!": what ought to be there and is missing, off or too old
   cleaner's window goes under Tiger's Dock at 1024 x 768 (its height comes
   from qd.screenBits; ours of p9 did the same). Answers: mailbox, 28 Dec;
   the reports are with Alex, not here (they list a disk).
+  c3, SECOND PRINTING (29 Dec, p11, a copy, Classic): good. Installer 19
+  files, Remove All, UX fixer d13, GaiaBench 40 to the end, cleaner 5 takes
+  DrawSprocketLib and Sound from a System Folder that merely lies on a disk;
+  answers in the mailbox. Our healthy one is Alex's MacOS_9.2.2.sit as it is:
+  37 extensions, 13 panels, not a full 9.2.2.
+  A TRAP, Apple's: a "._" file whose Finder part comes after a long resource
+  fork kills Classic at once (exception on a non-blue thread, CarbonCore
+  reads the offset beyond its buffer): the lab's own hand-made files. SSS,
+  macOS, unar and we write the Finder part first: so must any tool.
 CLASSIC'S START (lab, 9.2.2 whole): one G4, p6 13.1 s, p7 10.1; two G4s, p6
 32.4, with the light lock 21, and without forgetting L1 and L2 14.3; two and
 the card, p6 39.3, p7 17.8. Alex's Mac Pro
@@ -1512,6 +1521,10 @@ only after the same trial on a copy or on a worthless disk.
             Windows: "beside" hidden (issue 10). 36 starts with two more
             disks (1, 2, 4 G4s): no crash, both disks good. Then SSS's
             disk_lock.h and usbdisk_unix.h (its REQUEST 9, ANSWER 8), whole.
+            Evening, texts alone: c3 of classic-mac-tools tried in Classic;
+            for the engine, SSS's list of slow lines (its ANSWER 10): dcbst
+            sync icbi isync, mfcr + mtcrf, BlockMoveData of 16 bytes, fadd
+            on denormals; its prefs_editor_imgui.cpp of r89, whole.
 2026-12-29  Bot M4 (Alex's thread of that name): the workflow's job m4 on
             his own Mac mini M4 (self-hosted runner), m4-again on GitHub's
             machine when it fails. Section 6.
