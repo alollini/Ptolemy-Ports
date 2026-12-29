@@ -17,6 +17,8 @@ classic) # Classic 9.2.2: what classic.list says, from the whole Mac OS 9.2.2 of
 tidy) # nothing of the making stays: no log, no history, no cache
 	rm -rf "/Users/user/Desktop/"* /Users/user/.Trash/* /.Trashes/* /Users/user/Library/Caches/* /Users/user/Library/Logs/* /Users/user/.*_history \
 		/Library/Caches/* /Library/Logs/* /private/var/tmp/* /private/tmp/* /.Spotlight-V100 /private/var/db/dhcpclient/leases/* /private/var/db/sudo/*
+	find "$SF/Apple Menu Items/"Recent* -type f ! -name "Icon*" -exec rm -f {} \;
+	rm -f "$SF/Classic Update Log.txt" "/Users/user/Library/Application Support/Ptolemy/agent.log" /private/var/root/Library/Preferences/ByHost/*
 	for f in com.apple.recentitems com.apple.finder.plist.lockfile; do rm -f /Users/user/Library/Preferences/$f.plist; done
 	for f in `find /private/var/log -type f`; do : > $f; done
 	;;

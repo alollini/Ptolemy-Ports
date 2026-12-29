@@ -621,6 +621,40 @@ Resolutions: upstream's display driver knows them all; it offers those that
   fit in PT_HOST_SCREEN, the largest screen's size (host_sdl.c).
 
 
+REFERENCE-TIGER (ORCHESTRE 008): ports/reference
+  A start disk that can be given: nobody inside, made by a script.
+    python3 ports/reference/tiger.py FOLDER TOOLS.sit WORK
+  FOLDER is Alex's (his M4's outside disk, Ptolemy-Ports), only read; two of
+  its files, known by their SHA-256: Tiger-installed.sparsebundle and the iso
+  Unsupported_G4. TOOLS.sit is classic-mac-tools'. About 12 minutes; needs
+  unar, machfs (pip), Xvfb, xdotool, ImageMagick. It gives, in WORK, the
+  disk and its sheet. Never in a repository nor a release: Apple's files.
+  First half (copy.sh), in the single-user mode of a copy, so no password: a
+    new volume, and on it what the receipts of Apple's packages say (lsbom),
+    then eight places named one by one. Of the 60,101 files of the packages
+    that are there, all but 496 have the package's own bytes: 348 programs
+    that Tiger has prebound, the Weather widget (134), and a few settings;
+    22 more were not compared (only root reads them).
+    Logs and the like are not copied, not even to be erased after: the first
+    trial did, and the name was found in the free space. Account, computer's
+    name, network: written new.
+  Second half (settle.sh), the new disk started by itself: Classic by a list
+    (classic.list) from the whole 9.2.2 that is inside the iso, not from the
+    .sit, a CD's folder without fonts; Tiger's own "Update", which brings
+    five pieces to the reference; 10.4.13; the Installer, by its button.
+  MOTS.txt and verif-image.py: "nothing" cannot be the answer. Three of the
+    words are plain English (in Tiger's dictionary and libraries), and our
+    tools are signed with Alex's name. What proves: 0 for the name on the
+    disk of the first half; after, only signatures, read one by one.
+  A trap: a driver that nobody has loaded: in single-user mode start kextd,
+    or the USB disk is not there.
+  The three lists for 9.2.2: docs/classic-9.2.2.txt.
+"PREFS" BESIDE THE PROGRAM (ORCHESTRE 008, 5): it serves alone, its paths are
+  read from its folder, and what lies in that folder is written without it.
+  nvram, log and the Tools' channel stay in the user's folder (the channel
+  asks for a folder that others cannot open). main.c, look_near().
+
+
 5. THE FILES OF THE PORTS (ports/, about 6,000 lines for three systems)
 -----------------------------------------------------------------------
 version.h        the version, only there
@@ -1514,6 +1548,9 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2026-12-29  p12 (ORCHESTRE 008), branch p12-work: "prefs" beside the program;
+            Reference-Tiger number 1, by a script; the three lists for 9.2.2;
+            SSS's settings window of r89, whole.
 2026-12-29  p11 (ORCHESTRE 007): the list of disks, with one lock for each
             image; one pointer; the exit code and --fusion; 10.4.13 as an
             application, for 10.4.12 too; the black rectangle after Gaia

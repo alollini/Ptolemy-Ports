@@ -197,13 +197,17 @@ def second(folder, tools, work):
     mac.do('osascript -e "tell application \\"Finder\\" to close every window"')
     print(mac.do('sh /Volumes/share/settle.sh tidy 2>&1', 600, True))
     print('second half: exit', mac.end())
+    disk, made = work + '/Reference-Tiger.sparsebundle', work + '/made.sparsebundle'  # what the making has erased goes too: bundle.py leaves out free blocks
+    os.rename(disk, made)
+    pack = subprocess.Popen([sys.executable, PORTS + '/lab/bundle.py', 'pack', made], stdout=subprocess.PIPE)
+    subprocess.run([sys.executable, PORTS + '/lab/bundle.py', 'unpack', disk], stdin=pack.stdout, check=True)
     sheet(folder, tools, work, inside)
 
 
 def sheet(folder, tools, work, inside):
     """what goes with the disk: what it is made of, and how to know it again"""
     disk = work + '/Reference-Tiger.sparsebundle'
-    commit = subprocess.run(['git', '-C', HERE, 'describe', '--always', '--dirty', '--abbrev=12'], capture_output=True, text=True).stdout.strip()
+    commit = subprocess.run(['git', '-C', HERE, 'log', '-1', '--format=%h', '--abbrev=12', '--', HERE, PORTS + '/tiger'], capture_output=True, text=True).stdout.strip()
     known = hashlib.file_digest(open(tools, 'rb'), 'sha256').hexdigest()
     bands = os.listdir(disk + '/bands')
     open(work + '/Reference-Tiger.txt', 'w').write(f"""Reference-Tiger, number {NUMBER}, {time.strftime('%Y-%m-%d')}. Never published: Apple's files.
