@@ -4257,7 +4257,7 @@ static void service(PtRadeon *d, uint64_t guest_ns) {
             last[2] = w;
             last[3] = h;
         }
-        d->published_ns = guest_ns;
+        d->published_ns = guest_ns - guest_ns % 16666667u; /* with the vertical blank: late ones added up, and one picture in twelve had no turn */
         if (!d->frame_pending) {
             d->frame_pending = publish_scanout(d, 0) < 0;
             d->pending_since = d->frame_pending ? mono_ns() : 0;
@@ -4600,6 +4600,9 @@ void optics_frontend_stats(const PtRadeon *d, OpticsFrontendStats *s) {
 void optics_frontend_cpu_vram(const PtRadeon *d, uint64_t *accesses, uint64_t *bytes) {
     *accesses = d ? d->stats.cpu_vram_accesses : 0;
     *bytes = d ? d->stats.cpu_vram_bytes : 0;
+}
+uint64_t optics_frontend_pictures(const PtRadeon *d) {
+    return d ? d->frame_seq : 0;
 }
 uint32_t optics_frontend_register(const PtRadeon *d, uint32_t a) {
     return d && a < REG_BYTES ? d->reg[a / 4] : 0;

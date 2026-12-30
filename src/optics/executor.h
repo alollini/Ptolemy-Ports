@@ -80,6 +80,7 @@ int optics_frontend_gpu_wait_begin(PtRadeon *);
 void optics_frontend_gpu_wait_end(PtRadeon *, int released);
 int optics_trace(void); /* OPTICS_TRACE=1: development traces on */
 uint32_t optics_frontend_register(const PtRadeon *, uint32_t offset); /* current register value, no side effects */
+uint64_t optics_frontend_pictures(const PtRadeon *); /* published so far, for the thread that calls pt_radeon_service */
 /* A Radeon 9000 (R200 3D state, r200.h): its 24-bit depth words hold Z in bits 23:0 and stencil in 31:24 (the R300's
  * and the executor's: Z in 31:8, stencil in 7:0). */
 int optics_frontend_r200(const PtRadeon *);

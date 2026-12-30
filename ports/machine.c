@@ -82,9 +82,11 @@ static int pp_radeon_create(PtRadeon **out, const PtRadeonConfig *theirs);
 #define pt_radeon_create pp_radeon_create
 #define pt_radeon_frame_acquire pp_picture
 #endif
+#ifndef PP_M4 /* its window is upstream's */
 static uint64_t pp_radeon_service(PtRadeon *d, uint64_t now);
-static int pp_display_mode(PtRadeon *d, unsigned w, unsigned h, unsigned depth, uint32_t *offset);
 #define pt_radeon_service pp_radeon_service
+#endif
+static int pp_display_mode(PtRadeon *d, unsigned w, unsigned h, unsigned depth, uint32_t *offset);
 #define pt_radeon_display_mode pp_display_mode
 #ifdef __linux__
 static void pp_signal(PtEvent *e);
@@ -326,11 +328,16 @@ int pp_picture(PtRadeon *d, PtRadeonFrame *f) { /* machine.h */
     return there;
 }
 #endif
-/* The card's service publishes a picture and raises the vertical blank each 1/60 s, a little apart: the G4 woke for each. */
+#ifndef PP_M4
+/* The window looks when there is something to see: at the card's vertical blank, and when a picture comes after it. */
 static uint64_t pp_radeon_service(PtRadeon *d, uint64_t now) {
-    uint64_t late = now % 16666667;
-    return pt_radeon_service(d, late < 1000000 ? now - late : now);
+    static uint64_t blank, pictures;
+    uint64_t next = pt_radeon_service(d, now), n = optics_frontend_pictures(d);
+    if (n != pictures || now / 16666667 != blank)
+        pictures = n, blank = now / 16666667, pp_look();
+    return next;
 }
+#endif
 /* The size of the screen set in our settings holds (issue 8 of Ptolemy-Ports). Mac OS X keeps the size chosen in it for each
  * monitor, and went back to it at the desktop. It knows a monitor without a name by a number, that the display's driver is asked
  * for (cscGetConnection) and upstream's does not tell: 717 then, "unknown". Here a size has its own number, and another each time

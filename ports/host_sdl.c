@@ -259,6 +259,9 @@ void pp_keep_size(void) {
 static int drawing; /* a window that present() itself resizes says so at once, on macOS and Windows: uncovered() */
 static Uint32 changed; /* when something last did */
 static unsigned drawn, most, moving, moved_sum; /* pictures this second, the most in one; the seconds with ten or more, theirs */
+#ifdef PP_PROF
+static unsigned mouse_sent, shown_sum;
+#endif
 static void present(int again) {
     static uint32_t seen_cursor, seen_gamma, cursor_h;
     static uint64_t seen_pos;
@@ -322,8 +325,11 @@ static void present(int again) {
                 red = i;
         }
         moves += red != was || (f.metal_texture && !same), was = red;
-        if (SDL_GetTicks() - since >= 1000)
-            fprintf(stderr, "moves: %u in %u ms\n", moves, SDL_GetTicks() - since), moves = 0, since = SDL_GetTicks();
+        if (SDL_GetTicks() - since >= 1000) {
+            fprintf(stderr, "moves: %u in %u ms; mouse sent %u times, %u pictures shown, the Mac's pointer %s\n", moves,
+                    SDL_GetTicks() - since, mouse_sent, shown_sum, visible ? "seen" : "hidden");
+            moves = mouse_sent = shown_sum = 0, since = SDL_GetTicks();
+        }
 #endif
         if (visible && pos == seen_pos)
             learn_edges(cx, cy, (int)f.width, (int)f.height);
@@ -384,6 +390,9 @@ static void present(int again) {
     if (again && tex_w && (tex || (by_card && held.width))) {
         int rw, rh, ww, wh;
         drawn++, changed = SDL_GetTicks();
+#ifdef PP_PROF
+        shown_sum++;
+#endif
         if (by_card)
             SDL_GL_GetDrawableSize(win, &rw, &rh);
         else
@@ -425,6 +434,9 @@ static void send_mouse(int x, int y, int wheel, int pan) {
         return;
     double u = (double)(x - shown.x) / (shown.w - 1), v = (double)(y - shown.y) / (shown.h - 1);
     mouse_u = u = SDL_clamp(u, 0, 1), mouse_v = v = SDL_clamp(v, 0, 1), mouse_at = SDL_GetTicks() | 1;
+#ifdef PP_PROF
+    mouse_sent++;
+#endif
     if (edges_cut)
         u = 0.075 + 0.85 * u, v = 0.075 + 0.85 * v;
     send((PtInputEvent){.type = PT_INPUT_ABSOLUTE, .buttons = buttons, .x = (int32_t)(u * 32767),
@@ -705,6 +717,11 @@ static void menu_settings(void) { /* not from here, inside the menu: from our ow
 }
 #endif
 
+static _Atomic int look; /* the window waits for the next picture */
+void pp_look(void) {
+    if (atomic_exchange(&look, 0))
+        SDL_PushEvent(&(SDL_Event){.type = ended + 3});
+}
 static int machine_thread(void *arg) {
     (void)arg;
     exit_code = cfg->machine();
@@ -795,8 +812,14 @@ int pt_stand_window_main(PtStandWindow *w) {
         return 1;
     for (int run = 1, again = 1; run;) {
         SDL_Event e;
-        int got = SDL_WaitEventTimeout(&e, SDL_GetTicks() - changed < 1000 ? 16 : 50); /* nothing moves: fewer looks */
+        /* While something moves, a look at each vertical blank of the Mac's card (pp_look), and at each move of the mouse: a clock of our own
+         * was a little slower than the Mac's, and missed pictures. When nothing does, fewer looks. */
+        int soon = SDL_GetTicks() - changed < 1000;
+        atomic_store(&look, soon);
+        int got = SDL_WaitEventTimeout(&e, soon ? 34 : 50);
         for (; got; got = SDL_PollEvent(&e)) {
+            if (e.type == ended + 3)
+                continue;
             changed = SDL_GetTicks();
             if (pp_clipboard(&e, win))
                 continue;

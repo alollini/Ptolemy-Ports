@@ -5055,10 +5055,12 @@ static int emit_string_word_imm(X64Ctx *ctx, int is_load, int d, int a, int breg
 }
 
 /* --- One Instruction Translator --- */
+#include "../ports/pace.h"
 /* Returns: 0 = continue block, 1 = block ended cleanly, -1 = cannot translate here (stop before it). */
 static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int remaining) {
     X64Buf *b = &ctx->b;
     uint32_t pc = ctx->cur_pc;
+    in = pp_pace(in, pc, page_host);
     int op = in >> 26, d = (in >> 21) & 31, a = (in >> 16) & 31, breg = (in >> 11) & 31, rc = in & 1;
     int32_t simm = (int16_t)in;
     uint32_t uimm = in & 0xffff;

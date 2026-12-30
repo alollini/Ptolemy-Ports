@@ -148,6 +148,20 @@ static void colour_pack(unsigned f, unsigned sel, const uint8_t *p, uint8_t *o) 
     o[0] = (uint8_t)v;
     o[1] = (uint8_t)(v >> 8);
 }
+/* A target's pixels, the screen's own order (B, G, R, A) four at a time: the whole screen in 0.5 ms and not in 6. */
+static void colour_pack_all(unsigned f, unsigned sel, const uint8_t *p, std::vector<uint8_t> &out) {
+    typedef uint32_t Four __attribute__((vector_size(16)));
+    size_t i = 0, o = 0;
+    const unsigned bytes = colour_bytes(f);
+    if (f == 6 && (!sel || (sel & 0xff) == 0x1b))
+        for (Four v; o + 16 <= out.size(); i += 16, o += 16) {
+            memcpy(&v, p + i, 16);
+            v = (v & 0xff00ff00u) | (v >> 16 & 0xffu) | (v & 0xffu) << 16;
+            memcpy(&out[o], &v, 16);
+        }
+    for (; o < out.size(); i += 4, o += bytes)
+        colour_pack(f, sel, p + i, &out[o]);
+}
 /* An 8-byte-per-pixel target's guest bytes -> four bytes a pixel, in place: unorm16 keeps each high byte, halves their
  * value (clamped to [0,1], rounded). */
 static void wide_to_bytes(std::vector<uint8_t> &rows, size_t pixels, unsigned f) {
@@ -753,8 +767,7 @@ struct Exec {
         }
         std::vector<uint8_t> rows((size_t)s.width * rows_n * s.bpp);
         const uint8_t *p = (const uint8_t *)rgba.bytes;
-        for (size_t i = 0, o = 0; o < rows.size(); i += 4, o += s.bpp)
-            colour_pack(s.fmt, s.sel, p + i, &rows[o]);
+        colour_pack_all(s.fmt, s.sel, p, rows);
         /* The GPU-owned pages receive the export through their captured spans, then open; the clean copy is watched. */
         PtR2IoResult r = rows_n == s.height ? pt_r2_io_write_complete(io(), s.own, rows.data(), rows.size())
                                             : pt_r2_io_write_complete_range(io(), s.own, rows.data(),
@@ -1549,8 +1562,7 @@ struct Exec {
         }
         std::vector<uint8_t> rows((size_t)s.width * s.height * s.bpp);
         const uint8_t *p = (const uint8_t *)rgba.bytes;
-        for (size_t i = 0, o = 0; o < rows.size(); i += 4, o += s.bpp)
-            colour_pack(s.fmt, s.sel, p + i, &rows[o]);
+        colour_pack_all(s.fmt, s.sel, p, rows);
         swap_target(rows.data(), rows.size(), endian);
         busy = true;
         int ok = optics_frontend_gpu_write(dev, s.gpu, rows.data(), rows.size());
@@ -2236,6 +2248,25 @@ struct Exec {
     }
 };
 
+/* The rows that a flat draw of a few corners can write: its corners' own. The window server's (point sprites) have the whole screen for
+ * scissor, whatever they cover; a program that then reads the screen (Photoshop's brush, at each move of the mouse) had
+ * the whole screen written back, 5 MB, for the 40 rows that had changed. A corner behind the eye: the scissor's rows. */
+static void draw_rows(const OpticsDraw *d, uint32_t *y0, uint32_t *y1) {
+    OpticsVertexOut v[8];
+    const char *why = nullptr;
+    if (!d->vertices || d->vertices > 8 || d->lines || d->depth_enable || d->stencil_enable || *y1 < *y0 + 64 ||
+        !optics_draw_vertices(d, v, &why))
+        return;
+    float top = 1e9f, end = -1e9f;
+    for (unsigned k = 0; k < d->vertices; k++) {
+        if (!(v[k].window[3] > 0) || !(fabsf(v[k].window[1]) < 1e6f))
+            return;
+        top = std::min(top, v[k].window[1]);
+        end = std::max(end, v[k].window[1]);
+    }
+    *y0 = std::max(*y0, (uint32_t)std::max(0.0f, floorf(top) - 1));
+    *y1 = std::max(*y0, std::min(*y1, (uint32_t)std::max(0.0f, ceilf(end) + 1)));
+}
 /* One guest draw becomes one Metal draw: its colour target (owned or imported), depth, textures and shaders.
  * OPTICS_EXEC_BUSY: its shader still compiles. */
 int Exec::draw(const OpticsDraw *d, const char **why) {
@@ -3333,6 +3364,8 @@ int Exec::draw(const OpticsDraw *d, const char **why) {
         static const float zero[4] = {0, 0, 0, 0};
         uint32_t ry0 = (uint32_t)std::max<int32_t>(0, d->scissor[1]),
                  ry1 = (uint32_t)std::max<int32_t>(0, std::min<int32_t>(d->scissor[3], (int32_t)surface->height));
+        if (!ram && surface->aa == 1 && !(surface->dirty && surface->dy0 <= ry0 && surface->dy1 >= ry1))
+            draw_rows(d, &ry0, &ry1);
         if (!ram && owner.enabled() && !touch_rows(*surface, ry0, ry1))
             return failhard(why, "reserved colour destination", nil);
         if (!retry(

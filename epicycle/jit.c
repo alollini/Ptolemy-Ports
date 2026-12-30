@@ -6932,6 +6932,7 @@ static int tr(uint32_t in, uint32_t pc) {
     return -1;
 }
 
+#include "../ports/pace.h"
 static uint32_t body(uint32_t pc0) { // block body; returns the PC of the last instruction
     uint32_t pc = pc0;
     fvalid = fpro;
@@ -6944,7 +6945,7 @@ static uint32_t body(uint32_t pc0) { // block body; returns the PC of the last i
             return pc - 4;
         }
         // a block does not cross a PPC page; instruction offsets fit the uint16_t imap
-        uint32_t in = be32(gm + pc);
+        uint32_t in = pp_pace(be32(gm + pc), pc, gm + (pc & ~4095u));
         uint32_t *mark = cp;
         int saved = nstub, saved_side = nside, saved_cold = ncold, saved_op = ncoldop, saved_words = cold_words;
         cur_n = n;
