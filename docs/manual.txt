@@ -538,16 +538,16 @@ The keys of sound, screen and keyboard light (Alex, 30 Dec). Sound: the
   Mac's: Fusion's outils/touches-mac.sh, in the system, under us too. We do
   not answer those keys: two answers would make two steps.
 
-A smaller computer (p14, p15; Alex, 30 Dec). The settings travel with a
+A smaller computer (p14; Alex, 30 Dec). The settings travel with a
   clone or a key: main.c fits them to the computer. Each G4 has a thread of
   the computer and as many are left for the rest: four threads carry two
   G4s, fewer carry one, whatever "cpus" says; the log has a line
-  "processors:". p14 counted cores and gave one G4 to a MacBook Air of 2015
-  (two cores, four threads): taken back in p15, its starts and Photoshop
-  use both G4s (its log of p12: 82 % each at the start, the card not
-  starved). "ptolemy-ports --fits": one line and an exit code, 0 if this
-  computer keeps 2 GB for its system and holds the Mac's memory, 3 if not:
-  Fusion's session then starts ShapeShiftShaver instead.
+  "processors:". A first rule counted cores and gave one G4 to a MacBook
+  Air of 2015 (two cores, four threads): taken back before any release, its
+  starts and Photoshop use both G4s (its log of p12: 82 % each at the
+  start, the card not starved). "ptolemy-ports --fits": one line and an
+  exit code, 0 if this computer keeps 2 GB for its system and holds the
+  Mac's memory, 3 if not: Fusion's session then starts ShapeShiftShaver.
   Tried: Linux (PP_THREADS=4: two G4s in Tiger; 2: one), Windows under
   Wine. Not: a Mac; the two rules compared on the MacBook Air itself.
 
@@ -1649,11 +1649,11 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
-2026-12-30  p15: two G4s again on four threads (Alex); one under four.
 2026-12-30  Alex, MacBook Air, Fusion's session, p13: battery and sound keys
             good. The keys of the two lights do nothing there: Fusion's.
-2026-12-30  p14: one G4 on two cores or one; --fits for Fusion's choice of
-            a session; Alex's four wishes carried to the mailbox.
+2026-12-30  p14: two G4s at most on four threads, one under four; --fits
+            for Fusion's choice of a session; Alex's four wishes carried
+            to the mailbox.
 2026-12-30  Branch p14-work, nothing for a release yet: Xbench's OpenGL on
             the Mac Pro and the MacBook Air read (one thread, no FMA3; no
             wait to win back); the keys of sound reach Tiger already.

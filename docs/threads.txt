@@ -8,7 +8,7 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   A. Two sessions. Fusion-2005 = PP if this computer keeps 2 GB for Debian
   and still holds the Mac's memory; else Fusion-1999 = SSS (one core, 250
   MB). PP's part, p14: "ptolemy-ports --fits" says it in one line, exit
-  code 0 yes, 3 no. p15: two G4s at most on 4 threads, one under 4.
+  code 0 yes, 3 no; two G4s at most on 4 threads, one under 4.
   B. Battery, mains, sound, screen light, keyboard light: the same in
   Trinity + PP, Fusion-2005 + PP, Fusion-1999 + SSS. PP: battery p13, sound
   keys since p1. The two lights: the system's (Fusion's touches-mac), under
