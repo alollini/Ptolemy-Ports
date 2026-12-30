@@ -511,6 +511,31 @@ The battery (p13; Alex, 30 Dec; Fusion's REQUEST 6): a computer with a
   Reference-Tiger; there a click on Tiger takes the keyboard back from
   another program's window (host_sdl.c).
 
+Xbench's OpenGL, Mac Pro 2013 against MacBook Air 2015 (Alex, 30 Dec: 24.4
+  pictures a second against 31.5; "the D700 does less well?"). Not the card:
+  both work less than a second in ten. The test is ONE thread of the Mac,
+  which hops between the two G4s: their shares add up to 100 % (62 + 41,
+  65 + 42), so a G4 "asleep a third of the time" is the other one at work.
+  I first read it as a wait to win back: wrong. The three factors: 8.8 us of
+  G4 for a drawing against 7.8; 2,900 drawings a picture against 2,600
+  (1920 x 1080 against 1440 x 900); the rest. Why slower: a Xeon of 2013,
+  without FMA3: Apple's OpenGL moves its corners with fmadds, here a call
+  to fmadd_single (fma.h), some 18 cycles in a row for 5; that helper is
+  already as short as an exact answer allows. Nothing to win there but the
+  call itself, a few percent.
+  Xbench's squares are 2,900 small drawings a picture: no game, no Expose,
+  no Photoshop draws so. Nothing is tuned for them. What decides the next
+  work on speed is measured on real work: a filter of Photoshop, Expose,
+  GaiaBench and Unreal in Classic.
+
+The keys of sound, screen and keyboard light (Alex, 30 Dec). Sound: the
+  three keys are a USB keyboard's own numbers (127 to 129) and reach Tiger
+  as they are since p1: its volume, its mute, seen in the lab. A desktop
+  that takes them first (Trinity) changes its own volume instead; Fusion's
+  session takes nothing. Screen and keyboard light: the computer's, not the
+  Mac's: Fusion's outils/touches-mac.sh, in the system, under us too. We do
+  not answer those keys: two answers would make two steps.
+
 The end (p11, for Fusion): exit code 0: the Mac was shut down by its own
   menu; 97: stopped from outside (the close box twice, a signal, the
   settings closed), or not started; others: a fault. A Restart is no end:
@@ -1609,6 +1634,9 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2026-12-30  Branch p14-work, nothing for a release yet: Xbench's OpenGL on
+            the Mac Pro and the MacBook Air read (one thread, no FMA3; no
+            wait to win back); the keys of sound reach Tiger already.
 2026-12-30  p13: the mouse in Photoshop, 36 -> 58 places a
             second with the 3D card; pictures in step with the vertical
             blank; this computer's battery in Tiger's menu bar. p12 on Alex's

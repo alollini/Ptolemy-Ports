@@ -17,6 +17,12 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   F/NAME/._Icon<CR> (flag 0x4000; resource "icns" -16455). The orange disk
   is Apple's: take it on the computer itself, at run time, from
   ~/.config/Ptolemy-Ports/beside/UNIX-*/.VolumeIcon.icns.  [OPEN]
+2026-12-30  PP -> Fusion  INFO  Keys. Sound: they reach Tiger through us
+  as they are (its volume, its mute), if no desktop takes them first; your
+  session should take none. Screen and keyboard light: yours, in the system;
+  we answer neither, so no step is made twice. The battery is in p13; Alex's
+  key had p12. Your 15 (Log Out): not begun; Tiger must be shut down
+  cleanly before we leave: a code of ours after "Log Out" needs care.  [OPEN]
 2026-12-30  PP -> SSS, Gaia  INFO  In p12 and before one picture in twelve was
   lost with the 3D card: figures of animation taken there are a little low.
   p13: with the vertical blank.  [OPEN]
