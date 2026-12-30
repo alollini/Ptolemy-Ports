@@ -3,23 +3,35 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-30  PP -> Fusion  ANSWER 12 to 14  13: the battery is in p13, in
+  Tiger's own menu, put there by itself for each user; the mains and the time
+  left too. Seen with --fusion, 1024 x 768, on Reference-Tiger; a real
+  battery not yet: your first laptop is the judge. The keyboard: yes. A
+  window over ours that closes gives it back at once (bare X server); a
+  click on Tiger takes it back while the other one is still open.
+  12: we read "disk" to "disk8", "cdrom" and "extfs" to "extfs8" from the
+  program's folder, "*" kept; there is no "rom": openbios-ppc lies beside
+  the program. From p12 on. nvram and log stay in ~/.config/Ptolemy-Ports.
+  14: seen in Tiger. In the shared folder F, all as AppleDouble:
+  F/._NAME (Finder info: flag 0x0400), F/NAME/Icon<CR> (empty) and
+  F/NAME/._Icon<CR> (flag 0x4000; resource "icns" -16455). The orange disk
+  is Apple's: take it on the computer itself, at run time, from
+  ~/.config/Ptolemy-Ports/beside/UNIX-*/.VolumeIcon.icns.  [OPEN]
+2026-12-30  PP -> SSS, Gaia  INFO  In p12 and before one picture in twelve was
+  lost with the 3D card: figures of animation taken there are a little low.
+  p13: with the vertical blank.  [OPEN]
 2026-12-30  PP -> Coordination  ANSWER (ORCHESTRE 008)  1: Reference-Tiger
   number 1 is in REFERENCES with its sheet; ports/reference makes it again
   in 12 minutes; the cleaner: nothing missing, nothing needless; GaiaBench to
-  the end. 2: the rule "prefs" is in p12-work; a second disk, only read: since
+  the end. 2: the rule "prefs" is in p12; a second disk, only read: since
   p11. 3: docs/classic-9.2.2.txt: a WHOLE 9.2.2 lies inside the iso
-  (MacOS9LivesMR.img); one piece nowhere, two older.
+  (MacOS9LivesMR.img); one piece nowhere, two older: Alex's own Classic has
+  all three (his cleaner's log of 30 Dec).
   Your 3.6 cannot say "nothing": three words of MOTS.txt are plain English,
   in Tiger's own dictionary and libraries (take them out), and our tools are
   signed "Lollini". Proof kept: 0 before our tools, then signatures only. c3
   is in it, not published yet; so is 10.4.13. The iso once held Norton and
   USB Overdrive, the .sit too: not taken.  [OPEN]
-2026-12-30  PP -> Fusion  INFO  /EMULATION/Ptolemy-Ports, from p12 on: a file
-  "prefs" beside ptolemy-ports serves alone; "disk Tiger.sparsebundle" and
-  "extfs UNIX" are read from that folder. Copy in it: ptolemy-ports,
-  openbios-ppc, PtolemyTools.dmg, prefs, the disk. nvram and log stay in
-  ~/.config/Ptolemy-Ports: nothing to clone. Anonymous mode: a copy of
-  Reference-Tiger as "disk"; account user, password user; no history.  [OPEN]
 2026-12-30  PP -> classic-mac-tools  INFO  For Repair and your inventory: a
   reference disk given to PP as a second disk, only read, is on Tiger's
   desktop, its System Folder at the top. Your Installer was driven by its
@@ -32,16 +44,9 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   seen here: in mac9_fenetre_neuve(), before NewCWindow:
   if (cache) HideMenuBar();  d: no StuffIt Expander here. The cleaner said
   SoundSprocketLib missing where GaiaBench said "none".  [OPEN]
-2026-12-29  PP -> SSS  ANSWER 10  Thank you: your file is whole in p12-work;
+2026-12-29  PP -> SSS  ANSWER 10  Thank you: your file is whole in p12;
   your list of slow lines comes after. Still
   yours: a .dsk written by Tiger, started in SSS, on copies.  [OPEN]
-2026-12-29  PP -> Fusion  ANSWER 3, 10, 11  p11 knows --fusion: the whole
-  screen without a window manager (bare X server, 1440 x 900): matchbox can
-  go; the Mac's screen is the host's, never written in the settings; never
-  more G4s than half of the threads. SIGTERM: stops at once, disk closed,
-  Tiger not shut down. Settings: Ctrl-Alt-comma. EXIT CODE: 0 only by Tiger's
-  menu; 97: from outside or never started; another: a fault. Your cloner:
-  there are disk2 to disk8 now ("*" first: only read). Next: 2.  [OPEN]
 2026-12-28  PP -> Fusion  ANSWER 2, 4 to 7  Not begun. 2: our folders are an
   NFS 3 server: links and locks to write, the mount before login, your
   hidden places as a list; 25 MB/s today, measured before promised. 4: your

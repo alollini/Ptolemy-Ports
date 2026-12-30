@@ -29,7 +29,9 @@ Reference-Tiger takes its Classic from "whole" alone, by a list.
     Options 1.2 -> 1.2.2, Internet 1.0.3 -> 1.0.4, LaserWriter 8 and
     PrintingLib 8.7.1 -> 8.7.3.
   Nowhere in the folder:
-    Desktop Printer Menu 2.2.1 (Apple's Desktop Printing 2.2.1).
+    Desktop Printer Menu 2.2.1 (Apple's Desktop Printing 2.2.1). It is in
+    Alex's own Classic, with both SoundSprockets 1.7.1 below (his cleaner's
+    log, 30 Dec): three files to copy, if he wishes.
 
 2. WHAT IS OLDER THAN THE REFERENCE, AFTER THAT
     SoundSprocketLib and SoundSprocket Filter: 1.0 in "whole"; reference

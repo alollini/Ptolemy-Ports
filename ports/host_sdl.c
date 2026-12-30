@@ -622,6 +622,8 @@ static void event(const SDL_Event *e, int *again) {
         unsigned b = e->button.button == SDL_BUTTON_LEFT ? 1 : e->button.button == SDL_BUTTON_RIGHT ? 2 : 4;
         buttons = e->type == SDL_MOUSEBUTTONDOWN ? buttons | b : buttons & ~b;
         SDL_CaptureMouse(buttons ? SDL_TRUE : SDL_FALSE); /* a drag goes on outside the window */
+        if (fusion && buttons && !(SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS))
+            SDL_SetWindowInputFocus(win); /* another program's window had the keyboard: no window manager gives it back */
         send_mouse(e->button.x, e->button.y, 0, 0);
         break;
     }

@@ -461,6 +461,55 @@ One pointer (p11; Alex, Photoshop 7): once the Mac has shown a pointer, this
   time that a program hides the Mac's: Photoshop, to draw its brushes, and
   every text being typed.
 
+The mouse in Photoshop (p13; Alex, 30 Dec: "choppy, 60 a second at least").
+  An ordinary pointer is the card's, 125 places a second. A large brush's
+  (seen with 39 pixels on the screen) is not: Adobe's own library draws it,
+  in a thread that looks where the mouse is, READS THE SCREEN around it,
+  moves a small window, sleeps for 1/60 s. In the lab, mouse at 125 Hz, a brush of 78 pixels, places a second:
+                                          p12    p13
+    3D card on (Alex's setting)            36     58 (55 to 60)
+    3D card off                            57     60
+    two G4s, card on                        -     58
+    painting, two G4s, card on              -     50
+  Four causes, in the order of their weight:
+  1. With the card on, the screen is in OpenGL. The program reads forty rows,
+     and the whole screen came back, 5 MB, 8 ms each time: the window
+     server's rectangles have the whole screen for scissor, and upstream took
+     that for what they write. Now their corners tell (draw_rows). On the Mac
+     Pro's log: 0.9 s of each 10 in ReadPixels, 40 % of both G4s beside it.
+  2. Each pixel that came back went through a function: 6 ms a screen, now
+     0.4 (colour_pack_all).
+  3. One picture in twelve was lost: published 16.7 ms after the last one,
+     never earlier, each delay added to the next, until a turn was missed.
+     Now with the vertical blank. The window had a clock of its own, a little
+     slow: now it is woken by the card (pp_look).
+  4. Adobe's sleep itself: 1/60 s and the work is 17 to 20 ms, 50 to 57
+     places a second, on a real Mac too. ports/pace.h: the translator reads
+     10 ms there. Known by the words around the number; nothing changes in
+     memory nor on the disk. PP_MEND=0: as Adobe left it.
+  1 to 3 serve every program that draws with the card. Not Adobe's alone: what
+  reads the screen (Grab, Zoom) comes back faster too.
+  How to see it: make CFLAGS=-DPP_PROF, a line "moves:" each second.
+
+The battery (p13; Alex, 30 Dec; Fusion's REQUEST 6): a computer with a
+  battery is a Mac with one. Level, mains, time left in Tiger's menu bar and
+  in Energy Saver, by Apple's own driver: upstream's power manager could
+  already answer (src/pmu.c); missing were the number of batteries in the
+  device tree ("prim-info", byte 25), a node "battery", and the word that
+  says "look again" (event 0x40: 4 the mains, 16 the battery). ports/battery.c
+  asks SDL, on every system, every 5 s, in the Tools' thread. The time left is
+  the computer's own; where it gives none, what the last percent took. Tiger
+  wants readings that differ, as a real battery's: 1 mA more, then less.
+  The item of the menu bar is put there once for each user (tools.c); who
+  drags it away does not see it again. A computer without a battery: nothing.
+  At 4 % Tiger warns "running on reserve battery power", asks to sleep, and
+  goes on: a sleep has no effect here. PP_BATTERY: a file for the lab
+  (63,0,90: 63 %, not on the mains, 90 minutes).
+  Seen in the lab: on battery, charging, full, unplugged, 4 %, 2 % charging.
+  NOT seen: a real battery, on any system. Fusion's mode: seen too, on
+  Reference-Tiger; there a click on Tiger takes the keyboard back from
+  another program's window (host_sdl.c).
+
 The end (p11, for Fusion): exit code 0: the Mac was shut down by its own
   menu; 97: stopped from outside (the close box twice, a signal, the
   settings closed), or not started; others: a fault. A Restart is no end:
@@ -684,6 +733,7 @@ g4.c, special.h  what a real G4 answers: estimates, numbers that are not
                  ordinary, enabled exceptions; bits.h: exact arithmetic
 fma.h            the multiply-add of processors without FMA3; what FPSCR
                  says of results; fma-bits.c: both in whole numbers
+pace.h           Photoshop's large pointers sleep 10 ms, not 16.7
 waits.h          several G4s: a loop that only waits lets the others go first
 nohv.c           "no virtual machine": short answers for the translator, the
                  card's memory seen directly, the clock
@@ -694,6 +744,7 @@ block.c          upstream's block.c + real disks, no room left, a pause,
                  one emulator at a time
 usbdisk.cpp      the USB disk; history.c: the earlier states of the disk;
                  disks.c: the disks of the list after the first
+battery.c        this computer's battery, for the machine's power manager
 web.c            the secure web for Safari; hote_web/: Plume's module, whole
 tools.c          Ptolemy Tools: folders at login, dropped files, clipboard,
                  their disc (PtolemyTools.dmg.gz) when the Mac has none
@@ -1509,7 +1560,8 @@ only after the same trial on a copy or on a worthless disk.
      locks, mounts at login only, 25 MB/s; a list of hidden places.
   4  a door for host programs: a test picture first (Expose, the Dock).
   5  a second screen; Quartz Extreme and Core Image proven in the log.
-  6  Mail, clock, zone, battery by the host; widgets, Weather first.
+  6  Mail, clock, zone by the host (the battery: p13); widgets, Weather
+     first.
   7  the settings in Tiger's System Preferences, with a rescue key.
 - An update for Tiger in PP ("10.4.13 alollini", Alex, 26 Dec; the script
   and its contract: section 4), plan:
@@ -1556,6 +1608,10 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2026-12-30  p13: the mouse in Photoshop, 36 -> 58 places a
+            second with the 3D card; pictures in step with the vertical
+            blank; this computer's battery in Tiger's menu bar. p12 on Alex's
+            Mac Pro: one pointer good; Xbench as p10 (section 14).
 2026-12-29  p12 (ORCHESTRE 008), branch p12-work: "prefs" beside the program;
             Reference-Tiger number 1, by a script; the three lists for 9.2.2;
             SSS's settings window of r89, whole.
@@ -1655,6 +1711,10 @@ only after the same trial on a copy or on a worthless disk.
 14. ALEX'S FIGURES (kept at his wish)
 -------------------------------------
 XBENCH 1.3, IN TIGER
+Mac Pro 2013, Q4OS, p12, two G4s, his Tiger 10.4.12 (30 Dec 2026): 22.57;
+CPU 8.98 (floating point 3.16, FFT 6.15), Thread 90.2, Memory 124.9, Quartz
+53.5, OpenGL 24.12 pictures a second, User Interface 39.7, Disk 314.4. As p10:
+nothing lost, nothing won.
 Mac Pro 2013, Q4OS, p10, two G4s, his own Tiger (29 Dec 2026): OpenGL 25.11
 pictures a second without the mouse (p9 and before: 12.6); Quartz 54.0; User
 Interface 37.1; Memory 124.7; Thread 88.8; Disk 274.6; CPU 9.1 (floating

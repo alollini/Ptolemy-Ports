@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Ptolemy-Ports, for the two translators: the large pointers of Photoshop 7 in Mac OS X (a brush of more than 16 pixels). Adobe's own library
+/* Ptolemy-Ports, for the two translators: the large pointers of Photoshop 7 in Mac OS X (a brush of 39 pixels on the screen). Adobe's own library
  * draws them, in a thread that looks where the mouse is, draws, and sleeps for 1/60 s (usleep(16666)): 50 to 57 pictures a second, never 60,
  * on a real Mac too, and beside the screen's 60 one is missing now and then: the hand feels it. Here it sleeps for 10 ms, so the window server
  * has a new place for each of its pictures. Known by the instructions around the number and their place in the page; nothing in the guest's memory
