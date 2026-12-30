@@ -536,6 +536,14 @@ The keys of sound, screen and keyboard light (Alex, 30 Dec). Sound: the
   Mac's: Fusion's outils/touches-mac.sh, in the system, under us too. We do
   not answer those keys: two answers would make two steps.
 
+A smaller computer (p14; Alex, 30 Dec). The settings travel with a clone or
+  a key: main.c fits them to the computer. Two cores or one (cores, not
+  threads: a MacBook Air of 2015 has two): one G4, whatever "cpus" says; the
+  log has a line "processors:". "ptolemy-ports --fits": one line and an exit
+  code, 0 if this computer keeps 2 GB for its system and holds the Mac's
+  memory, 3 if not: Fusion's session then starts ShapeShiftShaver instead.
+  Tried: Linux (2 cores: one G4 in Tiger), Windows under Wine. Not: a Mac.
+
 The end (p11, for Fusion): exit code 0: the Mac was shut down by its own
   menu; 97: stopped from outside (the close box twice, a signal, the
   settings closed), or not started; others: a fault. A Restart is no end:
@@ -1634,6 +1642,8 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2026-12-30  p14: one G4 on two cores or one; --fits for Fusion's choice of
+            a session; Alex's four wishes carried to the mailbox.
 2026-12-30  Branch p14-work, nothing for a release yet: Xbench's OpenGL on
             the Mac Pro and the MacBook Air read (one thread, no FMA3; no
             wait to win back); the keys of sound reach Tiger already.

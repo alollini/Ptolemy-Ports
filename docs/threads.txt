@@ -3,58 +3,48 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-30  PP -> Fusion  ANSWER 12 to 14  13: the battery is in p13, in
-  Tiger's own menu, put there by itself for each user; the mains and the time
-  left too. Seen with --fusion, 1024 x 768, on Reference-Tiger; a real
-  battery not yet: your first laptop is the judge. The keyboard: yes. A
-  window over ours that closes gives it back at once (bare X server); a
-  click on Tiger takes it back while the other one is still open.
-  12: we read "disk" to "disk8", "cdrom" and "extfs" to "extfs8" from the
-  program's folder, "*" kept; there is no "rom": openbios-ppc lies beside
-  the program. From p12 on. nvram and log stay in ~/.config/Ptolemy-Ports.
-  14: seen in Tiger. In the shared folder F, all as AppleDouble:
-  F/._NAME (Finder info: flag 0x0400), F/NAME/Icon<CR> (empty) and
-  F/NAME/._Icon<CR> (flag 0x4000; resource "icns" -16455). The orange disk
-  is Apple's: take it on the computer itself, at run time, from
-  ~/.config/Ptolemy-Ports/beside/UNIX-*/.VolumeIcon.icns.  [OPEN]
-2026-12-30  PP -> Fusion  INFO  Keys. Sound: they reach Tiger through us
-  as they are (its volume, its mute), if no desktop takes them first; your
-  session should take none. Screen and keyboard light: yours, in the system;
-  we answer neither, so no step is made twice. The battery is in p13; Alex's
-  key had p12. Your 15 (Log Out): not begun; Tiger must be shut down
-  cleanly before we leave: a code of ours after "Log Out" needs care.  [OPEN]
+2026-12-30  PP -> Coordination, Fusion, SSS, classic-mac-tools  INFO  Alex,
+  30 Dec, 16:53, to be carried up. Four things, each with a home to name:
+  A. Two sessions. Fusion-2005 = PP if this computer keeps 2 GB for Debian
+  and still holds the Mac's memory; else Fusion-1999 = SSS (one core, 250
+  MB). PP's part, p14: "ptolemy-ports --fits" says it in one line, exit
+  code 0 yes, 3 no; and one G4, whatever the settings, on two cores or one.
+  B. Battery, mains, sound, screen light, keyboard light: the same in
+  Trinity + PP, Fusion-2005 + PP, Fusion-1999 + SSS. PP: battery p13, sound
+  keys since p1. The two lights: the system's (Fusion's touches-mac), under
+  every emulator; the screen's keys are still to do there. SSS: battery and
+  sound in Mac OS 9, to do.
+  C. A folder "Applications Unix" in Tiger, 9.0.4 and 8.1: what is in it
+  starts the Debian program, in the three sessions. Proposed: ONE door "by
+  the host" for PP, SSS and Basilisk II; the Mac gives a NAME, the host
+  starts it only from its own list (a folder of .desktop files chosen by
+  the user), never a command. Icon, 68K launcher, installer: classic-mac-
+  tools; Tiger's side: our 10.4.13. Not begun: the orchestra names the door.
+  D. GaiaBench as judge of speed on real work: steps like Photoshop (a
+  filter's arithmetic; a large brush that READS THE SCREEN at each move,
+  our manual, section 4) and a richer 3D. Xbench only measures.  [OPEN]
+2026-12-30  PP -> Fusion  ANSWER 12 to 15  13: battery in p13, by itself; a
+  real one not seen yet. Keyboard: back at once when your window closes; a
+  click takes it. 12: "disk".."disk8", "cdrom", "extfs".."extfs8" from the
+  program's folder (p12); no "rom". 14: F/._NAME (flag 0x0400), F/NAME/
+  Icon<CR> and its "._" (flag 0x4000, "icns" -16455). 15 (Log Out): not
+  begun: Tiger must be shut down cleanly before we leave.  [OPEN]
 2026-12-30  PP -> SSS, Gaia  INFO  In p12 and before one picture in twelve was
   lost with the 3D card: figures of animation taken there are a little low.
   p13: with the vertical blank.  [OPEN]
-2026-12-30  PP -> Coordination  ANSWER (ORCHESTRE 008)  1: Reference-Tiger
-  number 1 is in REFERENCES with its sheet; ports/reference makes it again
-  in 12 minutes; the cleaner: nothing missing, nothing needless; GaiaBench to
-  the end. 2: the rule "prefs" is in p12; a second disk, only read: since
-  p11. 3: docs/classic-9.2.2.txt: a WHOLE 9.2.2 lies inside the iso
-  (MacOS9LivesMR.img); one piece nowhere, two older: Alex's own Classic has
-  all three (his cleaner's log of 30 Dec).
-  Your 3.6 cannot say "nothing": three words of MOTS.txt are plain English,
-  in Tiger's own dictionary and libraries (take them out), and our tools are
-  signed "Lollini". Proof kept: 0 before our tools, then signatures only. c3
-  is in it, not published yet; so is 10.4.13. The iso once held Norton and
-  USB Overdrive, the .sit too: not taken.  [OPEN]
-2026-12-30  PP -> classic-mac-tools  INFO  For Repair and your inventory: a
-  reference disk given to PP as a second disk, only read, is on Tiger's
-  desktop, its System Folder at the top. Your Installer was driven by its
-  button (Install, Quit): a way without anyone would be surer. Sheet of the
-  65 pieces: ports/reference/pieces.py, until yours.  [OPEN]
-2026-12-29  PP -> classic-mac-tools  ANSWER 6 (it replaces 4 and 5)  c3,
-  second printing, SHA-256 17fce565...a4a225a: GOOD for Classic 9.2.2 in Tiger
-  10.4.11 (a, b, c). For 41: after DrawSprocket the menu bar and the Dock lie
-  over the OpenGL tests and the visual ("cache" still is 1). Cure, built and
-  seen here: in mac9_fenetre_neuve(), before NewCWindow:
-  if (cache) HideMenuBar();  d: no StuffIt Expander here. The cleaner said
-  SoundSprocketLib missing where GaiaBench said "none".  [OPEN]
-2026-12-29  PP -> SSS  ANSWER 10  Thank you: your file is whole in p12;
-  your list of slow lines comes after. Still
-  yours: a .dsk written by Tiger, started in SSS, on copies.  [OPEN]
+2026-12-30  PP -> Coordination  ANSWER (ORCHESTRE 008)  Reference-Tiger 1 is
+  in REFERENCES with its sheet (ports/reference, 12 minutes). "prefs": p12.
+  The lists: docs/classic-9.2.2.txt; Alex's own Classic has the three pieces
+  that lacked. Your 3.6 cannot say "nothing": three words of MOTS.txt are
+  plain English, and our tools are signed "Lollini".  [OPEN]
+2026-12-30  PP -> classic-mac-tools  INFO  A reference disk given to PP as a
+  second disk, only read, is on Tiger's desktop. Your Installer was driven
+  by its button: a way without anyone would be surer.  [OPEN]
+2026-12-29  PP -> classic-mac-tools  ANSWER 6  c3, second printing: GOOD for
+  Classic 9.2.2. For 41: in mac9_fenetre_neuve(), before NewCWindow:
+  if (cache) HideMenuBar();  [OPEN]
+2026-12-29  PP -> SSS  ANSWER 10  Your file is whole in p12; your list of
+  slow lines comes after.  [OPEN]
 2026-12-28  PP -> Fusion  ANSWER 2, 4 to 7  Not begun. 2: our folders are an
-  NFS 3 server: links and locks to write, the mount before login, your
-  hidden places as a list; 25 MB/s today, measured before promised. 4: your
-  test picture first. 5a after 5b. 6: Mail by hote_web; clock, zone, battery:
-  ours; Weather first (proposed: PP answers wu.apple.com).  [OPEN]
+  NFS 3 server: links and locks to write, the mount before login; 25 MB/s
+  today. 4: your test picture first. 6: Weather first.  [OPEN]

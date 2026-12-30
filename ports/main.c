@@ -24,6 +24,12 @@ extern int pt_jit_count; /* exec_backend.h */
 #include <errno.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -297,6 +303,56 @@ static const char *shared(int i, const char *end) {
     return b;
 }
 /* This program, this computer, these settings: the first line of log.txt, and Ptolemy-Ports.txt in the shared folders. */
+/* The cores of this computer, not their threads (a MacBook Air of 2015: 2 cores, 4 threads). 0: not known. PP_PHYSICAL for the lab. */
+static int cores(void) {
+    const char *lab = getenv("PP_PHYSICAL");
+    int n = lab ? atoi(lab) : 0;
+#if defined(__linux__)
+    for (int cpu = 0, first; !lab && cpu < 1024; cpu++) { /* the first thread of each core names itself first */
+        char path[96];
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", cpu);
+        FILE *f = fopen(path, "r");
+        if (!f)
+            break;
+        n += fscanf(f, "%d", &first) == 1 && first == cpu;
+        fclose(f);
+    }
+#elif defined(__APPLE__)
+    size_t size = sizeof n;
+    if (!lab && sysctlbyname("hw.physicalcpu", &n, &size, NULL, 0))
+        n = 0;
+#elif defined(_WIN32)
+    SYSTEM_LOGICAL_PROCESSOR_INFORMATION info[256];
+    DWORD bytes = sizeof info;
+    if (!lab && GetLogicalProcessorInformation(info, &bytes))
+        for (DWORD i = 0; i < bytes / sizeof *info; i++)
+            n += info[i].Relationship == RelationProcessorCore;
+#endif
+    return n;
+}
+/* As many G4s as the settings say, if this computer can carry them: the settings may come from a larger one (a clone, a key). Each G4 has a
+ * processor of its own and as many are left for the rest; with two cores or one, one G4 (Alex, 30 Dec): two G4s on two cores left nothing to
+ * the card, the sound and the system. */
+static int g4s_here(int *asked, const char **why) {
+    static char said[64];
+    int threads = SDL_GetCPUCount(), most = threads / 2, own = cores();
+    *asked = PP_ONE_G4 ? 1 : atoi(pp_setting("cpus", "1"));
+    int n = *asked > most && most ? most : *asked;
+    if (own > 0 && own <= 2)
+        n = 1, snprintf(said, sizeof said, "%d core%s", own, own > 1 ? "s" : "");
+    else
+        snprintf(said, sizeof said, "%d threads", threads);
+    *why = said;
+    return n < 1 ? 1 : n;
+}
+/* --fits, for a session that chooses its emulator before it starts one (Fusion-2005; Alex, 30 Dec): 2 GB of this computer's memory stay for its
+ * system, the rest must hold the Mac's. One line, and the answer in the exit code: 0 yes, 3 no. */
+static int fits(void) {
+    const char *why;
+    int asked, g4s = g4s_here(&asked, &why), here = SDL_GetSystemRAM(), mac = (int)ram_mb(), ok = here >= 2048 + mac;
+    printf("fits: %s: %d MB here, 2048 for the system, %d for the Mac; %d G4 (%s)\n", ok ? "yes" : "no", here, mac, g4s, why);
+    return ok ? 0 : 3;
+}
 static void describe(void) {
     char how[64];
     snprintf(how, sizeof how, "%s ; %s ; %u MB", strcmp(pp_setting("jit", "true"), "false") ? "JIT" : "interpreter", pp_setting("cpu", "7447a"), ram_mb());
@@ -480,6 +536,8 @@ int main(int argc, char **argv) {
     find_settings(base);
     if (argc > 1 && !strcmp(argv[1], "--fusion")) /* Fusion-2005's session: host_sdl.c; also after a restart of the Mac */
         setenv("PP_FUSION", "1", 1), argc--, argv++;
+    if (argc > 1 && !strcmp(argv[1], "--fits"))
+        return fits();
     if (argc > 1 && argv[1][0] == '-')
         return pt_engine_main(argc, argv);
     struct stat st;
@@ -534,11 +592,12 @@ int main(int argc, char **argv) {
         snprintf(mode, sizeof mode, "%ux%u", w, h), setenv("PT_EDID_MODE", mode, 0);
     setenv("PP_MONITOR", pp_setting("monitor", "0"), 0); /* machine.c */
 #endif
-    int g4s = PP_ONE_G4 ? 1 : atoi(pp_setting("cpus", "1")), most = SDL_GetCPUCount() / 2;
-    char cpus[8]; /* the settings may come from a larger computer: each G4 has a processor here, and as many are left for the rest */
-    snprintf(cpus, sizeof cpus, "%d", g4s > most && most ? most : g4s);
-    if (atoi(cpus) != g4s)
-        fprintf(stderr, "processors: %s G4 and not %d: this computer has %d threads\n", cpus, g4s, 2 * most);
+    const char *why;
+    int g4s, here = g4s_here(&g4s, &why);
+    char cpus[8];
+    snprintf(cpus, sizeof cpus, "%d", here);
+    if (here != g4s)
+        fprintf(stderr, "processors: %s G4 and not %d: this computer has %s\n", cpus, g4s, why);
     setenv("PT_CPUS", cpus, anew || PP_ONE_G4);
     setenv("PT_WEB", strcmp(pp_setting("webgate", "true"), "true") ? "0" : "1", anew); /* the secure web for Safari: web.c, upstream's own on Apple silicon */
     setenv("PP_MODKEYS", pp_setting("modkeys", ""), anew); /* host_sdl.c */
