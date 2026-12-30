@@ -1650,9 +1650,15 @@ only after the same trial on a copy or on a worthless disk.
 13. CHANGELOG
 -------------
 2026-12-30  Seen by Alex on YouTube (watch?v=GVCQMmHTUGY): someone runs p12
-            on a real Windows, with Leopard 10.5; fast, YouTube plays in
-            PowerFox; QuickTime does not play something. Not read here (the
-            page was closed to us): what failed is still to learn.
+            on a real Windows (a recent AMD), Leopard 10.5, four G4s: faster
+            than a real quad G5; YouTube plays in PowerFox; Chess plays.
+            QuickTime: no picture, no sound for big-buck-bunny-1080p-
+            30sec.mp4, which VLC plays. NOT found again here: Tiger,
+            QuickTime 7.5.5, one G4 and four: H.264 baseline, main and high,
+            up to 1080p with AAC, all play (pictures seen; sound not heard).
+            Halo: two pointers, one blinks in the middle: the game moves
+            the pointer itself and wants a mouse's steps, we give places
+            (a tablet). To do: a mouse for games.
 2026-12-30  Alex, MacBook Air, Fusion's session, p13: battery and sound keys
             good. The keys of the two lights do nothing there: Fusion's.
 2026-12-30  p14: two G4s at most on four threads, one under four; --fits
