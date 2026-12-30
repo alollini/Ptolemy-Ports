@@ -465,7 +465,8 @@ The mouse in Photoshop (p13; Alex, 30 Dec: "choppy, 60 a second at least").
   An ordinary pointer is the card's, 125 places a second. A large brush's
   (seen with 39 pixels on the screen) is not: Adobe's own library draws it,
   in a thread that looks where the mouse is, READS THE SCREEN around it,
-  moves a small window, sleeps for 1/60 s. In the lab, mouse at 125 Hz, a brush of 78 pixels, places a second:
+  moves a small window, sleeps for 1/60 s. In the lab, mouse at 125 Hz, a
+  brush of 78 pixels, places a second:
                                           p12    p13
     3D card on (Alex's setting)            36     58 (55 to 60)
     3D card off                            57     60
