@@ -24,12 +24,6 @@ extern int pt_jit_count; /* exec_backend.h */
 #include <errno.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
-#ifdef __APPLE__
-#include <sys/sysctl.h>
-#endif
-#ifdef _WIN32
-#include <windows.h>
-#endif
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -303,47 +297,17 @@ static const char *shared(int i, const char *end) {
     return b;
 }
 /* This program, this computer, these settings: the first line of log.txt, and Ptolemy-Ports.txt in the shared folders. */
-/* The cores of this computer, not their threads (a MacBook Air of 2015: 2 cores, 4 threads). 0: not known. PP_PHYSICAL for the lab. */
-static int cores(void) {
-    const char *lab = getenv("PP_PHYSICAL");
-    int n = lab ? atoi(lab) : 0;
-#if defined(__linux__)
-    for (int cpu = 0, first; !lab && cpu < 1024; cpu++) { /* the first thread of each core names itself first */
-        char path[96];
-        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", cpu);
-        FILE *f = fopen(path, "r");
-        if (!f)
-            break;
-        n += fscanf(f, "%d", &first) == 1 && first == cpu;
-        fclose(f);
-    }
-#elif defined(__APPLE__)
-    size_t size = sizeof n;
-    if (!lab && sysctlbyname("hw.physicalcpu", &n, &size, NULL, 0))
-        n = 0;
-#elif defined(_WIN32)
-    SYSTEM_LOGICAL_PROCESSOR_INFORMATION info[256];
-    DWORD bytes = sizeof info;
-    if (!lab && GetLogicalProcessorInformation(info, &bytes))
-        for (DWORD i = 0; i < bytes / sizeof *info; i++)
-            n += info[i].Relationship == RelationProcessorCore;
-#endif
-    return n;
-}
-/* As many G4s as the settings say, if this computer can carry them: the settings may come from a larger one (a clone, a key). Each G4 has a
- * processor of its own and as many are left for the rest; with two cores or one, one G4 (Alex, 30 Dec): two G4s on two cores left nothing to
- * the card, the sound and the system. */
+/* As many G4s as the settings say, if this computer can carry them: the settings may come from a larger one (a clone, a key). Each G4 has
+ * a thread of this computer and as many are left for the card, the sound and the system: 4 threads carry two G4s (a MacBook Air of 2015, two
+ * cores: Alex, 30 Dec; its starts and Photoshop use both), fewer than 4 carry one. PP_THREADS for the lab. */
 static int g4s_here(int *asked, const char **why) {
-    static char said[64];
-    int threads = SDL_GetCPUCount(), most = threads / 2, own = cores();
+    static char said[32];
+    const char *lab = getenv("PP_THREADS");
+    int threads = lab ? atoi(lab) : SDL_GetCPUCount(), most = threads / 2 > 1 ? threads / 2 : 1;
     *asked = PP_ONE_G4 ? 1 : atoi(pp_setting("cpus", "1"));
-    int n = *asked > most && most ? most : *asked;
-    if (own > 0 && own <= 2)
-        n = 1, snprintf(said, sizeof said, "%d core%s", own, own > 1 ? "s" : "");
-    else
-        snprintf(said, sizeof said, "%d threads", threads);
+    snprintf(said, sizeof said, "%d thread%s", threads, threads > 1 ? "s" : "");
     *why = said;
-    return n < 1 ? 1 : n;
+    return *asked > most ? most : *asked < 1 ? 1 : *asked;
 }
 /* --fits, for a session that chooses its emulator before it starts one (Fusion-2005; Alex, 30 Dec): 2 GB of this computer's memory stay for its
  * system, the rest must hold the Mac's. One line, and the answer in the exit code: 0 yes, 3 no. */
