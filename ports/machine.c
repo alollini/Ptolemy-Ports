@@ -21,8 +21,8 @@
 #include "cores.h"
 #include "threads.h"
 #include "devices.h"
-#ifndef PP_M4
 #include "machine.h"
+#ifndef PP_M4
 #include "gl/context.h"
 #include "optics/executor.h"
 #endif
@@ -397,6 +397,10 @@ static int pp_display_mode(PtRadeon *d, unsigned w, unsigned h, unsigned depth, 
 static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value) {
     static const char number[] = ": pp2 \" screen\" find-package if >r 2 encode-int \" device-id\" r@ encode-property "
                                  "2 encode-int \" subsystem-id\" r> encode-property then ; pp2 ";
+    /* Apple's platform driver counts batteries in the power manager's "prim-info", its own looks for a node of that name (battery.c). */
+    static const char battery[] = ": pp4 \" /pci/mac-io/via-pmu\" find-package if active-package! new-device \" battery\" device-name finish-device then "
+                                  "\" /pci/mac-io/via-pmu/power-mgt\" find-package if \" prim-info\" rot get-package-property 0= if drop h# 19 + 1 swap c! then then "
+                                  "device-end ; pp4 ";
     static const char theirs[] = "Shut down, then make a new machine with a bootable CD image (File > New Machine Without a System).",
                       ours[] = "Drop a Mac OS X disk made by Ptolemy (a copy), or a CD image, on this window.";
     static char with[4096], rows[512];
@@ -405,8 +409,8 @@ static int pp_nvram_set_of(PtNvram *n, const char *name, const char *value) {
         snprintf(rows, sizeof rows, ": pp3 d# %u dup to line-bytes encode-int \" screen\" find-package if >r \" linebytes\" r> encode-property else 2drop then ; "
                                     ": ppv h# 1ce iow! h# 1d0 iow! ; pp3 d# %u 6 ppv d# %u 1 ppv d# %u 2 ppv d# 32 3 ppv 1 4 ppv ",
                  (m->width + 63) / 64 * 256, (m->width + 63) / 64 * 64, m->width, m->height);
-    if (strcmp(name, "boot-command") ||
-        (size_t)snprintf(with, sizeof with, "%s%s%s", rows, picture_only() ? number : "", value) >= sizeof with)
+    if (strcmp(name, "boot-command") || (size_t)snprintf(with, sizeof with, "%s%s%s%s", rows, picture_only() ? number : "",
+                                                         pp_battery_look() ? battery : "", value) >= sizeof with)
         return pt_nvram_set_of(n, name, value);
     char *text = strstr(with, theirs);
     if (text) {
@@ -468,6 +472,7 @@ static void pp_service(PtDevices *d, uint64_t now) {
     static uint64_t line, last, gap; /* the longest time without us: more than a few ms, and the Mac's clock stands still */
     gap = last && now - last > gap ? now - last : gap, last = now;
     services++;
+    pp_battery_tell(&d->pmu);
     if (!cpu_of[1]) /* several G4s: Linux's affair */
         pp_cores();
 #ifndef PP_M4

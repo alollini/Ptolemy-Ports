@@ -116,6 +116,10 @@ static const int8_t pmu_reply[256] = {
      0,  0,  1,  0,  0,  0,  0,  0, -1, -1,  2, -1, -1, -1, -1,  0,  /* e0 */
      0,  0,  0,  0,  0,  0,  0,  0, -1, -1, -1, -1, -1, -1, -1, -1,  /* f0 */
 };
+/* What Mac OS X's handleEnvInterrupt reads: 1 the lid is closed, 4 on the mains, 16 look at the battery again. */
+static uint8_t environment(const PtPmu *p) {
+    return (uint8_t)((p->lid ? 1 : 0) | (p->ac ? 4 : 0) | (p->battery ? 16 : 0));
+}
 /* Executes a complete PMU command and builds its reply: real-time clock, PRAM, interrupt mask, ADB (no devices
  * behind it), battery state, power control, shutdown and restart. */
 static void nd_pmu_reply(PtPmu *p) {
@@ -190,8 +194,10 @@ static void nd_pmu_reply(PtPmu *p) {
         r[0] = p->intbits;
         p->reply_size = 1;
         if (p->intbits & 0x10)
-            p->reply_size = 3;
-        p->intbits = 0;
+            p->reply_size = 3, r[0] &= (uint8_t)~0x40; /* one event with a word of its own at a time */
+        else if (p->intbits & 0x40)
+            r[1] = environment(p), p->reply_size = 2;
+        p->intbits &= (uint8_t)~r[0];
         break;
     case 0x7e:
     case 0x7f:
@@ -234,7 +240,7 @@ static void nd_pmu_reply(PtPmu *p) {
         p->native_pending_power = PT_POWER_RESET;
         break;
     case 0xdc:
-        r[0] = p->lid ? 1 : 0;
+        r[0] = p->battery ? environment(p) : p->lid ? 1 : 0;
         p->reply_size = 1;
         break;
     case 0xdf:

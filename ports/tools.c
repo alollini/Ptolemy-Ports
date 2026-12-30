@@ -3,6 +3,7 @@
  * the shared folders (nfs.c) mounted at each login, files dropped on the window copied to the desktop, and the clipboard. One
  * thread, which sleeps between two looks. */
 #include "history.h"
+#include "machine.h"
 #include "nfs.h"
 #include "tools.h"
 #include "usbdisk.h"
@@ -216,11 +217,19 @@ static void offer_disc(int there, int now) {
         pp_tell("For shared folders and the clipboard: open the disc ptolemytools on the Mac's desktop, then install.command", 0);
     }
 }
+/* The battery's own item in the menu bar, once for each user of each Mac: who takes it away does not see it again. */
+static void show_battery(void) {
+    char answer[1024];
+    ask(1, (const char *[]){"/bin/sh", "-c", "D=io.github.alollini.ptolemy-ports; defaults read $D battery > /dev/null 2>&1 || "
+        "{ open '/System/Library/CoreServices/Menu Extras/Battery.menu' && defaults write $D battery shown; }"}, 3, 30, answer);
+}
 static int follow(void *unused) {
     char answer[1024];
     for (int there = 0, wait = 5, told = 0;;) {
         ask(0, NULL, 0, 5, answer);
-        int now = strstr(answer, "agent=registered") != NULL;
+        int now = strstr(answer, "agent=registered") != NULL, battery = pp_battery_look();
+        if (battery && now && !there)
+            show_battery();
         SDL_LockMutex(lock);
         if (now && !there)
             memset(mounted, 0, sizeof mounted), look = 1, wait = 5; /* a login: volumes of the last one are gone */
