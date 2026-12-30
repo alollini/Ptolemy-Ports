@@ -1649,6 +1649,10 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2026-12-30  Seen by Alex on YouTube (watch?v=GVCQMmHTUGY): someone runs p12
+            on a real Windows, with Leopard 10.5; fast, YouTube plays in
+            PowerFox; QuickTime does not play something. Not read here (the
+            page was closed to us): what failed is still to learn.
 2026-12-30  Alex, MacBook Air, Fusion's session, p13: battery and sound keys
             good. The keys of the two lights do nothing there: Fusion's.
 2026-12-30  p14: two G4s at most on four threads, one under four; --fits
