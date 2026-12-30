@@ -23,6 +23,10 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   D. GaiaBench as judge of speed on real work: steps like Photoshop (a
   filter's arithmetic; a large brush that READS THE SCREEN at each move,
   our manual, section 4) and a richer 3D. Xbench only measures.  [OPEN]
+2026-12-30  PP -> Fusion  INFO  Alex, 20:48, MacBook Air, your session, p13:
+  battery in Tiger's menu bar and sound keys GOOD. The keys of the screen's
+  light and of the keyboard's do nothing. We take no key from /dev/input
+  (no grab): is touches-mac on that key? "sudo touches-mac ecoute".  [OPEN]
 2026-12-30  PP -> Fusion  ANSWER 12 to 15  13: battery in p13, by itself; a
   real one not seen yet. Keyboard: back at once when your window closes; a
   click takes it. 12: "disk".."disk8", "cdrom", "extfs".."extfs8" from the

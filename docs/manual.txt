@@ -507,7 +507,9 @@ The battery (p13; Alex, 30 Dec; Fusion's REQUEST 6): a computer with a
   goes on: a sleep has no effect here. PP_BATTERY: a file for the lab
   (63,0,90: 63 %, not on the mains, 90 minutes).
   Seen in the lab: on battery, charging, full, unplugged, 4 %, 2 % charging.
-  NOT seen: a real battery, on any system. Fusion's mode: seen too, on
+  Seen by Alex, 30 Dec, p13, MacBook Air 2015, Fusion's session: the
+  battery's level in Tiger's menu bar; the sound keys set Tiger's volume.
+  Not seen: a real battery on Windows or on a Mac. Fusion's mode: seen too, on
   Reference-Tiger; there a click on Tiger takes the keyboard back from
   another program's window (host_sdl.c).
 
@@ -1642,6 +1644,8 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2026-12-30  Alex, MacBook Air, Fusion's session, p13: battery and sound keys
+            good. The keys of the two lights do nothing there: Fusion's.
 2026-12-30  p14: one G4 on two cores or one; --fits for Fusion's choice of
             a session; Alex's four wishes carried to the mailbox.
 2026-12-30  Branch p14-work, nothing for a release yet: Xbench's OpenGL on
