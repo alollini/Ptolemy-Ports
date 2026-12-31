@@ -1645,10 +1645,48 @@ only after the same trial on a copy or on a worthless disk.
   labwc) keeps the Super key, an Apple keyboard's Command: SSS r86 has the
   cure (BasiliskII/src/SDL/super_wayland.h), to be taken. With a PC keyboard
   Command is Alt: no trouble expected.
+- Expose and Classic's windows; a preview by the space bar (Alex, 31 Dec).
+  Seen in the lab's Tiger (SimpleText in Classic, TextEdit, a Finder
+  window; the window server's own list read by a Ruby script through
+  CoreGraphics): F9 shrinks Tiger's windows; Classic's keep their place and
+  their alpha in the list and are drawn no more; F11 the same. It is
+  Apple's own: Pogue's "Missing Manual" (Panther, chapter 4) says it of
+  real Macs. The Dock does it (likely by CGSSetWindowListSystemAlpha, which
+  it has). Why, a guess at 75 %: Classic draws all its windows in one
+  buffer for the screen (CoreGraphics has CGSClassicSurfaceForDisplay and
+  CGSFlushClassicShape), so the server holds a shape for each of them and
+  no picture to shrink.
+  Ways. A, change the Dock: Apple's program, and the server has likely
+  nothing to shrink: no. B, a stand-in: one small program of ours in Tiger
+  keeps under each of Classic's windows an ordinary window with its
+  picture; Tiger's own Expose spreads it as any other; a click brings
+  Classic's program to the front. Nothing of Apple's changed, nothing in
+  the engine. C, an Expose of ours by the host (SSS with UX fixer d14): it
+  replaces Tiger's and is much more work: no. D, UX fixer d14 inside
+  Classic: two Exposes, not one: no. B is the way. Its weak points: a
+  Classic window under another Classic window has only its last picture
+  (UX fixer has them whole: later, with classic-mac-tools); the right
+  window of a program that has several; the moment Expose begins.
+  The preview: the same small program. Space in the Finder (an event tap:
+  CGEventTapCreate answers in 10.4.11), one file chosen, no name being
+  typed: a window of ours with the picture, read by Tiger itself, grown
+  from the icon's place by the window server (the 3D card, so the host's),
+  Alex's steps, a modern macOS's times. Tiger has a slideshow of its own
+  (the Finder's "Slideshow", Slideshow.framework): no drawing code, but no
+  growing from the icon, and the key must be caught all the same.
+  To settle first: who compiles for PowerPC (nobody in the lab, no Xcode in
+  the lab's Tiger; Ruby 1.8.2 with "dl" is in every Tiger and is enough for
+  a proof; classic-mac-tools has Retro68, Carbon), and how to know that a
+  name is being typed (the accessibility switch is off by default).
+  Nothing built yet.
 
 
 13. CHANGELOG
 -------------
+2026-12-31  Alex: Expose must spread Classic's windows as it spreads Tiger's,
+            and Tiger needs the space bar's preview. Studied in the lab,
+            nothing built: section 12 (Apple's Dock hides them, on real
+            Macs too; our way: stand-in windows, one small program).
 2026-12-30  Seen by Alex on YouTube (watch?v=GVCQMmHTUGY): someone runs p12
             on a real Windows (a recent AMD), Leopard 10.5, four G4s: faster
             than a real quad G5; YouTube plays in PowerFox; Chess plays.

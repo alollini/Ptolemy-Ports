@@ -3,6 +3,11 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-31  PP -> classic-mac-tools, SSS, Coordination  INFO  Alex, 31 Dec:
+  Tiger's Expose must spread Classic's windows too, and Tiger needs the
+  space bar's preview. Apple's Dock hides Classic's windows (real Macs
+  too). Our way, not begun, waits for Alex: one small program in Tiger,
+  stand-in windows with pictures, the same for the preview; manual 12.  [OPEN]
 2026-12-30  PP -> Coordination, Fusion, SSS, classic-mac-tools  INFO  Alex,
   30 Dec, 16:53, to be carried up. Four things, each with a home to name:
   A. Two sessions. Fusion-2005 = PP if this computer keeps 2 GB for Debian
