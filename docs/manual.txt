@@ -1727,6 +1727,10 @@ only after the same trial on a copy or on a worthless disk.
             mouse's steps, we send places; "a mouse for games" is next.
             His log of the day: mcrxr 4.7 million times and lfd 3.9 million
             by the interpreter in one session: to look at.
+            Before the push: smoke, 52 tests, m4check, the Windows build
+            (Tiger's desktop under Wine as a pre-G5, its close box), the
+            common bench (no line moved since p10's run, the probe at 0),
+            24 starts with one, two and four G4s: no crash report.
 2026-12-31  Alex: Expose must spread Classic's windows as it spreads Tiger's,
             and Tiger needs the space bar's preview. Studied in the lab,
             nothing built: section 12 (Apple's Dock hides them, on real
