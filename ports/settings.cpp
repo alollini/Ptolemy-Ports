@@ -331,7 +331,15 @@ void pane_of_screen(void)
 	static const int known[][2] = {{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 800}, {1280, 960}, {1360, 768}, {1440, 900},
 		{1600, 900}, {1600, 1200}, {1680, 1050}, {1920, 1080}, {1920, 1200}, {2560, 1440}, {2560, 1600}, {3440, 1440}, {3840, 2160}};
 	std::string &screen = now["screen"], &chosen = now["macsize"];
-	auto name = [](int w, int h) { return std::to_string(w) + " x " + std::to_string(h); };
+	// "1024 x 768  (4:3)", ShapeShiftShaver's rule (its size_text, shapes within 1 %; issue 14): which sizes have this screen's shape
+	auto name = [](int w, int h) {
+		static const int shapes[][2] = {{5, 4}, {4, 3}, {3, 2}, {16, 10}, {16, 9}, {21, 9}};
+		std::string t = std::to_string(w) + " x " + std::to_string(h);
+		for (auto &f : shapes)
+			if (h > 0 && abs(w * f[1] - h * f[0]) * 100 <= h * f[0])
+				return t + "  (" + std::to_string(f[0]) + ":" + std::to_string(f[1]) + ")";
+		return t;
+	};
 	int w = 0, h = 0;
 	bool full = !screen.compare(0, 3, "dga");
 	ImGui::SeparatorText("Screen");
@@ -349,7 +357,7 @@ void pane_of_screen(void)
 	if (!chosen.empty())
 		shown = chosen.substr(0, chosen.find('x')) + " x " + chosen.substr(chosen.find('x') + 1) + ", chosen in Mac OS X";
 	label("The Mac's screen:");
-	ImGui::SetNextItemWidth(em(18));
+	ImGui::SetNextItemWidth(em(22));
 	if (ImGui::BeginCombo("##screen", shown.c_str())) {
 		SDL_Rect most = pp_largest_screen();
 		auto item = [&](const std::string &t, int iw, int ih) {
@@ -416,13 +424,16 @@ void pane_of_network(void)
 void pane_of_machine(void)
 {
 	static const IChoice memory[] = {{512, "512 MB"}, {768, "768 MB"}, {1024, "1 GB"}, {1536, "1.5 GB"}, {2048, "2 GB"}};
-	static const Choice cpus[] = {{"7447a", "PowerPC G4 (7447A)"}, {"7455", "PowerPC G4 (7455)"}, {"7400", "PowerPC G4 (7400)"},
-		{"750", "PowerPC G3 (750)"}};
+	static const Choice cpus[] = {{"7447a", "PowerPC G4 (7447A)"}, {"pre-g5", "Pre-G5 (G4 7447A and more)"}, {"7455", "PowerPC G4 (7455)"},
+		{"7400", "PowerPC G4 (7400)"}, {"750", "PowerPC G3 (750)"}};
 	ImGui::SeparatorText("Mac");
 	label("Memory:");
 	combo_int("##ramsize", "ramsize", memory, 5, em(8), "Mac OS X 10.4 is at ease with 1.5 GB", "%d MB");
 	label("Processor:");
-	combo_text("##cpu", "cpu", cpus, 4, em(14), NULL);
+	combo_text("##cpu", "cpu", cpus, 5, em(17), NULL);
+	if (now["cpu"] == "pre-g5")
+		text("Pre-G5: the G4, and the few instructions that a program made for the G5 alone asks for. No real Mac is like it; "
+			"Mac OS X still sees a G4.");
 	if (PP_ONE_G4)
 		text("One: on this kind of computer the translator has one for now.");
 	else if (now["cpu"] != "750") {

@@ -911,7 +911,7 @@ static int fp_exec(CPU *c, uint32_t in) {
             inv = VXZDZ;
         break;
     case 22:
-        if (!c->is970)
+        if (!c->is970 && !c->pre_g5)
             return -1;
         ub = 1;
         fn = op_sqrt;
@@ -1015,7 +1015,7 @@ static int fp_exec(CPU *c, uint32_t in) {
     switch (xo) {
     case 814:
     case 815: {
-        if (!c->is970)
+        if (!c->is970 && !c->pre_g5)
             return -1;
         int invalid = is_nan(bb);
         double rounded = 0;
@@ -1044,7 +1044,7 @@ static int fp_exec(CPU *c, uint32_t in) {
         goto frc;
     }
     case 846: {
-        if (!c->is970)
+        if (!c->is970 && !c->pre_g5)
             return -1;
         int64_t integer = (int64_t)bb;
         fp_begin(c->fpscr & 3);
@@ -1155,6 +1155,7 @@ void ppc_fp_settle(CPU *c) {
         return;
     CPU s;
     s.is970 = c->is970;
+    s.pre_g5 = c->pre_g5;
     s.spr[287] = c->spr[287];
     s.fpscr = c->fpscr;
     memcpy(s.fpr, c->fs_x, 3 * sizeof(double));

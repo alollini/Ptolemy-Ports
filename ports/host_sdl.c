@@ -840,11 +840,18 @@ int pt_stand_window_main(PtStandWindow *w) {
                 if (pp_dropped(e.drop.file, w->media))
                     atomic_store(w->stop, 1);
                 SDL_free(e.drop.file);
-            } else if (e.type == SDL_QUIT) {
+            } else if (e.type == SDL_QUIT || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE && e.window.windowID == SDL_GetWindowID(win))) {
                 /* While a system runs, the close box is the Mac's power key: the system itself then offers Shut Down.
                  * Again within 20 s, or before any system runs, it is the plug: the machine closes its disk and ends,
-                 * and `ended` comes. */
-                static Uint32 asked;
+                 * and `ended` comes.
+                 * The box is the window's own event: SDL makes a "quit" of it only for the last window, and the graphics
+                 * card's hidden one is another (issue 12: the box did nothing when the card drew). Where SDL still adds
+                 * its "quit" to the same click, that one is not a second click. */
+                static Uint32 asked, box;
+                if (e.type == SDL_QUIT && box && SDL_GetTicks() - box < 1000)
+                    continue;
+                if (e.type != SDL_QUIT)
+                    box = SDL_GetTicks() | 1;
                 if (seen_pointer && (!asked || SDL_GetTicks() - asked > 20000)) {
                     asked = SDL_GetTicks() | 1;
                     send((PtInputEvent){.type = PT_INPUT_KEY, .usage = SDL_SCANCODE_POWER, .pressed = 1});

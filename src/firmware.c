@@ -2746,6 +2746,7 @@ static uint32_t irq970(CPU *c, uint32_t ack) {
 }
 #endif
 static unsigned cpu_model;
+static int pre_g5; /* Ptolemy-Ports: --cpu pre-g5, the 7447a and the 970's five floating-point instructions */
 static int machine(void);
 static void stop_signal(int sig) {
     (void)sig;
@@ -2847,6 +2848,8 @@ int main(int argc, char **argv) {
                 continue;
             }
 #endif
+            if ((pre_g5 = !strcmp(v, "pre-g5")))
+                v = "7447a";
             for (cpu_model = 0; cpu_model < sizeof cpus / sizeof *cpus && strcmp(v, cpus[cpu_model].name); cpu_model++)
                 ;
             if (cpu_model == sizeof cpus / sizeof *cpus)
@@ -3387,6 +3390,7 @@ static int machine(void) {
     c->pc = 0xfff00100;
     c->msr = MSR_IP;
     c->spr[287] = cpus[cpu_model].pvr;
+    c->pre_g5 = pre_g5;
     c->spr[1017] = cpus[cpu_model].l2cr;
     for (int i = 0; i < 8; i++)
         c->cr[i] = cr_make(0, 0, 0, 0);
@@ -3440,6 +3444,7 @@ static int machine(void) {
         o->sys = 2;
         o->pc = 0x100;
         o->spr[287] = c->spr[287];
+        o->pre_g5 = c->pre_g5;
         o->spr[1017] = c->spr[1017];
         o->spr[1023] = (uint32_t)n; /* PIR */
         memcpy(o->cr, c->cr, sizeof c->cr);

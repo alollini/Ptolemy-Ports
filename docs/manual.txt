@@ -551,6 +551,41 @@ A smaller computer (p14; Alex, 30 Dec). The settings travel with a
   Tried: Linux (PP_THREADS=4: two G4s in Tiger; 2: one), Windows under
   Wine. Not: a Mac; the two rules compared on the MacBook Air itself.
 
+Pre-G5 (p15; Alex, 31 Dec: "un processeur hybride simplifie", his name for
+  it). MachFox, a browser of today for Tiger (danupsher/machfox-browser),
+  is made for the G5 alone from its 3.3 on (-mcpu=970 -mno-powerpc64); on a
+  G4, ours or a real one, it ends at once: fcfid at 0000413c, in
+  TimeStamp::Startup (his log and his crash report of p14). Its 3.1, "for
+  G3 and G4", dies in dyld while libnss3 is placed: its own page calls it
+  broken. A compiler told "970, 32 bits" adds five instructions to a G4's:
+  fsqrt, fsqrts, fcfid, fctid, fctidz (mfocrf and mtocrf are a G4's mfcr
+  and mtcrf with one bit more, already taken). Upstream's interpreter has
+  them, for its 970: "cpu pre-g5" (Settings, Machine, "Pre-G5") opens them
+  to the 7447A (CPU.pre_g5; three tests in interp.c, --cpu pre-g5 in
+  firmware.c). All the rest is the G4's, PVR too: Mac OS X sees a 7450
+  (hw.cpusubtype 11), so a program that asks which Mac it is still takes
+  its G4 road. No real Mac is so: the default stays 7447a, exact. Both
+  translators hand the five to the interpreter (one exit each: exact
+  first; log.txt's "fallback opcodes" 63/846 and 63/815 will say if a
+  browser needs them faster). It is not a G5: no 64 bits, no other
+  instruction, the same machine. Tried: ports/lab/preg5-test.c (with the
+  switch, 2,700 cases, translator and interpreter alike and as this
+  computer's arithmetic; without, the illegal instruction both ways); the
+  five run for good in the lab's Tiger (Ruby, machine code in memory).
+  Not tried: MachFox itself, which the lab has not (Alex's trial); what it
+  asks next (its OpenGL drawing was made for a Radeon 9600) is not known.
+
+The close box when the card draws (p15; issue 12). SDL makes a "quit" of a
+  close box only for the last window, and the card's hidden window (gl/
+  context.cpp) is another: the box did nothing, on every system. Seen in
+  the lab on Linux, then cured: host_sdl.c takes the window's own event;
+  where SDL still adds its "quit" to the same click, that is no second
+  click (a second click within 20 s is the plug). Tried both ways, card
+  drawing or not: Tiger's Shut Down dialog, once, and the Mac lives.
+
+Sizes with their shape (p15; issue 14): "1024 x 768  (4:3)" in Settings,
+  Screen, by ShapeShiftShaver's rule (within 1 %).
+
 The end (p11, for Fusion): exit code 0: the Mac was shut down by its own
   menu; 97: stopped from outside (the close box twice, a signal, the
   settings closed), or not started; others: a fault. A Restart is no end:
@@ -875,6 +910,7 @@ M2  Usable: Linux and Windows
     Then: what is slow in his real work (Photoshop's filters, XPress,
     Distiller, Omnis, printing, copies, Unreal). Xbench only measures: never
     a change for its sake (Alex, 26 Dec). No G5 before Ptolemy 1.1.
+    (Pre-G5, p15, is no G5: section 4.)
     [later] pictures in the clipboard; the USB disk and real CDs (issue 7)
     on Windows; doors for other programs (names kept: SSSi, SSSw, SSSh,
     Coordination's ORCHESTRE 005).
@@ -1683,6 +1719,14 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2026-12-31  p15: "pre-G5", a G4 with the G5's five floating-point instructions,
+            for MachFox (Alex's idea and name; section 4). Issue 12: the
+            close box when the card draws. Issue 14: each screen size with
+            its shape. Halo 1.02 (Alex): starts, 800x600 full screen taken
+            (his log), but its pointer stays in the corner: it reads the
+            mouse's steps, we send places; "a mouse for games" is next.
+            His log of the day: mcrxr 4.7 million times and lfd 3.9 million
+            by the interpreter in one session: to look at.
 2026-12-31  Alex: Expose must spread Classic's windows as it spreads Tiger's,
             and Tiger needs the space bar's preview. Studied in the lab,
             nothing built: section 12 (Apple's Dock hides them, on real

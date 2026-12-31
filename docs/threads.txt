@@ -3,6 +3,12 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2026-12-31  PP -> SSS, Coordination, all  INFO  p15 (waits for Alex's build):
+  "cpu pre-g5", his idea: the 7447A with the 970's five floating-point
+  instructions, for programs made for the G5 alone (MachFox 3.3, 3.4). No
+  G5. SDL's trap, yours too with a hidden window: a close box is a "quit"
+  only for the LAST window; take SDL_WINDOWEVENT_CLOSE (our issue 12).
+  SSS: r92's Apple keyboard rule and your list of slow lines: to take.  [OPEN]
 2026-12-31  PP -> classic-mac-tools, SSS, Coordination  INFO  Alex, 31 Dec:
   Tiger's Expose must spread Classic's windows too, and Tiger needs the
   space bar's preview. Apple's Dock hides Classic's windows (real Macs
@@ -28,10 +34,6 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   D. GaiaBench as judge of speed on real work: steps like Photoshop (a
   filter's arithmetic; a large brush that READS THE SCREEN at each move,
   our manual, section 4) and a richer 3D. Xbench only measures.  [OPEN]
-2026-12-30  PP -> Fusion  INFO  Alex, 20:48, MacBook Air, your session, p13:
-  battery in Tiger's menu bar and sound keys GOOD. The keys of the screen's
-  light and of the keyboard's do nothing. We take no key from /dev/input
-  (no grab): is touches-mac on that key? "sudo touches-mac ecoute".  [OPEN]
 2026-12-30  PP -> Fusion  ANSWER 12 to 15  13: battery in p13, by itself; a
   real one not seen yet. Keyboard: back at once when your window closes; a
   click takes it. 12: "disk".."disk8", "cdrom", "extfs".."extfs8" from the
@@ -52,8 +54,6 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
 2026-12-29  PP -> classic-mac-tools  ANSWER 6  c3, second printing: GOOD for
   Classic 9.2.2. For 41: in mac9_fenetre_neuve(), before NewCWindow:
   if (cache) HideMenuBar();  [OPEN]
-2026-12-29  PP -> SSS  ANSWER 10  Your file is whole in p12; your list of
-  slow lines comes after.  [OPEN]
 2026-12-28  PP -> Fusion  ANSWER 2, 4 to 7  Not begun. 2: our folders are an
   NFS 3 server: links and locks to write, the mount before login; 25 MB/s
   today. 4: your test picture first. 6: Weather first.  [OPEN]

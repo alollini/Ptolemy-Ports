@@ -134,6 +134,9 @@ typedef struct CPU {
      * SLB: valid in esid bit 63, EA >> 28 in the remainder; vsid is slbmte's RS.
      * Reservations are owned by bus970, never the G4 reserve fields. */
     int is970;
+    /* Ptolemy-Ports, "pre-G5" (Alex, 31 Dec 2026): a G4 that also has the 970's five floating-point instructions for
+     * programs: fsqrt, fsqrts, fcfid, fctid, fctidz. All else is the 7447A's, its PVR too: the system sees a G4. */
+    int pre_g5;
     uint32_t gpr_hi[32], lr_hi, ctr_hi, pc_hi, msr_hi, spr_hi[1024];
     struct {
         uint64_t esid, vsid;
