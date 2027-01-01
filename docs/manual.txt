@@ -572,8 +572,59 @@ Pre-G5 (p15; Alex, 31 Dec: "un processeur hybride simplifie", his name for
   switch, 2,700 cases, translator and interpreter alike and as this
   computer's arithmetic; without, the illegal instruction both ways); the
   five run for good in the lab's Tiger (Ruby, machine code in memory).
-  Not tried: MachFox itself, which the lab has not (Alex's trial); what it
-  asks next (its OpenGL drawing was made for a Radeon 9600) is not known.
+
+What MachFox asked besides (p16; Alex and issue 16: neither 3.3 nor 3.4
+  opened in p15). Two things, found in the lab with 3.4 itself:
+  a. Its library XUL is labelled "made for a 970" (Mach-O cpusubtype 100).
+     Tiger's loader (dyld 46.16) refuses that on a G4: "incompatible
+     cpu-subtype". pp_label() (ports/pace.h) changes one branch of dyld as
+     it is translated, in memory only, when its neighbours are the known
+     ones. log.txt: "a library made for the G5 is let in".
+  b. 13 small helpers of the compiler (libgcc: shifts, compares, divisions
+     and conversions of 64-bit numbers) are in the 970's 64-bit code; the
+     90 MB beside have none. ports/g5help.h knows each by a fingerprint of
+     its first 12 words and gives its answer whole, on reaching it.
+     Anything else of 64 bits is the illegal instruction, as before. Left
+     out, never met: __muldc3, __divdc3, the unwinder.
+  Both only with "cpu pre-g5". The five instructions stay in translated
+  code now: a page of JavaScript 27.7 s, then 11.4 s. Checked: ports/lab/
+  g5help-test.c, 78,936 cases, 0 wrong, both ways; preg5-test.c, 2,700, 0.
+  MachFox 3.4, untouched, opens in the lab's Tiger and draws a local page
+  (canvas and JavaScript right). It needs the 3D card ("Drawn by this
+  computer's graphics card"): without it, it crashes in its own
+  GLContextProviderCGL::CreateForWindow. Not tried: a real web site; 3.3
+  (same helpers, same fingerprints).
+
+The keyboard is the Mac's (p16; ORCHESTRE 012, 7). While the window is in
+  front every shortcut goes to the Mac; given back when it is not. Ours:
+  Ctrl-Return (full screen), Ctrl-comma (settings), and one declared to
+  Coordination, as in SSS: Ctrl-Alt-G (a game's mouse). "mackeys false"
+  (Settings) leaves the desktop its own.
+  How, and what the system keeps whatever we do:
+  Linux    keyboard_care() in host_sdl.c: X11's grab, tried again at 0.2,
+           0.8 and 2.5 s (SDL's can fail in silence after Alt-Tab: SSS).
+           Kept: Ctrl-Alt-F1 to F12, SysRq, the light keys.
+  macOS    the system's shortcuts at rest (mac.m, pp_mac_shortcuts).
+           Kept: Command-Option-Esc, the power button, the light keys.
+  Windows  SSS's hook, whole (ports/sss/keyboard_windows.cpp, with four
+           small shims in compat/win). Kept: Ctrl-Alt-Del, Windows-L.
+  The belt, where the hold fails: a desktop that closes the window by
+  Command-W or -Q says only "close". With Command held or let go less than
+  0.3 s ago, the Mac gets its W or Q and is never turned off; Alt-F4, where
+  Alt is Command, counts so too. A click on the close box alone is the
+  power key, and a second within 20 s cuts the power.
+  Tried: Linux, under a desktop that keeps Super-W and Super-Q, French
+  keyboard: with the hold, and without it (the belt alone), one Finder
+  window closes, TextEdit quits, we stay. Windows: under Wine only, Alt-F4.
+  macOS: built, not run.
+
+A mouse for games (p16; Halo). We send places, as a tablet; a game wants
+  steps. By itself: when the Mac takes another screen size than its usual
+  one and hides its pointer for 1 s within 15 s, we send steps, until the
+  size comes back. A hidden pointer alone is not enough: Photoshop hides
+  it too. In a window: Ctrl-Alt-G, and again to leave. log.txt: "mouse: its
+  steps, for a game". Tried with a small program that reads as a game does,
+  not with Halo, which the lab has not.
 
 The close box when the card draws (p15; issue 12). SDL makes a "quit" of a
   close box only for the last window, and the card's hidden window (gl/
@@ -1531,9 +1582,7 @@ fifth was the firmware waiting for the disk by whole milliseconds: 14.9 ->
   nvram.bin), so two machines never write to the same disk.
 - Window managers keep shortcuts for themselves: Alt-Space folded the window
   in the lab and looked like a black screen; and the Mac keeps Command down
-  until it is pressed again (SSS has a cure, fix_stuck_modifiers). In full
-  screen SDL grabs the keyboard (Linux, Windows), and must be told to leave
-  Alt-Tab alone.
+  until it is pressed again. p16: section 4, "The keyboard is the Mac's".
 - A FILE LET GO TOOK THE STARTUP DISK'S PLACE (p1 to p9, all systems): what
   was dropped on the settings window was a CD by the end of its name, or else
   the disk: a WAV, a ROM, a keyboard map; and a .sparsebundle, which is a
@@ -1714,11 +1763,27 @@ only after the same trial on a copy or on a worthless disk.
   the lab's Tiger; Ruby 1.8.2 with "dl" is in every Tiger and is enough for
   a proof; classic-mac-tools has Retro68, Carbon), and how to know that a
   name is being typed (the accessibility switch is off by default).
-  Nothing built yet.
+  Nothing built yet. 1 Jan: Coordination says go, in our 10.4.13, for any
+  Tiger (ORCHESTRE 012, 4b, with the rules of the preview).
 
 
 13. CHANGELOG
 -------------
+2027-01-01  p16: the keyboard is the Mac's (ORCHESTRE 012, 7), its belt, a
+            mouse for games, MachFox 3.4 opens (section 4: a label and 13
+            helpers; issue 16). A form for reports (.github/ISSUE_TEMPLATE).
+            Before the push: smoke, 61 tests, m4check, the Windows build
+            (Tiger's desktop under Wine, Alt-F4), the common bench (no line
+            moved since p15's run, the probe at 0), 24 starts with one, two
+            and four G4s: no crash report.
+            Alex's log of 1 Jan, 14:48: Halo fell in its own code (a null
+            pointer) after "multiplayer": no illegal instruction, not
+            found again here. The log of 14:25 stops dead in Halo: why is
+            not known. Issue 15 (Leopard, no shared folder): not studied.
+            ORCHESTRE 012, 6c, the two traps: closed already: a count for
+            each stwcx. (pp_resv, jit_x86_64.c), an exact multiply-add
+            without FMA3 (ports/fma.h, fma-bits.c). Left: 6a mail (next),
+            5b, 4b, 6b, 6d, 2.
 2026-12-31  p15: "pre-G5", a G4 with the G5's five floating-point instructions,
             for MachFox (Alex's idea and name; section 4). Issue 12: the
             close box when the card draws. Issue 14: each screen size with

@@ -1017,6 +1017,19 @@ static int fp_exec(CPU *c, uint32_t in) {
     case 815: {
         if (!c->is970 && !c->pre_g5)
             return -1;
+        if (!(c->fpscr & 3) && fabs(fb) < 0x1p52) { /* Ptolemy-Ports: the ordinary case, without asking the processor's flags (a page's JavaScript) */
+            double q = (double)(int64_t)fb;
+            if (q != fb && xo == 814) {
+                double up = fabs(fb - q); /* exact */
+                if (up > 0.5 || (up == 0.5 && (int64_t)q & 1))
+                    q += fb < 0 ? -1 : 1;
+            }
+            if (q == fb || (c->fpscr & (XX | XE)) == XX) { /* the first inexact one goes the long way: FX, XX */
+                c->fpscr = (c->fpscr & ~(FR | FI)) | (q == fb ? 0 : FI) | (fabs(q) > fabs(fb) ? FR : 0);
+                fsetb(c, d, (uint64_t)(int64_t)q);
+                goto frc;
+            }
+        }
         int invalid = is_nan(bb);
         double rounded = 0;
         if (!invalid) {
@@ -1047,6 +1060,13 @@ static int fp_exec(CPU *c, uint32_t in) {
         if (!c->is970 && !c->pre_g5)
             return -1;
         int64_t integer = (int64_t)bb;
+        if (integer <= 1ll << 53 && integer >= -(1ll << 53)) { /* Ptolemy-Ports: exact */
+            c->fpscr &= ~(FR | FI);
+            r = d2b((double)integer);
+            fsetb(c, d, r);
+            set_fprf(c, r, 0);
+            goto frc;
+        }
         fp_begin(c->fpscr & 3);
         volatile double q = (double)integer;
         int e = fp_end();
@@ -1174,6 +1194,7 @@ void ppc_fp_settle(CPU *c) {
 }
 /* Interprets one PowerPC instruction at PC (the G3/G4 user and supervisor ISA, FP and AltiVec through helpers); a
  * pending interrupt is taken first. */
+#include "../ports/g5help.h"
 int interp_step(CPU *c) {
     if (c->is970) {
 #ifdef PT_ENABLE_970
@@ -1203,6 +1224,10 @@ int interp_step(CPU *c) {
         return 0;
     } // FP unavailable
     switch (op) {
+    case 30: /* Ptolemy-Ports, pre-G5 */
+        if (c->pre_g5 && pp_g5_helper(c, pc))
+            return 0;
+        return unimpl(c, in);
     case 0:
         if (c->env_hypercall && c->env_hypercall(c, in))
             break;

@@ -17,7 +17,7 @@
 static const char *const all[][2] = {{"disk", ""}, {"cdrom", ""}, {"bootcd", "false"}, {"extfs", ""}, {"extfsall", "false"},
 	{"extfs2", ""}, {"extfs2all", "false"}, {"extfs3", ""}, {"extfs3all", "false"}, {"extfs4", ""}, {"extfs4all", "false"},
 	{"extfs5", ""}, {"extfs5all", "false"}, {"extfs6", ""}, {"extfs6all", "false"}, {"extfs7", ""}, {"extfs7all", "false"},
-	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"}, {"webgate", "true"}, {"toolsdisc", "true"},
+	{"extfs8", ""}, {"extfs8all", "false"}, {"usbdisk", ""}, {"history", "10"}, {"mackeys", "true"}, {"screen", "win/1024/768"}, {"macsize", ""}, {"gfxaccel", "false"}, {"nosound", "false"}, {"modkeys", ""}, {"reservewindowskey", "true"}, {"ether", "slirp"}, {"webgate", "true"}, {"toolsdisc", "true"},
 	{"ramsize", "1610612736"}, {"cpu", "7447a"}, {"cpus", "1"}, {"jit", "true"}, {"jitcounters", "false"}, {"settingsatstart", ""},
 	{"disk2", ""}, {"disk3", ""}, {"disk4", ""}, {"disk5", ""}, {"disk6", ""}, {"disk7", ""}, {"disk8", ""}};
 enum { FOLDERS = 3 }; // the first one's place in the list; 8 pairs
@@ -402,10 +402,17 @@ void pane_of_keyboard(void)
 	text("Automatic: what is printed on an Apple keyboard. On another one, the places that the keys have on a Mac: Command is Alt, "
 	     "beside the space bar.");
 	text("This window during a session: Ctrl and the comma.");
+	check("All shortcuts go to the Mac while its window is in front",
 #ifdef _WIN32
-	check("Keep the Windows key from opening the Start menu", "reservewindowskey", false, "While the Mac's window has the keyboard, the "
-		"Windows key goes to the Mac only. At the next start");
+	      "reservewindowskey", false, "The Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc then do nothing in Windows. Click another window and they "
+	      "are Windows' again. At the next start");
+#elif defined(__APPLE__)
+	      "mackeys", false, "Command-Tab, Command-Space and macOS's other shortcuts are then the Mac's. Click another window and they are macOS's again");
+#else
+	      "mackeys", false, "Command-W, Command-Q, Command-Tab and the desktop's other shortcuts are then the Mac's. Click another window and they "
+	      "are the desktop's again");
 #endif
+	text("A game that holds the pointer has the mouse by itself. Ctrl, Alt and G: give it the mouse, or take it back.");
 }
 void pane_of_network(void)
 {

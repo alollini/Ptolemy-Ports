@@ -19,6 +19,7 @@
 #endif
 #ifdef __linux__
 #include <X11/Xutil.h>
+#include <dlfcn.h>
 #endif
 #include <errno.h>
 #include <pthread.h>
@@ -57,20 +58,15 @@ void pp_keep_shape(SDL_Window *window, int w, int h); /* macOS: mac.m */
 #ifdef __APPLE__
 void pp_mac_menu(void (*settings)(void)); /* the others: mac.m too */
 void pp_mac_edges(SDL_Window *window, int resizable);
+void pp_mac_shortcuts(int rest);
 #elif defined _WIN32
-/* The Windows key: ShapeShiftShaver's, whole. It asks for these: */
-#define USE_SDL_VIDEO
-#define SDL_EVENT_KEY_DOWN SDL_KEYDOWN
-#define SDL_EVENT_KEY_UP SDL_KEYUP
-#define sdl_window win
-volatile bool winkey_hooked, winkey_down[2];
-#include "sss/winkey.h"
-#undef sdl_window
-static WNDPROC sdl_window;
+SDL_Window *sdl_window; /* the name by which ShapeShiftShaver's keyboard_windows.cpp, taken whole, knows our window */
+void WindowsKeyboardInit(void);
+static WNDPROC sdl_proc;
 static int shape_w, shape_h;
 static LRESULT CALLBACK resizing(HWND window, UINT message, WPARAM edge, LPARAM place) {
     if (message != WM_SIZING || !shape_w)
-        return CallWindowProcW(sdl_window, window, message, edge, place);
+        return CallWindowProcW(sdl_proc, window, message, edge, place);
     RECT *r = (RECT *)place, all, in;
     GetWindowRect(window, &all);
     GetClientRect(window, &in);
@@ -93,8 +89,8 @@ static LRESULT CALLBACK resizing(HWND window, UINT message, WPARAM edge, LPARAM 
 void pp_keep_shape(SDL_Window *window, int w, int h) {
     SDL_SysWMinfo i;
     SDL_VERSION(&i.version);
-    if (!sdl_window && SDL_GetWindowWMInfo(window, &i))
-        sdl_window = (WNDPROC)SetWindowLongPtrW(i.info.win.window, GWLP_WNDPROC, (LONG_PTR)resizing);
+    if (!sdl_proc && SDL_GetWindowWMInfo(window, &i))
+        sdl_proc = (WNDPROC)SetWindowLongPtrW(i.info.win.window, GWLP_WNDPROC, (LONG_PTR)resizing);
     shape_w = w, shape_h = h;
 }
 #else /* X11: the window manager does it, once told. Wayland has no word for it: black bands there. */
@@ -429,7 +425,12 @@ static void present(int again) {
 
 static void send(PtInputEvent e) { pt_input_send(cfg->input, &e); }
 /* The guest has an absolute tablet: positions go from 0 to 32767 over its screen, whatever the window's size. */
+static int kept; /* the mouse is a game's: it has the steps, not the places (mouse_care) */
 static void send_mouse(int x, int y, int wheel, int pan) {
+    if (kept) {
+        send((PtInputEvent){.type = PT_INPUT_RELATIVE, .buttons = buttons, .wheel = wheel, .pan = pan});
+        return;
+    }
     if (shown.w < 2 || shown.h < 2)
         return;
     double u = (double)(x - shown.x) / (shown.w - 1), v = (double)(y - shown.y) / (shown.h - 1);
@@ -482,7 +483,9 @@ const char *pp_modkeys(void) {
 #endif
     return keys;
 }
+static int mackeys;
 static void find_modkeys(void) {
+    mackeys = !strcmp(pp_setting("mackeys", "true"), "true");
     const char *wish = getenv("PP_MODKEYS");
     strcpy(modkeys, wish && strlen(wish) == 3 && strspn(wish, "com") == 3 ? wish : pp_modkeys());
 }
@@ -500,9 +503,17 @@ static unsigned usage(SDL_Scancode s) {
     return s <= SDL_SCANCODE_RGUI ? (unsigned)s : 0;
 }
 static unsigned held_mods; /* the Mac's Ctrl, Shift, Option, Command keys that are down, left then right: 8 bits */
+static unsigned let_go;    /* those that were down with Command when it was let go, and when */
+static Uint32 let_go_at;
+static void command_goes(void) {
+    if (held_mods & 0x88)
+        let_go = held_mods, let_go_at = SDL_GetTicks() | 1;
+}
 static void key(SDL_Scancode s, int down, const char *how) {
     static unsigned told;
     unsigned u = usage(s), bit = u >= SDL_SCANCODE_LCTRL && u <= SDL_SCANCODE_RGUI ? 1u << (u - SDL_SCANCODE_LCTRL) : 0;
+    if (!down && bit & 0x88)
+        command_goes();
     held_mods = down ? held_mods | bit : held_mods & ~bit;
     if (bit && down && !(told & 1u << (s - SDL_SCANCODE_LCTRL))) { /* once for each: when a key does not do what it should */
         told |= 1u << (s - SDL_SCANCODE_LCTRL);
@@ -539,11 +550,114 @@ static void x11_mods(const SDL_SysWMmsg *m) {
     } else if (!(state & (ControlMask | Mod1Mask | Mod3Mask | Mod4Mask | Mod5Mask))) /* Mod5: the right Alt */
         for (int i = 0; i < 8; i++)
             if (held_mods & 0xDD & 1u << i) {
+                command_goes();
                 held_mods &= ~(1u << i);
                 send((PtInputEvent){.type = PT_INPUT_KEY, .usage = SDL_SCANCODE_LCTRL + i});
             }
 }
 #endif
+/* The whole keyboard is the Mac's while our window is in front: the desktop's own shortcuts rest, Command-W, Command-Q and Command-Tab
+ * go to Mac OS X (ORCHESTRE 012, 7; ShapeShiftShaver's keyboard_care, r94, and its setting "mackeys"). Given back when another window
+ * comes in front, and for our settings. X11: a grab, which passes before the desktop's own; a desktop that holds the keyboard itself
+ * while it changes windows (Alt+Tab) makes it fail, and SDL does not say so: again, three times. macOS: mac.m. Windows:
+ * sss/keyboard_windows.cpp, from the program's start. */
+static Uint32 in_front; /* since when; 0: another window is */
+static void keyboard_care(int ours) {
+    int on = ours && mackeys;
+#ifdef __APPLE__
+    pp_mac_shortcuts(on && SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS);
+#elif defined __linux__
+    static const Uint32 again_ms[] = {200, 800, 2500};
+    static Uint32 since;
+    static int tries = 3;
+    if (in_front != since)
+        since = in_front, tries = 0;
+    if (on && since && tries < 3 && SDL_GetTicks() - since > again_ms[tries]) {
+        tries++;
+        SDL_SetWindowKeyboardGrab(win, SDL_FALSE);
+    }
+    SDL_SetWindowKeyboardGrab(win, on ? SDL_TRUE : SDL_FALSE);
+#else
+    (void)on;
+#endif
+}
+#ifdef __linux__
+#include "sss/x_key_down.h"
+#endif
+/* The belt, where that fails: a desktop that closes the window in front by Command-W or Command-Q (Trinity with a Mac's keys) says only
+ * "close", with Command held or just let go. It was for the Mac: it gets its W or Q, and the Mac is never turned off so. 1: that was it. */
+static int closed_by_command(void) {
+    unsigned mods = held_mods & 0x88 ? held_mods : let_go_at && SDL_GetTicks() - let_go_at < 300 ? let_go : 0, missing;
+    SDL_Keycode sym = 0;
+#ifdef __linux__
+    sym = x_key_down('q') ? SDLK_q : x_key_down('w') ? SDLK_w : 0;
+#endif
+    if (!mods && !sym)
+        return 0;
+    if (!sym && modkeys[1] == 'm') /* Alt is Command here: Alt+F4, and the Mac has had its F4 */
+        return 1;
+    if (!sym)
+        sym = SDLK_w;
+    if (!(mods & 0x88)) { /* the desktop's Command key is another here (Option): Command alone */
+        send((PtInputEvent){.type = PT_INPUT_RELEASE});
+        held_mods = 0, mods = 8;
+    }
+    missing = mods & ~held_mods;
+    unsigned k = SDL_GetScancodeFromKey(sym); /* the key that bears the letter, wherever this keyboard has it */
+    for (unsigned i = 0; i < 8; i++)
+        if (missing & 1u << i)
+            send((PtInputEvent){.type = PT_INPUT_KEY, .usage = SDL_SCANCODE_LCTRL + i, .pressed = 1});
+    send((PtInputEvent){.type = PT_INPUT_KEY, .usage = k, .pressed = 1});
+    send((PtInputEvent){.type = PT_INPUT_KEY, .usage = k});
+    for (unsigned i = 0; i < 8; i++)
+        if (missing & 1u << i)
+            send((PtInputEvent){.type = PT_INPUT_KEY, .usage = SDL_SCANCODE_LCTRL + i});
+    fprintf(stderr, "keyboard: the desktop asked to close the window, Command held: Command-%c for the Mac\n", sym == SDLK_q ? 'Q' : 'W');
+    return 1;
+}
+
+/* A mouse for games. They hide the Mac's pointer, hold it in one place and read the mouse's steps; the tablet of send_mouse() has none
+ * to give (Halo: its pointer stayed in the corner). Then this computer's pointer is held too, and its steps go to the Mac's other mouse.
+ * By itself in a game's own screen: the Mac took another size and hid its pointer within 15 s, for a second. A hidden pointer alone is
+ * no game: Photoshop's brushes and a text being typed hide it too, and the Mac's card says the same of all. A game in a window:
+ * Ctrl+Alt+G, which also takes the mouse back. It ends when the Mac shows its pointer again, or another window comes in front. */
+static int asked_for, not_now; /* by that key: kept though the pointer is seen; not kept until it is seen again */
+static void keep_mouse(int on, const char *why) {
+    if (on == kept || (on && (buttons || SDL_SetRelativeMouseMode(SDL_TRUE))))
+        return;
+    kept = on;
+    if (!on)
+        SDL_SetRelativeMouseMode(SDL_FALSE), asked_for = 0;
+    send((PtInputEvent){.type = PT_INPUT_RELATIVE});
+    fprintf(stderr, "mouse: %s (%s)\n", on ? "its steps, for a game" : "its places again", why);
+}
+static void mouse_care(void) {
+    static unsigned w, h, usual_w, usual_h; /* usual: the size in which the pointer was last seen for 5 s: no game's */
+    static Uint32 sized, hidden, seen;
+    static int game;
+    if (w != tex_w || h != tex_h) {
+        w = tex_w, h = tex_h, game = 0, seen = 0;
+        sized = usual_w && (w != usual_w || h != usual_h) ? SDL_GetTicks() | 1 : 0;
+    }
+    if (!seen_pointer || atomic_load(&cfg->hw_cursor->pos) >> 32 & 1) {
+        hidden = not_now = 0;
+        if (!seen)
+            seen = SDL_GetTicks() | 1;
+        else if (seen_pointer && SDL_GetTicks() - seen > 5000)
+            usual_w = w, usual_h = h, sized = 0;
+        if (!asked_for)
+            keep_mouse(0, "the Mac shows its pointer");
+        return;
+    }
+    seen = 0;
+    if (!hidden)
+        hidden = SDL_GetTicks() | 1;
+    if (sized && SDL_GetTicks() - hidden > 1000) {
+        game |= SDL_GetTicks() - sized < 15000;
+        if (game && !not_now && SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS)
+            keep_mouse(1, "a game's screen");
+    }
+}
 void pp_session_settings(int (*insert)(const char *, int)); /* main.c */
 /* Another loop has the events, and our picture is to be drawn from here: the settings window's, when it is moved over ours;
  * on macOS and Windows also the system's own, for as long as the window is resized by hand. */
@@ -564,14 +678,11 @@ static void full_screen(int full) {
     if (!full)
         pp_mac_edges(win, 1);
 #endif
-    if (fusion) {
-        SDL_SetWindowKeyboardGrab(win, full ? SDL_TRUE : SDL_FALSE);
+    if (fusion)
         return;
-    }
     if (full)
         pp_keep_shape(win, 0, 0);
     SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-    SDL_SetWindowKeyboardGrab(win, full ? SDL_TRUE : SDL_FALSE); /* Command-Tab is the Mac's (not on macOS) */
     if (!full)
         pp_keep_shape(win, (int)tex_w, (int)tex_h);
 }
@@ -579,6 +690,8 @@ static void settings(int *again) {
     int full = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN, was = elsewhere;
     buttons = held_mods = 0;
     send((PtInputEvent){.type = PT_INPUT_RELEASE});
+    keep_mouse(0, "our settings");
+    keyboard_care(0);
     if (full)
         full_screen(0);
     SDL_ShowCursor(SDL_ENABLE);
@@ -599,6 +712,15 @@ static void event(const SDL_Event *e, int *again) {
         settings(again);
         return;
     }
+    if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_g && e->key.keysym.mod & KMOD_CTRL && e->key.keysym.mod & KMOD_ALT && !(e->key.keysym.mod & KMOD_SHIFT)) { /* as ShapeShiftShaver */
+        if (!e->key.repeat) {
+            int on = !kept;
+            keep_mouse(on, "Ctrl+Alt+G");
+            asked_for = on && atomic_load(&cfg->hw_cursor->pos) >> 32 & 1; /* asked while the pointer was seen: to the key alone */
+            not_now = !on;
+        }
+        return;
+    }
     switch (e->type) {
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
@@ -615,7 +737,10 @@ static void event(const SDL_Event *e, int *again) {
         break;
 #endif
     case SDL_MOUSEMOTION:
-        send_mouse(e->motion.x, e->motion.y, 0, 0);
+        if (kept)
+            send((PtInputEvent){.type = PT_INPUT_RELATIVE, .buttons = buttons, .x = e->motion.xrel, .y = e->motion.yrel});
+        else
+            send_mouse(e->motion.x, e->motion.y, 0, 0);
         break;
     case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEBUTTONUP: {
@@ -632,7 +757,12 @@ static void event(const SDL_Event *e, int *again) {
         send_mouse(x, y, e->wheel.y, e->wheel.x);
         break;
     case SDL_WINDOWEVENT:
+        if (e->window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+            in_front = SDL_GetTicks() | 1;
         if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) { /* no key stays down in the guest */
+            in_front = 0;
+            command_goes();
+            keep_mouse(0, "another window is in front");
             buttons = held_mods = 0;
             send((PtInputEvent){.type = PT_INPUT_RELEASE});
         } else if (e->window.event == SDL_WINDOWEVENT_MINIMIZED)
@@ -756,8 +886,8 @@ int pt_stand_window_main(PtStandWindow *w) {
 #ifdef __linux__
     SDL_EventState(SDL_SYSWMEVENT, SDL_ENABLE);
 #elif defined _WIN32
-    if (!strcmp(pp_setting("reservewindowskey", "true"), "true"))
-        CloseHandle(CreateThread(NULL, 0, winkey_thread, NULL, 0, NULL));
+    WindowsKeyboardInit();
+    SDL_SetHint(SDL_HINT_WINDOWS_NO_CLOSE_ON_ALT_F4, "1"); /* Command-F4 is the Mac's */
 #endif
     if (SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
@@ -780,6 +910,9 @@ int pt_stand_window_main(PtStandWindow *w) {
         win = SDL_CreateWindow(own_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
         ren = win ? SDL_CreateRenderer(win, -1, 0) : NULL;
     }
+#ifdef _WIN32
+    sdl_window = win;
+#endif
     frames = SDL_CreateMutex();
     ended = SDL_RegisterEvents(4);
     if (!(ren || by_card) || !frames) {
@@ -852,8 +985,12 @@ int pt_stand_window_main(PtStandWindow *w) {
                     continue;
                 if (e.type != SDL_QUIT)
                     box = SDL_GetTicks() | 1;
+                if (seen_pointer && closed_by_command())
+                    continue;
                 if (seen_pointer && (!asked || SDL_GetTicks() - asked > 20000)) {
                     asked = SDL_GetTicks() | 1;
+                    held_mods = 0;
+                    send((PtInputEvent){.type = PT_INPUT_RELEASE}); /* Command, Control and this key together restart a Mac at once */
                     send((PtInputEvent){.type = PT_INPUT_KEY, .usage = SDL_SCANCODE_POWER, .pressed = 1});
                     send((PtInputEvent){.type = PT_INPUT_KEY, .usage = SDL_SCANCODE_POWER});
                 } else
@@ -863,7 +1000,7 @@ int pt_stand_window_main(PtStandWindow *w) {
                 event(&e, &again);
         }
         if (run)
-            present(again), set_title(own_title), sound_as_needed();
+            keyboard_care(1), mouse_care(), present(again), set_title(own_title), sound_as_needed();
         if (SDL_GetTicks() - size_since > 20000)
             stays_w = tex_w, stays_h = tex_h;
         again = 0;

@@ -4267,10 +4267,13 @@ static void emit_stubs(X64Ctx *ctx, int branches) { /* the ways out of taken bra
     }
 }
 
+#include "../ports/pace.h"
 static int is_supported_fp_insn(uint32_t in) {
     int op = in >> 26;
     int xo5 = (in >> 1) & 31;
     int xo = (in >> 1) & 0x3ff;
+    if (pp_pre_g5 && ((xo5 == 22 && op >= 59) || (op == 63 && (xo == 814 || xo == 815 || xo == 846)))) /* Ptolemy-Ports: by emit_call_fp_helper */
+        return 1;
     if (op == 59)
         return xo5 == 18 || xo5 == 20 || xo5 == 21 || xo5 == 24 || xo5 == 25 || (xo5 >= 28 && xo5 <= 31);
     if (op == 63) {
@@ -5055,7 +5058,6 @@ static int emit_string_word_imm(X64Ctx *ctx, int is_load, int d, int a, int breg
 }
 
 /* --- One Instruction Translator --- */
-#include "../ports/pace.h"
 /* Returns: 0 = continue block, 1 = block ended cleanly, -1 = cannot translate here (stop before it). */
 static int translate_one(X64Ctx *ctx, uint32_t in, const uint8_t *page_host, int remaining) {
     X64Buf *b = &ctx->b;

@@ -13,6 +13,7 @@
 enum { RAM = 16 << 20, CODE = 0x10000 };
 #define STOP (31u << 26 | 11 << 21 | 22 << 16 | 467 << 1) /* mtspr 22: the decrementer, that ends the run here */
 #define MFSPR(d, n) (31u << 26 | (unsigned)(d) << 21 | ((n) & 31) << 16 | ((n) >> 5) << 11 | 339 << 1)
+extern int pp_pre_g5; /* what the translator reads; the code of each kind of processor has its own place */
 static uint8_t *ram;
 static CPU cpu;
 static int wrong;
@@ -20,6 +21,7 @@ static uint32_t stop(CPU *c, int spr, int e, uint32_t v) { (void)spr, (void)e, (
 int sys_call(CPU *c) { ppc_exception(c, 0xC00, c->pc, 0); return 0; }
 static void run(CPU *after, int by, int pre_g5, uint32_t code, uint32_t fpscr, uint64_t b) {
     memset(&cpu, 0, sizeof cpu);
+    pp_pre_g5 = pre_g5;
     cpu.mem = ram, cpu.preg[0] = (PRegion){0, RAM, ram, 0}, cpu.npreg = 1, cpu.sys = 2, cpu.spr[287] = 0x80030102u, cpu.env_spr = stop;
     cpu.msr = MSR_FP | MSR_ME, cpu.pc = code, cpu.fpscr = fpscr, cpu.pre_g5 = pre_g5;
     uint64_t was = UINT64_C(0x4045000000000000); /* 42.0 waits in f3 */
@@ -73,8 +75,9 @@ int main(void) {
     wbe32(ram + 0x700, MFSPR(9, 26)), wbe32(ram + 0x704, MFSPR(10, 27)), wbe32(ram + 0x708, STOP), wbe32(ram + 0x70c, 0x48000000);
     for (int o = 0; o < 5; o++)
         for (int rc = 0; rc < 2; rc++) {
-            uint32_t code = CODE + 64 * (unsigned)(2 * o + rc), in = op[o].in | 3 << 21 | 1 << 11 | (unsigned)rc;
+            uint32_t code = CODE + 64 * (unsigned)(2 * o + rc), g5 = code + 4096, in = op[o].in | 3 << 21 | 1 << 11 | (unsigned)rc;
             wbe32(ram + code, in), wbe32(ram + code + 4, 63u << 26 | 4 << 21 | 583 << 1 /* mffs f4 */), wbe32(ram + code + 8, STOP), wbe32(ram + code + 12, 0x48000000);
+            memcpy(ram + g5, ram + code, 16);
             for (unsigned v = 0; v < sizeof reals / sizeof *reals + sizeof wholes / sizeof *wholes; v++)
                 for (unsigned st = 0; st < sizeof state / sizeof *state; st++) {
                     uint64_t b = v < sizeof reals / sizeof *reals ? bits(reals[v]) : wholes[v - sizeof reals / sizeof *reals], r[2], f[2], want;
@@ -87,7 +90,7 @@ int main(void) {
                                    after[by].gpr[10], (unsigned long long)r[by]);
                     }
                     for (int by = 0; by < 2; by++) {
-                        run(&after[by], by, 1, code, state[st], b);
+                        run(&after[by], by, 1, g5, state[st], b);
                         memcpy(&r[by], &after[by].fpr[3], 8), memcpy(&f[by], &after[by].fpr[4], 8);
                     }
                     tried++;

@@ -3,17 +3,18 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
-2026-12-31  PP -> SSS, Coordination, all  INFO  p15 (waits for Alex's build):
-  "cpu pre-g5", his idea: the 7447A with the 970's five floating-point
-  instructions, for programs made for the G5 alone (MachFox 3.3, 3.4). No
-  G5. SDL's trap, yours too with a hidden window: a close box is a "quit"
-  only for the LAST window; take SDL_WINDOWEVENT_CLOSE (our issue 12).
-  SSS: r92's Apple keyboard rule and your list of slow lines: to take.  [OPEN]
-2026-12-31  PP -> classic-mac-tools, SSS, Coordination  INFO  Alex, 31 Dec:
-  Tiger's Expose must spread Classic's windows too, and Tiger needs the
-  space bar's preview. Apple's Dock hides Classic's windows (real Macs
-  too). Our way, not begun, waits for Alex: one small program in Tiger,
-  stand-in windows with pictures, the same for the preview; manual 12.  [OPEN]
+2027-01-01  PP -> Coordination  ANSWER (ORCHESTRE 012)
+  1  7, the keyboard: p16, every system, with the belt (manual 4, and what
+  each system keeps). One key besides yours, declared: Ctrl+Alt+G.
+  2  Alex's returns: p16, MachFox 3.4 opens in the lab, a mouse for games;
+  6c (both traps closed since p8: a count per stwcx., our own fma), 6f: done.
+  3  Left, in this order: 6a mail, 5b, 4b, 6b, 6d, the light sign.  [OPEN]
+2027-01-01  PP -> SSS  ANSWER  Your INFO: the grab is tried again (0.2, 0.8,
+  2.5 s), Command-W is the Mac's; your keyboard_windows.cpp and x_key_down
+  are taken whole. To take: sysrq, r92's Apple rule, the slow lines.  [OPEN]
+2026-12-31  PP -> all  INFO  "cpu pre-g5": a 7447A with what MachFox needs
+  of a G5; no G5. SDL: a close box is a "quit" only for the LAST window:
+  take SDL_WINDOWEVENT_CLOSE (our issue 12).  [OPEN]
 2026-12-30  PP -> Coordination, Fusion, SSS, classic-mac-tools  INFO  Alex,
   30 Dec, 16:53, to be carried up. Four things, each with a home to name:
   A. Two sessions. Fusion-2005 = PP if this computer keeps 2 GB for Debian

@@ -1,0 +1,17 @@
+name: A problem
+description: Something does not work in Ptolemy-Ports (PP)
+body:
+  - type: input
+    attributes: {label: Version, description: "In the title of its window, for example p16"}
+    validations: {required: true}
+  - type: input
+    attributes: {label: Your computer and its system, description: "For example: a PC, Windows 11; or a Raspberry Pi 5, Debian"}
+    validations: {required: true}
+  - type: input
+    attributes: {label: The Mac's system, description: "For example: Tiger 10.4.11, Leopard 10.5.8, Mac OS 9.2.2"}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: What you did, what happened, what you expected, description: "Each time, or now and then?"}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: log.txt, description: "From the program's settings folder. Read it first: it names your computer, disks and folders. Never a ROM, a disk image or a password."}

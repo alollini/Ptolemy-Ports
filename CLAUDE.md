@@ -11,7 +11,8 @@ round (the sections touched + one changelog line).
   stays in one small file.
 - Order: exact and stable, then fast, then new features. No G5 before
   Ptolemy 1.1 (Alex). "Pre-G5" (his, p15) is a G4 with five instructions
-  more, chosen in the settings; the default stays the exact 7447a.
+  more, and what MachFox needs (p16: a label let in, 13 helpers answered),
+  chosen in the settings; the default stays the exact 7447a.
 - Merge, never copy: upstream and the forks keep their history and names.
 - Never push to dadanobel, PsychoSync or coreycusick. No issue, comment or
   pull request in anyone's repository without Alex's yes to the text.

@@ -4,6 +4,7 @@
 #import <Cocoa/Cocoa.h>
 #include <SDL.h>
 #include <SDL_syswm.h>
+#include <dlfcn.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
 #include <sys/sysctl.h>
@@ -85,4 +86,18 @@ void pp_mac_edges(SDL_Window *window, int resizable) {
         [v setNextResponder:next];
     if ([w firstResponder] != first)
         [w makeFirstResponder:first];
+}
+
+/* macOS's own shortcuts (Command-Tab, Command-Space...) rest while the Mac's window is in front, as for a screen-sharing program:
+ * ShapeShiftShaver's keyboard_care (r94). SDL's own build leaves the call out: found by name, nothing if it is gone. */
+void pp_mac_shortcuts(int rest) {
+    static int resting;
+    static int (*get)(void), (*set)(int, int);
+    if (!rest == !resting)
+        return;
+    resting = rest;
+    get = (int (*)(void))dlsym(RTLD_DEFAULT, "_CGSDefaultConnection");
+    set = (int (*)(int, int))dlsym(RTLD_DEFAULT, "CGSSetGlobalHotKeyOperatingMode");
+    if (get && set)
+        set(get(), rest ? 1 : 0);
 }
