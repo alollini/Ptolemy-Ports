@@ -16,8 +16,11 @@ add() { # system, result of its build and start, its download
 add Linux "$LINUX" '*linux-x86_64.run'
 add "the Raspberry Pi 5" "$ARM64" '*linux-arm64.run'
 add Windows "$WINDOWS" '*windows*.zip'
-add "Intel Macs" "$MACOS" '*macOS-intel.zip'
-add "Apple silicon Macs" "$M4" '*macOS-apple-silicon.zip'
+if ls "$OUT"/*macOS-universal.zip > /dev/null 2>&1; then add Macs success '*macOS-universal.zip' # one for Intel and Apple silicon
+else
+	add "Intel Macs" "$MACOS" '*macOS-intel.zip'
+	add "Apple silicon Macs" "$M4" '*macOS-apple-silicon.zip'
+fi
 [ ${#FILES[@]} -gt 0 ] || { echo "nothing started: nothing to publish"; exit 1; }
 # "10.4.13 alollini" is in no release before Alex has tried it on a real G4 (ORCHESTRE 006, contract, 8). Then, here:
 #   sh ports/tiger/app.sh "$T" && (cd "$T" && zip -q -X -r "$OUT/Tiger-10.4.13-alollini.zip" "10.4.13 alollini.app"), and in FILES below

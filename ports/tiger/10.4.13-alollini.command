@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# 10.4.13 alollini: Mac OS X 10.4.11, or the 10.4.12 of Shuriken, at its best in Ptolemy-Ports, and harmless on a real G4 or G5. Settings only: no file of
-# Apple's is carried; four small ones are changed, each set aside first.
+# 10.4.13 alollini: Mac OS X 10.4.11, or the 10.4.12 of Shuriken, at its best in Ptolemy-Ports, and harmless on a real G4 or G5. Settings, and a helper of ours
+# for Mail: no file of Apple's is carried; four small ones are changed, each set aside first.
 # It is the program of "10.4.13 alollini.app" (app.sh): double-click it: Install, or Put back. An application and no .command file, for
 # such a file opens in a text editor where the user has one that takes them (Alex's TextWrangler: p10's never ran there).
-# By hand: sudo sh this-file on|off USER; without sudo: check USER, where.
+# By hand: sudo sh this-file on|off USER; without sudo: check USER, where, account ADDRESS.
 #
 # THE CONTRACT (Alex, 28 Dec 2026: "in the hands of a chimpanzee it breaks nothing"; Coordination, ORCHESTRE 006):
 # 1. It knows where it is, and puts in only what serves there (an emulated Mac: the disk is named Ptolemy; else a real Mac).
@@ -24,7 +24,9 @@ STATE="$KEPT/state"	# on-going, on, off-going
 VERSION=/System/Library/CoreServices/SystemVersion.plist
 POWER=/Library/Preferences/SystemConfiguration/com.apple.PowerManagement.plist
 NAME="10.4.13 alollini"
-WHO=$2
+MAIL="`dirname "$0"`/../Resources/secure-mail"	# Mail with today's services: mail/secure-mail.c; launchd listens, and starts it when Mail calls
+JOB=/Library/LaunchDaemons/com.espacelollini.secure-mail.plist
+WHO=$2; [ "$1" = account ] && WHO=	# an address is no account of this Mac, and goes into no eval
 SCHEDULE="`eval echo "~$WHO"`/Library/Preferences/com.apple.scheduler.plist"
 did=0			# how many things this run has changed
 left=			# something was changed since, and stays
@@ -108,6 +110,41 @@ fixed() {
 		tr -d '\000' < "$f" | grep '"ABOUT_BOX_VERSION_FORMAT_STRING"' | grep -qv '%@' && basename "`dirname "$f"`" .lproj
 	done
 }
+# The three doors are for this Mac alone (127.0.0.1): mail coming in (143, 110) and going out (25).
+job() {
+	echo '<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.espacelollini.secure-mail</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>'"$KEPT"'/secure-mail</string>
+	</array>
+	<key>UserName</key>
+	<string>nobody</string>
+	<key>inetdCompatibility</key>
+	<dict>
+		<key>Wait</key>
+		<false/>
+	</dict>
+	<key>Sockets</key>
+	<dict>'
+	for p in 143 110 25; do
+		echo "		<key>port$p</key>
+		<dict>
+			<key>SockNodeName</key>
+			<string>127.0.0.1</string>
+			<key>SockServiceName</key>
+			<string>$p</string>
+		</dict>"
+	done
+	echo '	</dict>
+</dict>
+</plist>'
+}
+served() { netstat -anf inet | awk '$6 == "LISTEN" && $4 ~ /\.(25|110|143)$/ { n++ } END { exit !n }'; }	# a Mac that is a mail server itself
 # The versions p7 to p10 of this file kept whole files, and no note: what they say of before is noted, then they go.
 adopt() {
 	[ -f "$KEPT/pmset.txt" ] && [ -f "$KEPT/hostconfig" ] || return
@@ -128,10 +165,25 @@ adopt() {
 case $1 in -psn*) set --;; esac	# what a double click on an application gives it
 case $1 in
 where)	where;;
+account)	# An address in Mail's own settings, as Mail writes them; no password. What is said is why not.
+	a=`echo "$2" | tr -d ' '`; m=${a%%\%*}
+	case $a in *[!A-Za-z0-9._%+@-]*|*@*@*|@*|*@) m=;; *@*.*) ;; *) m=;; esac
+	[ -n "$m" ] || { echo "\"$2\" is not a whole address (me@gmail.com). Nothing was changed."; exit 1; }
+	had=`defaults read com.apple.mail MailAccounts 2> /dev/null`
+	echo "$had" | grep -qF "\"$a\"" && exit 0
+	osascript -e 'tell application "System Events" to (name of processes) contains "Mail"' | grep -q true && {
+		[ -n "$had" ] && { echo "Quit Mail first, then open this again. Nothing was changed."; exit 1; }
+		killall Mail; sleep 2	# its "Welcome to Mail", before any account: it waits there and does not quit
+	}
+	[ -n "$had" ] || { defaults write com.apple.mail TigerImportDone -int 1; defaults write com.apple.mail ReleaseNotesVersion -int 3; }
+	who=`niutil -readprop . "/users/$USER" realname 2> /dev/null | tr -d '"\\\\'`
+	defaults write com.apple.mail DeliveryAccounts -array-add "{AccountType = SMTPAccount; AuthenticationScheme = PLAIN; Hostname = localhost; PortNumber = 25; SSLEnabled = NO; ShouldUseAuthentication = YES; Username = \"$a\"; }"
+	defaults write com.apple.mail MailAccounts -array-add "{AccountName = \"$m\"; AccountPath = \"~/Library/Mail/IMAP-$a@localhost\"; AccountType = IMAPAccount; EmailAddresses = (\"$m\"); FullUserName = \"${who:-$USER}\"; Hostname = localhost; PortNumber = 143; SSLEnabled = NO; SMTPIdentifier = \"localhost:$a\"; Username = \"$a\"; uniqueId = \"`uuidgen`\"; }"
+	;;
 check)	check;;
 "")	# By itself, for Terminal has nothing left that runs: it would hold up the restart.
 	no=`sh "$0" check "$USER"` || { osascript -e 'on run {t}' -e 'tell application "Finder"' -e activate -e 'display dialog t buttons {"OK"} default button 1 with icon stop' -e 'end tell' -e 'end run' "$no" > /dev/null 2>&1; exit 1; }
-	case `cat "$STATE" 2> /dev/null` in on-going) cut=on;; off-going) cut=off;; *) cut=;; esac
+	case `cat "$STATE" 2> /dev/null` in on-going) cut=on;; off-going) cut=off;; on) cut=; [ -f $JOB ] && cut=mail;; *) cut=;; esac
 	osascript - "$0" "$USER" "`where`" "$cut" <<'END' > /dev/null 2>&1 &
 on run {us, who, place, cut}
 	set told to "10.4.13 alollini, for Mac OS X 10.4.11 and for Shuriken's 10.4.12." & return & return
@@ -140,17 +192,33 @@ on run {us, who, place, cut}
 	else
 		set told to told & "This is a real Mac. Install: no update check; Spotlight, sleep and the window effects stay as they are (changing them serves an emulated Mac only)."
 	end if
+	set told to told & return & "Mail: a helper, so that it works with today's mail services (Gmail, Gandi...)."
 	set told to told & return & "No file of Apple's is replaced." & return & "Put back: each setting as it was before, unless you changed it since."
 	tell application "Finder"
 		activate
 		if cut is "" then
 			set asked to button returned of (display dialog told buttons {"Cancel", "Put back", "Install"} default button "Install" with icon note)
+		else if cut is "mail" then
+			set asked to button returned of (display dialog "10.4.13 alollini is installed." & return & return & "Mail account: gives Mail an address of today (Gmail, Gandi...). Mail itself then asks for its password, twice: to receive, and to send. Gmail wants an app password, made on Google's page of your account." & return & return & "Put back: each setting as it was before." buttons {"Cancel", "Put back", "Mail account"} default button "Mail account" with icon note)
+			if asked is "Mail account" then set who to text returned of (display dialog "The whole address:" default answer "" buttons {"Cancel", "OK"} default button "OK" with icon note)
 		else
 			display dialog "10.4.13 alollini: last time the work was cut before its end. It is finished now." buttons {"Cancel", "Finish"} default button "Finish" with icon note
 			set asked to cut
 		end if
 	end tell
 	if asked is "Cancel" then return
+	if asked is "Mail account" then
+		set said to do shell script "sh " & quoted form of us & " account " & quoted form of who & " 2>&1 || true"
+		if said is not "" then
+			tell application "Finder" to display dialog said buttons {"OK"} default button 1 with icon stop
+			return
+		end if
+		tell application "Mail"
+			activate
+			check for new mail
+		end tell
+		return
+	end if
 	set what to " on "
 	if asked is "Put back" or asked is "off" then set what to " off "
 	set said to do shell script "sh " & quoted form of us & what & quoted form of who & " 2>&1 || true" with administrator privileges
@@ -204,6 +272,17 @@ on)
 	# The schedule's whole file is set aside, as Energy Saver's.
 	if checks; then aside "$SCHEDULE" || stop; me softwareupdate --schedule off > /dev/null 2>&1; mine "$SCHEDULE"; count; fi
 	next
+	# Mail. Nothing waits in memory: launchd starts the helper when Mail calls. New files only.
+	if [ -f "$MAIL" ] && [ -x /bin/launchctl ]; then
+		if [ ! -f $JOB ] && served; then echo "Mail's helper is left out: this Mac is a mail server itself."
+		elif ! cmp -s "$MAIL" "$KEPT/secure-mail" || [ ! -f $JOB ]; then
+			keep "file $JOB" "(none)"
+			cp "$MAIL" "$KEPT/secure-mail.new" && chown root:wheel "$KEPT/secure-mail.new" && chmod 755 "$KEPT/secure-mail.new" && mv "$KEPT/secure-mail.new" "$KEPT/secure-mail" || stop
+			[ -f $JOB ] || { job > $JOB.alollini && chown root:wheel $JOB.alollini && chmod 644 $JOB.alollini && mv $JOB.alollini $JOB || stop; mine $JOB; launchctl load $JOB > /dev/null 2>&1; }
+			count
+		fi
+	fi
+	next
 	# The name, in About This Mac only: programs and installers read ProductVersion, which stays as it is.
 	[ "`shown`" != "$NAME" ] && { keep name "`shown`"; aside $VERSION || stop; named "$NAME"; mine $VERSION; count; }
 	next
@@ -220,6 +299,12 @@ off)
 	if old=`was name`; then
 		if [ "`shown`" = "$NAME" ]; then back $VERSION || named "$old"; elif [ "`shown`" != "$old" ]; then echo "The system's name: changed since, left as it is."; left=1; fi
 	fi
+	next
+	if [ -f $JOB ]; then
+		launchctl unload $JOB > /dev/null 2>&1
+		back $JOB || { echo "Mail's helper: its settings were changed since, and stay in $JOB."; left=1; }
+	fi
+	rm -f "$KEPT/secure-mail" "$KEPT/secure-mail.new" $JOB.alollini
 	next
 	back "$SCHEDULE" || { echo "The update check: changed since, left as it is."; left=1; }
 	next
@@ -254,5 +339,5 @@ off)
 	for f in /etc/hostconfig $VERSION $POWER "$SCHEDULE"; do rm -f "$f.alollini" "$KEPT/`basename "$f"`" "$KEPT/`basename "$f"`.new"; done
 	rm -f "$NOTE" "$NOTE.new" "$STATE"; rmdir "$KEPT" 2> /dev/null
 	if [ -n "$left" ]; then echo "The rest is as before. Restart the Mac."; else echo "As before. Restart the Mac."; fi;;
-*)	echo "on USER | off USER | check USER | where"; exit 2;;
+*)	echo "on USER | off USER | check USER | where | account ADDRESS"; exit 2;;
 esac

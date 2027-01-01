@@ -169,9 +169,10 @@ jobs:
 
   # Bot M4 (29 Dec 2026): Alex's own Mac mini M4 makes it, no wait for one of GitHub's Macs (self-hosted runner "bot-m4", a service
   # of his session, installed once by Outils/bot_m4/installer.sh of alollini/espacelollini-gaia-voyage-dev). M4 off: the job waits.
+  # After the Intel Mac's: the two become one program for every Mac (ports/m4/universal.sh); if that fails, each stays alone.
   m4: # Ptolemy itself for Apple silicon, with our folders and disks: ports/m4/build.sh
-    needs: number
-    if: ${{ !inputs.sign }}
+    needs: [number, macos]
+    if: ${{ !cancelled() && !inputs.sign && needs.number.result == 'success' }}
     runs-on: [self-hosted, bot-m4]
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer # Xcode without xcode-select (no sudo there)
@@ -187,6 +188,14 @@ jobs:
           hdiutil detach /tmp/sdl
       - name: Apple silicon
         run: ports/m4/build.sh /tmp/SDL2.framework out
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.macos.result == 'success' }}
+        with:
+          name: macos
+          path: intel
+      - name: One program for every Mac
+        if: ${{ needs.macos.result == 'success' }}
+        run: if ports/m4/universal.sh intel/*.zip out/*apple-silicon.zip out; then rm out/*apple-silicon.zip; fi
       - uses: actions/upload-artifact@v7
         with:
           name: m4
@@ -194,7 +203,7 @@ jobs:
           retention-days: 3
 
   m4-again: # the same on GitHub's machine, as before 29 Dec, when the M4 did not succeed
-    needs: [number, m4]
+    needs: [number, macos, m4]
     if: ${{ !cancelled() && !inputs.sign && needs.number.result == 'success' && needs.m4.result != 'success' }}
     runs-on: macos-15
     steps:
@@ -208,6 +217,14 @@ jobs:
           hdiutil detach /tmp/sdl
       - name: Apple silicon
         run: ports/m4/build.sh /tmp/SDL2.framework out
+      - uses: actions/download-artifact@v8
+        if: ${{ needs.macos.result == 'success' }}
+        with:
+          name: macos
+          path: intel
+      - name: One program for every Mac
+        if: ${{ needs.macos.result == 'success' }}
+        run: if ports/m4/universal.sh intel/*.zip out/*apple-silicon.zip out; then rm out/*apple-silicon.zip; fi
       - uses: actions/upload-artifact@v7
         with:
           name: m4

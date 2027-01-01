@@ -30,6 +30,7 @@ round (the sections touched + one changelog line).
   classic-mac-tools (draft 7 on 28 Dec). It is the one text for all the
   threads: referred to, never copied here (ORCHESTRE 006).
 - Everything installed in Tiger is ours: "10.4.13 alollini", ports/tiger.
+  Mail's helper too (ports/tiger/mail: a change there, test.py, make.sh).
   An application (ports/tiger/app.sh), never a .command: TextWrangler took
   it on Alex's Tiger. In no release before his trial on a real G4.
   Its contract and its proof: manual, section 4. It breaks nothing in

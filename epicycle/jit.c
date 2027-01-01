@@ -3916,6 +3916,67 @@ static int fp_xform(uint32_t in, uint32_t pc) { // op 63: fcmpu fcmpo frsp fctiw
     fp_done(pc, 0, 0, 0); // | 0xFFF8...; FPRF unchanged
     return 0;
 }
+/* Ptolemy-Ports, pre-G5: fcfid fctid fctidz, the ordinary values: a page's JavaScript asks for them ten million times in a quarter of an
+ * hour, and each one left the translated code. Whole numbers to 2^53 (exact), reals under 2^63; the others, and a guarded FPSCR: the
+ * interpreter, as before. */
+extern int pp_pre_g5; /* ports/pace.h */
+static int fp_whole64(uint32_t in, uint32_t pc) {
+    int xo = in >> 1 & 0x3ff, d = in >> 21 & 31, b = in >> 11 & 31;
+    fp_check(pc);
+    nfsl = 0;
+    if (xo != 846)
+        fp_settle_site(pc); /* FPRF stays: the owed status first, as fctiw(z) */
+    dir_in = 0;
+    dir_rn = 0;
+    ldrw(T0, ENV, OFF(fpscr));
+    uint32_t f;
+    bm32(0xf8, &f); /* enables */
+    E(ANDSi | f | T0 << 5 | ZR);
+    fslow(0x54000000 | NE);
+    if (xo == 846) {
+        fbits_load(T2, b);
+        E(0xD2E00400u | T1); /* mov x17, #2^53 */
+        E(0x8B000000u | T2 << 16 | T1 << 5 | T1);
+        E(0xD376FC00u | T1 << 5 | T1); /* lsr x17, x17, #54 */
+        fslow(0xB5000000u | T1);       /* cbnz */
+        E(0x9E620000u | T2 << 5 | 3);  /* scvtf d3, x30 */
+        movw(T1, 0);                   /* exact */
+        fst(3, d);
+        fp_done_kind(pc, 1, 0, 3, 1);
+    } else {
+        if (xo == 814) { /* fctid: to nearest here */
+            bm32(3, &f);
+            E(ANDSi | f | T0 << 5 | ZR);
+            fslow(0x54000000 | NE);
+        }
+        fld(0, b);
+        E(xo == 815 ? 0x1e65c001u : 0x1e644001u); /* frintz, frintn d1, d0 */
+        E(0xD2E87C00u | T1);
+        E(0x9E670000u | T1 << 5 | 2); /* d2 = 2^63 */
+        E(0x1E602000u | 2u << 16 | 1u << 5);
+        fslow(0x54000000u | GE);
+        E(0x1E614000u | 2u << 5 | 2);
+        E(0x1E602000u | 2u << 16 | 1u << 5);
+        fslow(0x54000000u | LT); /* and a NaN */
+        E(0x9E78003Eu);          /* fcvtzs x30, d1 */
+        E(0x1E602000u | 1u << 16);
+        cset(T1, NE);
+        ubfm(T1, T1, 28, 27); /* FI */
+        if (xo == 814) {      /* FR: |rounded| > |b| */
+            E(0x1E60C000 | 1u << 5 | 6);
+            E(0x1E60C000 | 0u << 5 | 7);
+            E(0x1E602000 | 7u << 16 | 6u << 5);
+            uint32_t *le = cp;
+            E(0x54000000 | LE);
+            logi(ORRi, ORRw, T1, T1, 0x20);
+            fix(le, cp);
+        }
+        fbits_store(d, T2);
+        fp_done(pc, 0, 0, 0);
+    }
+    fp_cr1(in);
+    return 0;
+}
 /* frsqrte exactly as the interpreter computes it (1/sqrt(b) rounded twice, then to single when that is a normal single;
  * finer than the G4 estimate): b > 0
  * (normal, denormal, +Inf) stays here with the FPSR flags, so FI/XX/FX/FPRF match; zero, negative, NaN (ZX, VXSQRT,
@@ -5775,6 +5836,8 @@ static int tr(uint32_t in, uint32_t pc) {
             return fp_rsqrte(in, pc); // frsqrte (PT_FP_MORE)
         if ((xo & 31) >= 18)
             return (xo & 31) == 23 ? fp_xform(in, pc) : fp_arith(in, pc, 0); // A-form (fsel: no FPSCR)
+        if (pp_pre_g5 && (xo == 846 || xo == 814 || xo == 815))
+            return fp_whole64(in, pc);
         if (xo != 72 && xo != 40 && xo != 264 && xo != 136) {
             int r = fp_xform(in, pc);
             if (r == 0 && (xo == 12 || xo == 14 || xo == 15))

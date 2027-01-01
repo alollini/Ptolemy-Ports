@@ -1,0 +1,9 @@
+PTOLEMY-PORTS @VERSION@ FOR EVERY MAC
+===============================
+One program: Intel Macs (macOS 10.13 or later) and Apple silicon (macOS 15
+or later). The Mac takes its own half.
+On Apple silicon the engine, the window and the graphics card are those of
+Ptolemy, by dadanobel (the Mac's hypervisor, Metal), with our settings,
+folders, disks and history; on Intel they are ours. The settings of each
+are in Library/Application Support: "Ptolemy-Ports Apple silicon", or
+"Ptolemy-Ports".

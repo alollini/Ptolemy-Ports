@@ -594,6 +594,13 @@ What MachFox asked besides (p16; Alex and issue 16: neither 3.3 nor 3.4
   computer's graphics card"): without it, it crashes in its own
   GLContextProviderCGL::CreateForWindow. Not tried: a real web site; 3.3
   (same helpers, same fingerprints).
+  In ARM's translator the five still left for the interpreter: Alex's M4,
+  p16, 20 minutes of MachFox: fcfid 10.2 million times, each with a way out
+  of the hypervisor. p17: fcfid, fctid and fctidz stay (fp_whole64, jit.c):
+  340 ns, then 25, in the lab's emulated ARM; preg5-test there: 0 wrong of
+  2,700. The Pi has it too. Next in his log: tlbie 1.4 million, DBAT0
+  0.8 million, rfi 0.4 million, the 13 helpers 0.5 million.
+  Seen by users, 1 Jan: 3.3 and 3.4 start on a real Windows (issue 16).
 
 The keyboard is the Mac's (p16; ORCHESTRE 012, 7). While the window is in
   front every shortcut goes to the Mac; given back when it is not. Ours:
@@ -613,6 +620,13 @@ The keyboard is the Mac's (p16; ORCHESTRE 012, 7). While the window is in
   0.3 s ago, the Mac gets its W or Q and is never turned off; Alt-F4, where
   Alt is Command, counts so too. A click on the close box alone is the
   power key, and a second within 20 s cuts the power.
+  Apple silicon has upstream's window (src/input_macos.m), which gave
+  Command-Shift-3 to 5 back to macOS. Alex, 1 Jan: macOS took the picture,
+  and Shift, Control, Option and Command stayed down in Tiger: macOS keeps
+  for itself the moment when they are let go. p17: each event says which
+  ones are held, the others are let go (settleModifiers); with "mackeys"
+  (PP_MACKEYS) these shortcuts are Tiger's too; Ctrl-Return as elsewhere.
+  Checked by reading and by the compiler alone: the lab has no such Mac.
   Tried: Linux, under a desktop that keeps Super-W and Super-Q, French
   keyboard: with the hold, and without it (the belt alone), one Finder
   window closes, TextEdit quits, we stay. Windows: under Wine only, Alt-F4.
@@ -792,10 +806,51 @@ The program for Apple silicon (ports/m4; a trial on 25 Dec, in each release
   build.sh runs upstream's own build script with three of its files replaced
   by ours, and stops if that script has changed. SDL shows the settings, then
   the program starts itself again without SDL, which would keep Command-Q.
+  WHAT IS THE SAME THERE, AND WHAT IS NOT (Alex, 1 Jan 2027, who took it for
+  the other PP). The same: machine, firmware, interpreter, network, web,
+  disks, history, folders, settings. Ptolemy's: the ARM translator with the
+  Mac's hypervisor, the window (mouse, keyboard, sound, menus), the card in
+  Metal. So a mend in host_sdl.c, gl/ or the x86 translator never reached
+  it. p17: one program for every Mac (m4/universal.sh: the two joined by
+  lipo, 4.7 MB; the workflow joins them on the M4, and gives the two alone
+  if it cannot). That is one download, not yet one code. One code: our
+  window there, with upstream's ARM engine and its hypervisor; the card
+  stays Metal, or goes to OpenGL 4.1, which macOS still has but no longer
+  mends. To be measured on Alex's M4 before choosing.
 
 Resolutions: upstream's display driver knows them all; it offers those that
   fit in PT_HOST_SCREEN, the largest screen's size (host_sdl.c).
 
+
+MAIL (ORCHESTRE 012, 6a; ports/tiger/mail; in "10.4.13 alollini", any Tiger)
+  Tiger's Mail stops at TLS 1.0. It is told "localhost", without SSL, for
+  both servers. launchd listens on 127.0.0.1 alone (143, 110, 25) and starts
+  secure-mail for each call, as nobody: nothing waits in memory. It answers
+  in the server's place, takes the address and password of Mail's login,
+  finds the provider, logs in there by TLS 1.2, certificate checked, and
+  relays. No file, no log: the password is in Mail's keychain alone.
+  Which provider: a table (gmail, gandi...), or who keeps the mail of the
+  domain (its MX: a domain of one's own at Gandi or Google), or imap., pop.,
+  smtp. and the domain. By hand: user name "me@mine.com%server.net".
+  Idea and table: TenLives' mailbridge.c (MIT), credited; ours keeps no
+  password on the disk. TLS: BearSSL 0.6. Authorities: Mozilla's list.
+  The program: 160 KB, PowerPC G3 and up, made on Debian without any file
+  of Apple's: gcc for PowerPC, the kernel's own calls (sys.h), and macho.py,
+  which gives the ELF program the form that Mac OS X starts. It is kept in
+  the repository; make.sh makes it again (Ubuntu's source of bearssl, sha
+  of its .orig.tar.xz in Debian's .dsc; Mozilla's cacert.pem).
+  The account: "10.4.13 alollini", opened again, has a button "Mail
+  account": an address is asked, Mail's settings are written, Mail asks for
+  the password, twice (to receive, to send). Gmail and iCloud want an app
+  password. Microsoft takes none any more: said so. Put back takes the
+  helper away, not the accounts.
+  Proof, in the lab: test.py (names, a false certificate: the password is
+  not sent, IMAP, POP, SMTP, 150 KB both ways); then in Tiger, Mail 2.1.3
+  itself, against Dovecot by TLS 1.2: message read, answer sent; still there
+  after a restart; install, put back: 81,578 files, only dates that Tiger
+  rewrites. NOT tried: the true Gmail and Gandi (the lab has no way out),
+  a real G4, the double click with its password box.
+  A trap met: the address went through the "eval" that finds a home folder.
 
 REFERENCE-TIGER (ORCHESTRE 008): ports/reference
   A start disk that can be given: nobody inside, made by a script.
@@ -1769,6 +1824,14 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2027-01-01  p17: one program for every Mac; on ARM the G5's conversions stay in
+            translated code; the keys no longer stay down after macOS's
+            own picture of the screen (M4). Mail in "10.4.13 alollini"
+            (section 4): not in the release, sent to Alex for a copy.
+            The x86 engine and window are p16's, to the line: its bench and
+            its 24 starts hold. Again: smoke, tests, m4check; ARM: 52 tests
+            of tools/check-softmmu.sh. Alex: MachFox 3.4 opens on the M4;
+            Google's captcha and DuckDuckGo are too heavy for it.
 2027-01-01  p16: the keyboard is the Mac's (ORCHESTRE 012, 7), its belt, a
             mouse for games, MachFox 3.4 opens (section 4: a label and 13
             helpers; issue 16). A form for reports (.github/ISSUE_TEMPLATE).
@@ -1782,7 +1845,7 @@ only after the same trial on a copy or on a worthless disk.
             not known. Issue 15 (Leopard, no shared folder): not studied.
             ORCHESTRE 012, 6c, the two traps: closed already: a count for
             each stwcx. (pp_resv, jit_x86_64.c), an exact multiply-add
-            without FMA3 (ports/fma.h, fma-bits.c). Left: 6a mail (next),
+            without FMA3 (ports/fma.h, fma-bits.c). Left: 6a mail (p17),
             5b, 4b, 6b, 6d, 2.
 2026-12-31  p15: "pre-G5", a G4 with the G5's five floating-point instructions,
             for MachFox (Alex's idea and name; section 4). Issue 12: the

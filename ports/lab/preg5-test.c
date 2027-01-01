@@ -20,7 +20,14 @@ static int wrong;
 static uint32_t stop(CPU *c, int spr, int e, uint32_t v) { (void)spr, (void)e, (void)v, c->halted = 1; return 0; }
 int sys_call(CPU *c) { ppc_exception(c, 0xC00, c->pc, 0); return 0; }
 static void run(CPU *after, int by, int pre_g5, uint32_t code, uint32_t fpscr, uint64_t b) {
+#ifdef __aarch64__ /* its table of conditions is made once, at the first run */
+    uint64_t keep[16];
+    memcpy(keep, cpu.crtab, sizeof keep);
+#endif
     memset(&cpu, 0, sizeof cpu);
+#ifdef __aarch64__
+    memcpy(cpu.crtab, keep, sizeof keep);
+#endif
     pp_pre_g5 = pre_g5;
     cpu.mem = ram, cpu.preg[0] = (PRegion){0, RAM, ram, 0}, cpu.npreg = 1, cpu.sys = 2, cpu.spr[287] = 0x80030102u, cpu.env_spr = stop;
     cpu.msr = MSR_FP | MSR_ME, cpu.pc = code, cpu.fpscr = fpscr, cpu.pre_g5 = pre_g5;
@@ -70,7 +77,9 @@ int main(void) {
     static const uint32_t state[] = {0, 1, 2, 3, 0x80 /* invalid enabled */, 0x08 /* inexact enabled */};
     int tried = 0;
     ram = mmap(0, RAM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+#ifndef __aarch64__
     pt_jit_count = 0;
+#endif
     /* the place of program exceptions: where, why, and stop */
     wbe32(ram + 0x700, MFSPR(9, 26)), wbe32(ram + 0x704, MFSPR(10, 27)), wbe32(ram + 0x708, STOP), wbe32(ram + 0x70c, 0x48000000);
     for (int o = 0; o < 5; o++)

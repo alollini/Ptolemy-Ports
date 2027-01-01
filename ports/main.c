@@ -44,6 +44,7 @@ static void m4_engine(void) {
     char cache[PATH_MAX + 32];
     for (unsigned i = 0; i < sizeof like / sizeof *like; i++)
         setenv(like[i][0], like[i][1], 0);
+    setenv("PP_MACKEYS", strcmp(pp_setting("mackeys", "true"), "true") ? "0" : "1", 1); /* src/input_macos.m */
     snprintf(cache, sizeof cache, "%soptics-programs.bin", pp_settings_folder());
     setenv("OPTICS_PROGRAM_CACHE", cache, 1); /* not beside Ptolemy's */
 }

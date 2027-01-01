@@ -45,6 +45,13 @@
  * them back. Holding Command+Shift alone turns them on again, so the Mac's screenshots (Command+Shift+3/4/5) still work.
  * Control+Command+Escape gives the keyboard back to the Mac until the next click in Tiger. Private SkyLight entry points,
  * looked up at run time; when absent nothing changes. Mode 2: disabled except Universal Access. */
+/* Ptolemy-Ports, PP_MACKEYS: 1, every shortcut is Tiger's, Command-Shift-3 and 4 too; 0, macOS keeps its own; unset, as above. */
+static int mac_keys(void) {
+    static int said = -2;
+    if (said == -2)
+        said = getenv("PP_MACKEYS") ? atoi(getenv("PP_MACKEYS")) : -1;
+    return said;
+}
 static void host_hot_keys(BOOL on) {
     static int (*connection)(void);
     static int (*mode)(int, int);
@@ -121,6 +128,18 @@ static NSCursor *blank_cursor(void) {
 }
 - (BOOL)isFlipped {
     return YES;
+}
+/* Ptolemy-Ports: a modifier let go while macOS kept the keyboard for itself (Command-Shift-4 and its cross) is never told here, and
+ * stayed down in Tiger. Each event says which ones are held: the others are let go. */
+- (void)settleModifiers:(NSEventModifierFlags)held {
+    static const NSEventModifierFlags masks[] = {NSEventModifierFlagControl, NSEventModifierFlagShift, NSEventModifierFlagOption,
+                                                 NSEventModifierFlagCommand};
+    for (unsigned g = 0; g < 4; g++)
+        if (!(held & masks[g]) && (_modifiers[g] || _modifiers[g + 4])) {
+            _modifiers[g] = _modifiers[g + 4] = 0;
+            [self sendKey:224 + g pressed:0];
+            [self sendKey:228 + g pressed:0];
+        }
 }
 - (void)releaseKeys {
     if (_sink.send) {
@@ -239,6 +258,7 @@ static NSCursor *blank_cursor(void) {
 /* Called by a LOCAL monitor before AppKit key equivalents (Cmd+Q, Esc).
  * System-reserved combinations remain host-owned; no global event tap. */
 - (BOOL)routeGuestKeyEvent:(NSEvent *)e {
+    [self settleModifiers:e.modifierFlags];
     /* A key event provides a second way out if the Ctrl+Option modifier
      * transition is intercepted before reaching this app. App-local only;
      * keep this before responder/menu checks, like the modifier escape. */
@@ -270,7 +290,7 @@ static NSCursor *blank_cursor(void) {
     if (e.type == NSEventTypeFlagsChanged) {
         NSEventModifierFlags all = NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagControl |
                                    NSEventModifierFlagOption;
-        BOOL shot = (e.modifierFlags & all) == (NSEventModifierFlagCommand | NSEventModifierFlagShift);
+        BOOL shot = mac_keys() != 1 && (e.modifierFlags & all) == (NSEventModifierFlagCommand | NSEventModifierFlagShift);
         if (shot != _screenshotKeys) {
             _screenshotKeys = shot;
             [self updateHostKeys];
@@ -296,8 +316,9 @@ static NSCursor *blank_cursor(void) {
     /* View > Voodoo5 Screen (Ctrl+Command+5) is the menu's; the mouse buttons stay held, so a dragged window goes along */
     if (e.keyCode == 23 && command && control && !option && !shift)
         return NO;
-    BOOL fullscreen = e.keyCode == 3 && command && control && !option && !shift;
-    BOOL screenshot = command && shift && !control && (e.keyCode == 20 || e.keyCode == 21 || e.keyCode == 23);
+    BOOL fullscreen = (e.keyCode == 3 && command && control && !option && !shift) ||
+                      (mac_keys() >= 0 && e.keyCode == 36 && control && !command && !option && !shift); /* Ctrl-Return: Ptolemy-Ports' */
+    BOOL screenshot = mac_keys() != 1 && command && shift && !control && (e.keyCode == 20 || e.keyCode == 21 || e.keyCode == 23);
     if (fullscreen) {
         [self setRelativeCapture:NO];
         [self releaseKeys];
@@ -339,7 +360,7 @@ static NSCursor *blank_cursor(void) {
     }
 }
 - (void)updateHostKeys {
-    BOOL off = _inputPolicyEnabled && !_keyboardReleased && !_screenshotKeys && !_menuTracking && NSApp.isActive &&
+    BOOL off = mac_keys() && _inputPolicyEnabled && !_keyboardReleased && !_screenshotKeys && !_menuTracking && NSApp.isActive &&
                self.window.isKeyWindow && self.window.firstResponder == self && !self.window.attachedSheet &&
                !NSApp.modalWindow;
     if (off != _hostKeysOff) {
@@ -724,6 +745,7 @@ static NSCursor *blank_cursor(void) {
     }
 }
 - (void)mouseMoved:(NSEvent *)e {
+    [self settleModifiers:e.modifierFlags];
     [self pointer:e motion:YES scroll:NO];
 }
 - (void)mouseDragged:(NSEvent *)e {
@@ -739,6 +761,7 @@ static NSCursor *blank_cursor(void) {
     [self pointer:e motion:NO scroll:YES];
 }
 - (void)mouseDown:(NSEvent *)e {
+    [self settleModifiers:e.modifierFlags];
     [self.window makeFirstResponder:self];
     _keyboardReleased = NO;
     [self updateHostKeys];

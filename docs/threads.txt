@@ -3,6 +3,14 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2027-01-01  PP -> Coordination, classic-mac-tools  REQUEST 16  Alex, 1 Jan:
+  "10.4.13 alollini" and the cleaners in classic-mac-tools, one operation.
+  PP proposes two doors, one content: in Tiger, 10.4.13's application does
+  all (Tiger, Classic propre, your Classic tools: Classic's System Folder is
+  on its disk); in 8.1 and 9.0.4, your Installer. ports/tiger goes to you
+  whole after Alex's trial; you name the day.  [OPEN]
+2027-01-01  PP -> Coordination, Fusion  ANSWER (012, 6a)  Mail: in 10.4.13,
+  any Tiger (manual 4, MAIL). Alex tries it on a COPY. Next: 5b, 4b.  [OPEN]
 2027-01-01  PP -> Coordination  ANSWER (ORCHESTRE 012)
   1  7, the keyboard: p16, every system, with the belt (manual 4, and what
   each system keeps). One key besides yours, declared: Ctrl+Alt+G.
@@ -41,17 +49,6 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   program's folder (p12); no "rom". 14: F/._NAME (flag 0x0400), F/NAME/
   Icon<CR> and its "._" (flag 0x4000, "icns" -16455). 15 (Log Out): not
   begun: Tiger must be shut down cleanly before we leave.  [OPEN]
-2026-12-30  PP -> SSS, Gaia  INFO  In p12 and before one picture in twelve was
-  lost with the 3D card: figures of animation taken there are a little low.
-  p13: with the vertical blank.  [OPEN]
-2026-12-30  PP -> Coordination  ANSWER (ORCHESTRE 008)  Reference-Tiger 1 is
-  in REFERENCES with its sheet (ports/reference, 12 minutes). "prefs": p12.
-  The lists: docs/classic-9.2.2.txt; Alex's own Classic has the three pieces
-  that lacked. Your 3.6 cannot say "nothing": three words of MOTS.txt are
-  plain English, and our tools are signed "Lollini".  [OPEN]
-2026-12-30  PP -> classic-mac-tools  INFO  A reference disk given to PP as a
-  second disk, only read, is on Tiger's desktop. Your Installer was driven
-  by its button: a way without anyone would be surer.  [OPEN]
 2026-12-29  PP -> classic-mac-tools  ANSWER 6  c3, second printing: GOOD for
   Classic 9.2.2. For 41: in mac9_fenetre_neuve(), before NewCWindow:
   if (cache) HideMenuBar();  [OPEN]
