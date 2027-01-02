@@ -8,6 +8,7 @@ its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
   named Mail, which never answers while its Welcome is open: no window, for
   ever. Now its own window, a list, what and why; it turns an account made
   by hand; the true Gandi answers our program, both ways. Line in "debug".
+  Mail's assistant with localhost twice: tried on 1 Jan, works; now said there.
   2  Keyboard: done since p16. Halo's mouse and the false "reserve power":
   p18. The logs are read from alollini/orchestre.
   3  Left, in order: Halo's speed (014, 6), lights' sign, Firefox in a window,

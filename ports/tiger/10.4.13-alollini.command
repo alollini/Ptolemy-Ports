@@ -74,8 +74,8 @@ name() {
 }
 why() {
 	case $1 in
-	1) t "Ajoute un petit programme qui chiffre le courrier comme Gandi, Gmail et les autres l'exigent aujourd'hui (TLS 1.2). Tiger ne sait pas le faire." \
-		"Adds a small program that encrypts mail the way Gandi, Gmail and the others ask today (TLS 1.2). Tiger cannot.";;
+	1) t "Ajoute un petit programme qui chiffre le courrier comme Gandi, Gmail et les autres l'exigent aujourd'hui (TLS 1.2). Tiger ne sait pas le faire. Le bouton « Compte Mail... » règle l'adresse ; à la main, les deux serveurs sont « localhost », sans SSL." \
+		"Adds a small program that encrypts mail the way Gandi, Gmail and the others ask today (TLS 1.2). Tiger cannot. The button Mail account... sets the address; by hand, both servers are localhost, without SSL.";;
 	2) t "Arrête la recherche automatique : Apple n'envoie plus rien pour Tiger." "Stops the automatic check: Apple sends nothing more for Tiger.";;
 	3) t "Affiche « 10.4.13 alollini ». Le vrai numéro du système ne change pas." "Shows \"10.4.13 alollini\". The system's true number does not change.";;
 	4) t "L'arrête : il relit chaque fichier écrit et ralentit le Mac émulé. En échange, sa recherche ne trouve plus rien." \

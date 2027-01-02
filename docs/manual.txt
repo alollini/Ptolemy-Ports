@@ -856,6 +856,8 @@ MAIL (ORCHESTRE 012, 6a; ports/tiger/mail; in "10.4.13 alollini", any Tiger)
   in the user's preferences for Put back; or makes one. Mail asks for the
   password, twice (to receive, to send). When it is accepted, it is said.
   Gmail and iCloud want an app password. Microsoft takes none any more.
+  Mail's own assistant works too, with localhost twice and the whole address
+  as user name, no SSL (tried 1 Jan, a gmail address): the window says so.
   Proof, in the lab: test.py (names, a false certificate: the password is
   not sent, IMAP, POP, SMTP, 150 KB both ways); then in Tiger, Mail 2.1.3
   itself, against Dovecot by TLS 1.2: message read, answer sent; still there
