@@ -503,6 +503,10 @@ The battery (p13; Alex, 30 Dec; Fusion's REQUEST 6): a computer with a
   wants readings that differ, as a real battery's: 1 mA more, then less.
   The item of the menu bar is put there once for each user (tools.c); who
   drags it away does not see it again. A computer without a battery: nothing.
+  Tiger warns "running on reserve power" at ten minutes left, whatever the
+  level: Alex's MacBook Air, at 63 % (2 Jan; seen again in the lab with
+  63,0,3). p18: the time told is never under 15 minutes + 1 a percent,
+  until the last 6 %.
   At 4 % Tiger warns "running on reserve battery power", asks to sleep, and
   goes on: a sleep has no effect here. PP_BATTERY: a file for the lab
   (63,0,90: 63 %, not on the mains, 90 minutes).
@@ -639,6 +643,11 @@ A mouse for games (p16; Halo). We send places, as a tablet; a game wants
   it too. In a window: Ctrl-Alt-G, and again to leave. log.txt: "mouse: its
   steps, for a game". Tried with a small program that reads as a game does,
   not with Halo, which the lab has not.
+  p18: a pause or Dashboard over the game no longer ends it for good (the
+  size became "usual" after 5 s of a visible pointer): the steps come back.
+  While they are sent, the middle button is the fourth, for as the third
+  Tiger opens Dashboard. Seen with the small program; F9 to F12 stay
+  Tiger's.
 
 The close box when the card draws (p15; issue 12). SDL makes a "quit" of a
   close box only for the last window, and the card's hidden window (gl/
@@ -839,17 +848,35 @@ MAIL (ORCHESTRE 012, 6a; ports/tiger/mail; in "10.4.13 alollini", any Tiger)
   which gives the ELF program the form that Mac OS X starts. It is kept in
   the repository; make.sh makes it again (Ubuntu's source of bearssl, sha
   of its .orig.tar.xz in Debian's .dsc; Mozilla's cacert.pem).
-  The account: "10.4.13 alollini", opened again, has a button "Mail
-  account": an address is asked, Mail's settings are written, Mail asks for
-  the password, twice (to receive, to send). Gmail and iCloud want an app
-  password. Microsoft takes none any more: said so. Put back takes the
-  helper away, not the accounts.
+  The account: button "Mail account" of "10.4.13 alollini", right after
+  Apply too. The address that Mail has already is proposed. Before anything
+  changes, "secure-mail test ADDRESS" reaches both servers, without a
+  password, and says who answers or why not. Then mail-account.py (Tiger's
+  own Python) turns the account made by hand to localhost, what it was kept
+  in the user's preferences for Put back; or makes one. Mail asks for the
+  password, twice (to receive, to send). When it is accepted, it is said.
+  Gmail and iCloud want an app password. Microsoft takes none any more.
   Proof, in the lab: test.py (names, a false certificate: the password is
   not sent, IMAP, POP, SMTP, 150 KB both ways); then in Tiger, Mail 2.1.3
   itself, against Dovecot by TLS 1.2: message read, answer sent; still there
   after a restart; install, put back: 81,578 files, only dates that Tiger
-  rewrites. NOT tried: the true Gmail and Gandi (the lab has no way out),
-  a real G4, the double click with its password box.
+  rewrites. 2 Jan: the same program, made for Linux, reached the true
+  Gandi, Gmail, iCloud, Free, Orange and Yahoo from Alex's M4, certificates
+  good, both ways at Gandi (mail.gandi.net, 993, 465; 587 where 465 is
+  shut). NOT tried: a true password, a real G4.
+  Gandi counts calls: eight tests in a minute that left without a word, and
+  one false name, shut its SMTP to that address for some 30 minutes. So the
+  test says QUIT, and is never run in a loop against a true server.
+  Two traps of Mail 2.1.3, both seen in its own stack (sample Mail):
+  - A script that only NAMES Mail sends it a question before its first line.
+    Mail does not answer while it shows a window of its own (its Welcome):
+    osascript waits for ever. This was Alex's "nothing at all" (1 and 2
+    Jan): the whole window was in such a script, its errors thrown away. The
+    Finder and System Events do the same when they are busy. So the window
+    is an application of its own, made on the spot by osacompile, that
+    names no other; its errors are shown, and written in "debug".
+  - A Mail without an Outbox makes it at its first look for mail, and stops
+    for ever if it must ask for a password then: we make the folder first.
   A trap met: the address went through the "eval" that finds a home folder.
 
 REFERENCE-TIGER (ORCHESTRE 008): ports/reference
@@ -1824,6 +1851,19 @@ only after the same trial on a copy or on a worthless disk.
 
 13. CHANGELOG
 -------------
+2027-01-02  p18: the mouse of a game comes back after Dashboard; no more false
+            "reserve power". 10.4.13, number 4: one window, in French or
+            English, says each of seven things, why, and if it is done;
+            Choose; Mail's accounts turned; a line in "debug" (MAIL above).
+            Before the push: smoke, 52 tests, m4check, the Windows build
+            (not run), the bench's probe at 0, 24 starts with one, two and
+            four G4s: no crash report. (A first series counted "no answer"
+            as no crash: a forgotten PP held the NVRAM. Read its lines.)
+            Private repository alollini/orchestre: orders from 015 on, and
+            Alex's logs. ORCHESTRE 014 left: 5 the lights' sign, 6 Halo's
+            speed, 7 Firefox in a window, 8 the preview; 015, 2: RAVEOGL's
+            27 wrong points in Classic. "Device removed" (07:32): a USB disk
+            ejected and put in again within 10 s at login; why: not known.
 2027-01-01  p17: one program for every Mac; on ARM the G5's conversions stay in
             translated code; the keys no longer stay down after macOS's
             own picture of the screen (M4). Mail in "10.4.13 alollini"

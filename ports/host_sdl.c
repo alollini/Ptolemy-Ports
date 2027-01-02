@@ -643,7 +643,7 @@ static void mouse_care(void) {
         hidden = not_now = 0;
         if (!seen)
             seen = SDL_GetTicks() | 1;
-        else if (seen_pointer && SDL_GetTicks() - seen > 5000)
+        else if (seen_pointer && !game && SDL_GetTicks() - seen > 5000) /* a game's pause, or Dashboard over it, makes its size no usual one */
             usual_w = w, usual_h = h, sized = 0;
         if (!asked_for)
             keep_mouse(0, "the Mac shows its pointer");
@@ -744,8 +744,9 @@ static void event(const SDL_Event *e, int *again) {
         break;
     case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEBUTTONUP: {
-        unsigned b = e->button.button == SDL_BUTTON_LEFT ? 1 : e->button.button == SDL_BUTTON_RIGHT ? 2 : 4;
-        buttons = e->type == SDL_MOUSEBUTTONDOWN ? buttons | b : buttons & ~b;
+        unsigned b = e->button.button == SDL_BUTTON_LEFT ? 1 : e->button.button == SDL_BUTTON_RIGHT ? 2 : kept ? 8 : 4; /* a game's middle button is its own: as the third, Tiger
+                                                                                                                                  * opens Dashboard; as the fourth, nothing of Tiger's wants it */
+        buttons = e->type == SDL_MOUSEBUTTONDOWN ? buttons | b : buttons & ~(b & 12 ? 12 : b);
         SDL_CaptureMouse(buttons ? SDL_TRUE : SDL_FALSE); /* a drag goes on outside the window */
         if (fusion && buttons && !(SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS))
             SDL_SetWindowInputFocus(win); /* another program's window had the keyboard: no window manager gives it back */

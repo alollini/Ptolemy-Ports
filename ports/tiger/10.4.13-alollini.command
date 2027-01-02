@@ -58,7 +58,7 @@ state() {
 	4) [ "`spotlight`" = -NO- ];;
 	5) awake;;
 	6) quick;;
-	7) ! me defaults read loginwindow AutoLaunchedApplicationDictionary 2> /dev/null | grep -q iTunesHelper;;
+	7) [ -z "`helper`" ];;
 	esac && echo done || echo todo
 }
 name() {
@@ -96,6 +96,13 @@ list() {	# a line for each piece; those not for this Mac, in one line at the end
 		[ -n "$SHORT" ] || { why $n; echo; }
 	done
 	[ -n "$not" ] && { echo "`t "Laissés tels quels, inutiles sur un vrai Mac" "Left as they are, of no use on a real Mac"``t " :" ":"` ${not#, }."; }
+	return 0
+}
+# What it did, and what went wrong, a line each time: in the folder "debug" of a shared folder, or else in the user's Logs. No address in it.
+log() {
+	for f in /Volumes/*/debug "$HOME/Library/Logs"; do
+		[ -d "$f" ] && { echo "`date '+%Y-%m-%d %H:%M:%S'` 10.4.13 alollini 4, Mac OS X `sw_vers -productVersion`, `where`: $*" >> "$f/10.4.13-alollini.txt"; } 2> /dev/null && break
+	done
 	return 0
 }
 # The sentence that refuses, if there is one: nothing has been touched yet.
@@ -151,7 +158,7 @@ indexed() { mdutil -s / 2> /dev/null | grep -c 'Indexing Enabled'; }
 awake() { pmset -g disk | awk '$1 ~ /^(sleep|disksleep|displaysleep)$/ && $2 != 0 { n++ } END { exit n > 0 }'; }
 # The weekly check is on: Software Update has its line in the user's schedule, and not for the year 4001, which is how "off" is kept.
 checks() { me defaults read com.apple.scheduler 2> /dev/null | awk '/com.apple.SoftwareUpdate/ { s = 1 } /date = 4001/ { o = 1 } END { exit !(s && !o) }'; }
-helper() { me osascript -e 'tell application "System Events" to get path of (every login item whose name contains "iTunesHelper")' 2> /dev/null; }
+helper() { me defaults read loginwindow AutoLaunchedApplicationDictionary 2> /dev/null | perl -0ne 'while (/\{(.*?)\}/sg) { $e = $1; print $1 if $e =~ /iTunesHelper/ && $e =~ /Path = "?([^";]*)/ }'; }
 hidden() { me defaults read loginwindow AutoLaunchedApplicationDictionary 2> /dev/null | perl -0ne 'while (/\{(.*?)\}/sg) { print $1 =~ /Hide = 1/ ? "true" : "false" if $1 =~ /iTunesHelper/ }'; }
 # The name that About This Mac shows: ProductUserVisibleVersion; without that key, "(none)" here, it shows ProductVersion.
 shown() { defaults read ${1:-/System/Library/CoreServices/SystemVersion} ProductUserVisibleVersion 2> /dev/null || echo "(none)"; }
@@ -228,8 +235,8 @@ state)	place=`where`; state "$3";;
 todo)	place=`where`; for n in 1 2 3 4 5 6 7; do [ "`state $n`" = todo ] && echo "$n. `name $n`"; done; exit 0;;
 say)	# the window's sentences that are not in the list
 	case $3 in
-	head) t "Cliquer sur « Appliquer » fait ce qui est marqué « à faire ». Rien n'est changé avant. Aucun fichier d'Apple n'est remplacé, et « Tout remettre » rend chaque réglage." \
-		"Apply does what is marked \"to do\". Nothing is changed before. No file of Apple's is replaced, and Put back returns each setting.";;
+	head) t "Cliquer sur « Appliquer » fait ce qui est marqué « à faire ». Rien n'est changé avant, et le mot de passe du Mac sera demandé. Aucun fichier d'Apple n'est remplacé, et « Tout remettre » rend chaque réglage." \
+		"Apply does what is marked \"to do\". Nothing is changed before, and the Mac's password is asked. No file of Apple's is replaced, and Put back returns each setting.";;
 	all) t "Tout est en place." "All is in place.";;
 	cut) t "La dernière fois, le travail a été coupé avant la fin. « Terminer » le finit." "Last time the work was cut before its end. Finish ends it.";;
 	pick) t "Gardez choisies les lignes à faire (touche Commande pour en ôter une) :" "Keep chosen what is to be done (Command key to take one out):";;
@@ -241,8 +248,8 @@ Mail va se fermer puis se rouvrir. Il demandera le mot de passe de cette adresse
 
 Mail will close and open again. It will ask for the password of this address, twice: to receive, then at the first sending. Gmail and iCloud want an app password, made on their site.";;
 	buttons) t "Annuler|Choisir...|Appliquer|Tout remettre|Compte Mail...|Terminer|Plus tard|Redémarrer|Fermer" "Cancel|Choose...|Apply|Put back|Mail account...|Finish|Later|Restart|Close";;
-	got) t "Mail est relié : mot de passe accepté, connexion chiffrée, les messages arrivent." "Mail is connected: password accepted, connection encrypted, the messages come.";;
-	nothing) t "Mail n'a encore rien reçu. S'il redemande le mot de passe, c'est que le fournisseur l'a refusé." "Mail has received nothing yet. If it asks for the password again, the provider has refused it.";;
+	got) log "mail: password accepted"; t "Mail est relié : mot de passe accepté, connexion chiffrée, les messages arrivent." "Mail is connected: password accepted, connection encrypted, the messages come.";;
+	nothing) log "mail: nothing after 4 minutes"; t "Mail n'a encore rien reçu. S'il redemande le mot de passe, c'est que le fournisseur l'a refusé." "Mail has received nothing yet. If it asks for the password again, the provider has refused it.";;
 	esac;;
 # A script that only names Mail waits for its answer before its first line, and Mail does not answer while it shows a window of its
 # own: the first "10.4.13" named it, and showed nothing at all (Alex, 2 Jan). So: never in the window's script, and always aside.
@@ -254,7 +261,7 @@ account)	# An address in Mail's own settings; no password. First line: OK, or NO
 	a=`echo "$2" | tr -d ' '`; m=${a%%\%*}
 	case $a in *[!A-Za-z0-9._%+@-]*|*@*@*|@*|*@) m=;; *@*.*) ;; *) m=;; esac
 	[ -n "$m" ] || { echo NO; t "« $2 » n'est pas une adresse complète (moi@exemple.com). Rien n'a été changé." "\"$2\" is not a whole address (me@example.com). Nothing was changed."; exit 1; }
-	said=`"$KEPT/secure-mail" test "$a" 2>&1` || { echo NO; echo "$said."; t "Rien n'a été changé." "Nothing was changed."; exit 1; }
+	said=`"$KEPT/secure-mail" test "$a" 2>&1` || { log "mail: $said"; echo NO; echo "$said."; t "Rien n'a été changé." "Nothing was changed."; exit 1; }
 	opened() { ps -axwwo command | grep -v grep | grep -q "/Mail.app/"; }
 	opened && {
 		osascript -e 'tell application "Mail" to quit' > /dev/null 2>&1 & n=0
@@ -273,12 +280,15 @@ account)	# An address in Mail's own settings; no password. First line: OK, or NO
 	already) w=`t "Le compte $m était déjà réglé." "The account $m was set already."`;;
 	*) echo NO; echo "$how"; exit 1;;
 	esac
+	log "mail: $said answers; account $how"
 	echo OK; t "$said répond, connexion chiffrée en TLS 1.2, certificat vérifié, pour recevoir et pour envoyer." "$said answers, encrypted by TLS 1.2, its certificate checked, to receive and to send."; echo "$w"
 	[ -f "$HOME/Library/Mail/Envelope Index" ] || t "Mail s'ouvre ici pour la première fois : à sa fenêtre « Importation », cliquez « Continuer »." "Mail opens here for the first time: in its window \"Message Import\", click Continue."
 	t "Mail va s'ouvrir et demander le mot de passe." "Mail will open and ask for the password.";;
 check)	check;;
+log)	shift; log "$*";;
 "")	# By itself, for Terminal has nothing left that runs: it would hold up the restart.
-	no=`sh "$0" check "$USER"` || { f=`mktemp /tmp/10.4.13-alollini.XXXXXX`; echo "$no" > $f; open -e $f; exit 1; }
+	no=`sh "$0" check "$USER"` || { f=`mktemp /tmp/10.4.13-alollini.XXXXXX`; echo "$no" > $f; log "refused: $no"; open -e $f; exit 1; }
+	log "opened"
 	case `cat "$STATE" 2> /dev/null` in on-going) cut=on;; off-going) cut=off;; on) cut=here;; *) cut=;; esac
 	# The window is a small application of its own, made on the spot by this Mac's osacompile: another application asked to show it
 	# (the Finder, System Events) shows nothing while it waits for something itself.
@@ -347,7 +357,9 @@ on run
 		set who to do shell script "id -un"
 		run_(us, who, cut)
 	on error said number n
-		if n is not -128 then show_(said, {"OK"}, 1) -- never nothing: an error is told too
+		if n is -128 then return
+		do shell script "sh " & quoted form of us & " log " & quoted form of ("error " & n & ": " & said)
+		show_(said, {"OK"}, 1) -- never nothing: an error is told too
 	end try
 end run
 on run_(us, who, cut)
@@ -359,6 +371,7 @@ on run_(us, who, cut)
 		set what to cut
 	else
 		set l to tell_(us, who, "list " & quoted form of who)
+		tell_(us, who, "log window shown")
 		set todo to split_(tell_(us, who, "todo " & quoted form of who), nl)
 		if last item of todo is "" then set todo to reverse of rest of reverse of todo
 		if todo is {} then
@@ -410,7 +423,7 @@ on run_(us, who, cut)
 	end if
 end run_
 END
-	osacompile -o "$d/$NAME.app" $d/window > $d/said 2>&1 && open "$d/$NAME.app" || open -e $d/said
+	osacompile -o "$d/$NAME.app" $d/window > $d/said 2>&1 && open "$d/$NAME.app" || { log "no window: `cat $d/said`"; open -e $d/said; }
 	;;
 on)
 	check || exit 1
@@ -473,6 +486,7 @@ on)
 	want 3 && [ "`shown`" != "$NAME" ] && { keep name "`shown`"; aside $VERSION || stop; named "$NAME"; mine $VERSION; count; }
 	next
 	[ "$st" = on ] || echo on > "$STATE"
+	log "applied ($WANT): $did changed"
 	[ $did = 0 ] && exit 0
 	l=`fixed | tr '\n' ' '`
 	[ -n "$l" ] && t "« À propos de ce Mac » a son numéro écrit en dur dans ce système (${l% }) : il garde le sien." "About This Mac has its version written in its own text in this system (${l% }): it goes on showing that one."
@@ -535,6 +549,7 @@ off)
 	for f in /etc/hostconfig $VERSION $POWER "$SCHEDULE"; do rm -f "$f.alollini" "$KEPT/`basename "$f"`" "$KEPT/`basename "$f"`.new"; done
 	rm -f "$NOTE" "$NOTE.new" "$STATE"; rmdir "$KEPT" 2> /dev/null
 	if [ -n "$left" ]; then t "Le reste est comme avant." "The rest is as before."; else t "Tout est comme avant." "Everything is as before."; fi
+	log "put back${left:+, but for what was changed since}"
 	echo RESTART;;
 *)	echo "on USER [pieces] | off USER | check USER | where | list USER | account ADDRESS"; exit 2;;
 esac

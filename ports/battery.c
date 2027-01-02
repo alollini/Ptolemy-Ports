@@ -55,7 +55,10 @@ void pp_battery_tell(void *pmu) {
     if (s == told)
         return;
     told = s;
-    const int left = s & 0x7fff, minutes = SDL_max(left, 10), odd = s >> 15 & 1, charge = (int)(s >> 16 & 127) * (FULL / 100);
+    /* Tiger says "running on reserve power" at ten minutes left, whatever the level: a computer that works hard for a moment, or a first percent
+     * that went fast, said so at 63 % (Alex, 2 Jan). So the time is never less than the level allows, until the last 6 %. */
+    const int percent = (int)(s >> 16 & 127), least = s >> 30 & 1 || percent <= 6 ? 10 : 15 + percent;
+    const int left = s & 0x7fff, minutes = SDL_max(left, least), odd = s >> 15 & 1, charge = (int)(s >> 16 & 127) * (FULL / 100);
     p->battery = 1, p->ac = s >> 30 & 1, p->charge = (uint16_t)charge, p->capacity = FULL, p->voltage = 16000;
     p->current = (int16_t)(!p->ac ? (left ? -charge * 60 / minutes - odd : 0) : !(s >> 29 & 1) ? 0 : left ? (FULL - charge) * 60 / minutes + 1 + odd : 1 + odd);
     p->intbits |= 0x40; /* "the environment has changed" */
