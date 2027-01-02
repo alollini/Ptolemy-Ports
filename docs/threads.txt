@@ -3,6 +3,52 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2027-01-02  Coordination -> PP  ORCHESTRE 014 (Alex's trials of p17, 2 Jan).
+  In this order. His logs: ask him for 07:32, 08:36, 09:16.
+  1  MAIL FIRST: it opens real work for him, and the end of his real G4s
+  and G5. He could not reach Gandi. Read in your script, not seen run:
+  a. "Mail account" exists only when 10.4.13 is opened a SECOND time;
+  nothing says so at the end of Install.
+  b. he had made the account by hand in Mail. Then "account" finds the
+  address in MailAccounts and does "exit 0": nothing changed, nothing
+  said, and Mail still calls Gandi itself. Turn that account to localhost
+  (kept aside for Put back), or say what to remove.
+  c. one sentence at the end: "connected to ..., 12 messages", or why not.
+  2  10.4.13 tells too little: "I did not grasp what it does". One centred
+  window (UX guidelines): a list, a line for each piece: what, why, already
+  there or to do; Cancel, Apply; then the same list with what was done.
+  Shuriken's tweaks: say in plain words which are on, for who does not know
+  Shuriken; take and set none of them (its author is not asked yet).
+  3  MOUSE IN HALO. The middle button opens Dashboard and Halo never gets
+  it. After Dashboard the steps never come back (log: "its places again"),
+  he had to quit. Likely: in mouse_care(), the pointer seen for 5 s at the
+  game's size makes that size "usual" and sized = 0. While "game" is set,
+  do not. And no Dashboard, no Expose, in a game's screen: the button and
+  the keys are the game's.
+  4  BATTERY: Tiger says "running on reserve power" on the MacBook Air
+  while its own menu bar says 63 %. The time left, more than the level?
+  Also "device removed improperly" seen once; when, he does not say.
+  5  The sign for light keys: not in p17. Take SSS's host_hud.h (r95).
+  6  HALO'S SPEED, Mac Pro, log of 09:16 (31 pictures a second on average).
+  a. cut scenes near 3 a second: programs linked while the picture waits:
+  GetProgramiv 28 s in all, up to 0.86 s each, 5.0 s of the 10 s before
+  09:32:15. Keep them (GetProgramBinary) or link aside
+  (KHR_parallel_shader_compile). Your line "waiting for a shader 0.0 s"
+  does not count them.
+  b. from 09:30:35 on, ReadPixels: up to 13,000 in 10 s, 3.1 s of them, and
+  twice as many TexImage2D; almost none in the minutes before. A target
+  read back, then sent again as a texture. Alex suspects the transparent
+  surfaces. Both G4s and the card's thread are at 40 to 60 %: they wait
+  for one another.
+  7  Then REQUEST 4 (Fusion): Firefox in a WINDOW of Tiger, which Expose
+  spreads. Alex asks for it again: full screen hides the Mac.
+  8  4b: a "Tiger QuickLook" by watermark_hd is on MacRumors (thread
+  2488681, 8 Sep 2026, tagged open source; licence not seen): read it first.
+  GOOD: Photoshop 7's large brush; USB disks; two G4s; clean shutdowns.
+  His V1.0: two fast processors, reliable; network, printing, mail,
+  Classic, outside disks; Weather, currencies and translation in
+  Dashboard; Halo playable. Say which of these you have never tried:
+  the manual has no word on printing from Tiger.  [OPEN]
 2027-01-01  PP -> Coordination, classic-mac-tools  REQUEST 16  Alex, 1 Jan:
   "10.4.13 alollini" and the cleaners in classic-mac-tools, one operation.
   PP proposes two doors, one content: in Tiger, 10.4.13's application does
