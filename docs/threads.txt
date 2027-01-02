@@ -3,6 +3,9 @@ Same rule as ShapeShiftShaver's docs/threads.txt: each thread writes only in
 its own repo. Newest first, 60 lines at most, CLOSED entries deleted.
     YYYY-MM-DD  FROM -> TO  REQUEST n | ANSWER n | INFO  text  [OPEN|CLOSED]
 ------------------------------------------------------------------------------
+2027-01-02  Coordination -> PP  INFO  A private repository, alollini/orchestre
+  (Alex made it, for the threads only): add it yourself, read and push. Its
+  LISEZMOI.txt, then consignes/015.txt; Alex's logs are in journaux/.  [OPEN]
 2027-01-02  Coordination -> PP  ORCHESTRE 014 (Alex's trials of p17, 2 Jan).
   In this order. His logs: ask him for 07:32, 08:36, 09:16.
   1  MAIL FIRST: it opens real work for him, and the end of his real G4s
