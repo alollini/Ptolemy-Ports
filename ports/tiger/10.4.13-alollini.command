@@ -74,8 +74,8 @@ name() {
 }
 why() {
 	case $1 in
-	1) t "Ajoute un petit programme qui chiffre le courrier comme Gandi, Gmail et les autres l'exigent aujourd'hui (TLS 1.2). Tiger ne sait pas le faire. Le bouton « Compte Mail... » règle l'adresse ; à la main, les deux serveurs sont « localhost », sans SSL." \
-		"Adds a small program that encrypts mail the way Gandi, Gmail and the others ask today (TLS 1.2). Tiger cannot. The button Mail account... sets the address; by hand, both servers are localhost, without SSL.";;
+	1) t "Ajoute un petit programme qui chiffre le courrier comme Gandi, Gmail et les autres l'exigent aujourd'hui (TLS 1.2). Tiger ne sait pas le faire." \
+		"Adds a small program that encrypts mail the way Gandi, Gmail and the others ask today (TLS 1.2). Tiger cannot.";;
 	2) t "Arrête la recherche automatique : Apple n'envoie plus rien pour Tiger." "Stops the automatic check: Apple sends nothing more for Tiger.";;
 	3) t "Affiche « 10.4.13 alollini ». Le vrai numéro du système ne change pas." "Shows \"10.4.13 alollini\". The system's true number does not change.";;
 	4) t "L'arrête : il relit chaque fichier écrit et ralentit le Mac émulé. En échange, sa recherche ne trouve plus rien." \
@@ -235,18 +235,22 @@ state)	place=`where`; state "$3";;
 todo)	place=`where`; for n in 1 2 3 4 5 6 7; do [ "`state $n`" = todo ] && echo "$n. `name $n`"; done; exit 0;;
 say)	# the window's sentences that are not in the list
 	case $3 in
-	head) t "Cliquer sur « Appliquer » fait ce qui est marqué « à faire ». Rien n'est changé avant, et le mot de passe du Mac sera demandé. Aucun fichier d'Apple n'est remplacé, et « Tout remettre » rend chaque réglage." \
-		"Apply does what is marked \"to do\". Nothing is changed before, and the Mac's password is asked. No file of Apple's is replaced, and Put back returns each setting.";;
+	head) t "Rien n'est changé avant « Appliquer », qui demande le mot de passe du Mac. Aucun fichier d'Apple n'est remplacé. « Tout remettre » rend chaque réglage." \
+		"Nothing is changed before Apply, which asks for the Mac's password. No file of Apple's is replaced. Put back returns each setting.";;
 	all) t "Tout est en place." "All is in place.";;
 	cut) t "La dernière fois, le travail a été coupé avant la fin. « Terminer » le finit." "Last time the work was cut before its end. Finish ends it.";;
 	pick) t "Gardez choisies les lignes à faire (touche Commande pour en ôter une) :" "Keep chosen what is to be done (Command key to take one out):";;
 	after) t "Redémarrez le Mac pour que tout prenne effet." "Restart the Mac for all to take effect.";;
 	ask) t "Votre adresse de courrier complète (Gandi, Gmail...) :
 
-Mail va se fermer puis se rouvrir. Il demandera le mot de passe de cette adresse, deux fois : pour recevoir, puis au premier envoi. Gmail et iCloud veulent un « mot de passe d'application », créé sur leur site." \
+Mail va se fermer puis se rouvrir. Il demandera le mot de passe de cette adresse, deux fois : pour recevoir, puis au premier envoi. Gmail et iCloud veulent un « mot de passe d'application », créé sur leur site.
+
+À la main, dans Mail : les deux serveurs s'appellent « localhost », sans SSL." \
 		"Your whole mail address (Gandi, Gmail...):
 
-Mail will close and open again. It will ask for the password of this address, twice: to receive, then at the first sending. Gmail and iCloud want an app password, made on their site.";;
+Mail will close and open again. It will ask for the password of this address, twice: to receive, then at the first sending. Gmail and iCloud want an app password, made on their site.
+
+By hand, in Mail: both servers are called localhost, without SSL.";;
 	buttons) t "Annuler|Choisir...|Appliquer|Tout remettre|Compte Mail...|Terminer|Plus tard|Redémarrer|Fermer" "Cancel|Choose...|Apply|Put back|Mail account...|Finish|Later|Restart|Close";;
 	got) log "mail: password accepted"; t "Mail est relié : mot de passe accepté, connexion chiffrée, les messages arrivent." "Mail is connected: password accepted, connection encrypted, the messages come.";;
 	nothing) log "mail: nothing after 4 minutes"; t "Mail n'a encore rien reçu. S'il redemande le mot de passe, c'est que le fournisseur l'a refusé." "Mail has received nothing yet. If it asks for the password again, the provider has refused it.";;
