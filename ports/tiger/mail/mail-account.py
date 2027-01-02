@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # mail-account.py (Tiger's own Python 2.3; Mail is not running): the accounts of Mail that go through secure-mail ("localhost", no SSL).
 #   first              an address that Mail has and that does not go through it yet: what to propose
+#   any                says yes if Mail has an account at all
 #   to ADDRESS NAME    the account of this address, as its owner made it, is turned to secure-mail; none: one is made
 #   back               each account as it was; then, one a line, the addresses made here, which stay
 # What an account was is kept in the user's own preferences (KEPT), before Mail's file changes. No password is read nor written.
@@ -25,6 +26,8 @@ mail, kept, what = read(MAIL), read(KEPT), sys.argv[1]
 if what == 'first':
     for a in accounts(mail):
         if a.get('Hostname') != 'localhost' and addresses(a): print addresses(a)[0]; break
+elif what == 'any':
+    if accounts(mail): print 'yes'
 elif what == 'to':
     who, name = sys.argv[2:4]
     plain = who.split('%')[0].lower()
@@ -43,8 +46,16 @@ elif what == 'to':
         a = plistlib.Dict(AccountName=plain, AccountPath='~/Library/Mail/IMAP-%s@localhost' % plain, AccountType='IMAPAccount',
                           EmailAddresses=[plain], FullUserName=name.decode('utf-8', 'replace'), PortNumber='143')
         mail['MailAccounts'] = list(mail.get('MailAccounts', [])) + [a]
+        if not [x for x in mail['MailAccounts'] if x.get('AccountType') == 'LocalAccount']: # Mail never used: its own folders
+            mail['MailAccounts'].insert(0, plistlib.Dict(AccountPath='~/Library/Mail/Mailboxes', AccountType='LocalAccount', DraftsMailboxName='Drafts',
+                SentMessagesMailboxName='Sent Messages', TrashMailboxName='Deleted Messages'))
         for k, v in ('TigerImportDone', 1), ('ReleaseNotesVersion', 3):
             if not mail.has_key(k): mail[k] = v
+    # A Mail without an Outbox makes it at its first look for mail, and stops for ever if it must ask for a password then (Mail 2.1.3).
+    box = '~/Library/Mail/Mailboxes/Outbox.mbox'
+    if not mail.has_key('OutboxMailboxPath'):
+        if not os.path.isdir(os.path.expanduser(box)): os.makedirs(os.path.expanduser(box))
+        mail['OutboxMailboxPath'] = box
     a['Hostname'], a['SSLEnabled'], a['Username'], a['SMTPIdentifier'] = 'localhost', 'NO', who, sender(who)
     if not [d for d in mail.get('DeliveryAccounts', []) if sends(d, who)]:
         mail['DeliveryAccounts'] = list(mail.get('DeliveryAccounts', [])) + [plistlib.Dict(AccountType='SMTPAccount', AuthenticationScheme='PLAIN',

@@ -24,7 +24,7 @@ static uint32_t sys_time(void) { /* the kernel gives the seconds back; its libra
     long r = CALL(116, t, 0, 0, 0, 0);
     return t[0] ? t[0] : (uint32_t)r;
 }
-static long sys_select(int n, uint32_t *set, long *t) { return CALL(93, n, set, 0, 0, t); }
+static long sys_select(int n, uint32_t *set, uint32_t *to_write, long *t) { return CALL(93, n, set, to_write, 0, t); }
 static int sys_reach(uint32_t ip, int port, int datagram) {
     struct {
         uint8_t size, family;
@@ -32,8 +32,20 @@ static int sys_reach(uint32_t ip, int port, int datagram) {
         uint32_t ip, none[2];
     } to = {16, 2, (uint16_t)port, ip, {0, 0}};
     int fd = (int)CALL(97, 2, datagram ? 2 : 1, 0, 0, 0);
-    if (fd >= 0 && CALL(98, fd, &to, 16, 0, 0) < 0)
-        sys_close(fd), fd = -1;
+    if (fd < 0)
+        return -1;
+    CALL(92, fd, 4, 4, 0, 0); /* F_SETFL, O_NONBLOCK: a door that does not answer is left after 12 s, not 75 */
+    if (CALL(98, fd, &to, 16, 0, 0) < 0) {
+        uint32_t set[32] = {0};
+        long t[2] = {12, 0};
+        int32_t wrong = 1, size = 4;
+        set[fd / 32] |= 1u << (fd % 32);
+        if (fd >= 1024 || sys_select(fd + 1, 0, set, t) <= 0 || CALL(118, fd, 0xffff, 0x1007, &wrong, &size) < 0 || wrong) { /* SO_ERROR */
+            sys_close(fd);
+            return -1;
+        }
+    }
+    CALL(92, fd, 4, 0, 0, 0);
     return fd;
 }
 static int sys_port(int fd) { /* the port here of a connection */
@@ -95,7 +107,8 @@ static long sys_write(int fd, const void *b, size_t n) { return write(fd, b, n);
 static int sys_open(const char *path) { return open(!strncmp(path, "/etc/res", 8) && getenv("RESOLV") ? getenv("RESOLV") : path, O_RDONLY); }
 static void sys_close(int fd) { close(fd); }
 static uint32_t sys_time(void) { return (uint32_t)time(NULL); }
-static long sys_select(int n, uint32_t *set, long *t) {
+static long sys_select(int n, uint32_t *set, uint32_t *to_write, long *t) { /* to_write: of Tiger's alone */
+    (void)to_write;
     fd_set s;
     struct timeval tv = {t[0], 0};
     FD_ZERO(&s);
@@ -114,6 +127,8 @@ static int sys_reach(uint32_t ip, int port, int datagram) {
     if (getenv("TEST_SHUT") && atoi(getenv("TEST_SHUT")) == port)
         return -1;
     int fd = socket(AF_INET, datagram ? SOCK_DGRAM : SOCK_STREAM, 0);
+    struct timeval most = {12, 0};
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &most, sizeof most); /* of connect too, on Linux */
     if (fd >= 0 && connect(fd, (struct sockaddr *)&to, sizeof to) < 0)
         close(fd), fd = -1;
     return fd;
@@ -142,7 +157,7 @@ static int sys_wait(int a, int b, int seconds) {
     set[a / 32] |= 1u << (a % 32);
     if (b >= 0)
         set[b / 32] |= 1u << (b % 32);
-    if (sys_select((a > b ? a : b) + 1, set, t) <= 0)
+    if (sys_select((a > b ? a : b) + 1, set, 0, t) <= 0)
         return 0;
     return (int)(set[a / 32] >> (a % 32) & 1) | (b >= 0 ? (int)(set[b / 32] >> (b % 32) & 1) << 1 : 0);
 }

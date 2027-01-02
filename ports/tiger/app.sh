@@ -6,6 +6,7 @@ set -e
 A="$1/10.4.13 alollini.app/Contents"
 mkdir -p "$A/MacOS" "$A/Resources"
 install -m 755 "$(dirname "$0")/mail/secure-mail" "$A/Resources/secure-mail"
+install -m 644 "$(dirname "$0")/mail/mail-account.py" "$A/Resources/"
 install -m 644 "$(dirname "$0")/mail/LICENSE.txt" "$A/Resources/secure-mail LICENSE.txt"
 install -m 755 "$(dirname "$0")/10.4.13-alollini.command" "$A/MacOS/10.4.13-alollini"
 printf 'APPL????' > "$A/PkgInfo"
@@ -25,7 +26,7 @@ cat > "$A/Info.plist" <<'END'
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3</string>
+	<string>4</string>
 	<key>LSUIElement</key>
 	<string>1</string>
 </dict>

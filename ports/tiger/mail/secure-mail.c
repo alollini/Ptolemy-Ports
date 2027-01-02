@@ -560,10 +560,12 @@ static int test(const char *who) {
     if (!no && !(no = reach(at.imap, 993, 1))) {
         if (line_from(reply, sizeof reply) < 0)
             no = "the provider does not answer";
+        else if (!tell("1 LOGOUT\r\n"))
+            line_from(reply, sizeof reply);
         sys_close(up.fd);
     }
-    if (!no && !(no = smtp_reach()))
-        no = smtp_secure();
+    if (!no && !(no = smtp_reach()) && !(no = smtp_secure()) && !tell("QUIT\r\n")) /* who leaves without a word is soon taken for a robot */
+        answer();
     say(no ? no : at.imap), say("\n");
     return !!no;
 }

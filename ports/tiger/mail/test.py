@@ -49,6 +49,7 @@ def imap(c):
 		l = line(c); seen.append(l); tag = l.split()[0]
 		if b'LOGIN' in l:
 			c.sendall(b'* CAPABILITY IMAP4rev1 IDLE\r\n' + tag + (b' OK in\r\n' if b'right' in l else b' NO [ALERT] wrong password\r\n'))
+		elif b'LOGOUT' in l: c.sendall(b'* BYE\r\n' + tag + b' OK\r\n'); return
 		elif b'FETCH' in l: c.sendall(b'* 1 FETCH {%d}\r\n' % len(BIG) + BIG + b')\r\n' + tag + b' OK\r\n')
 		elif b'APPEND' in l:
 			n, got = int(l.split(b'{')[1].split(b'}')[0]), b''

@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # 10.4.13 alollini: Mac OS X 10.4.11, or the 10.4.12 of Shuriken, at its best in Ptolemy-Ports, and harmless on a real G4 or G5. Settings, and a helper of ours
 # for Mail: no file of Apple's is carried; four small ones are changed, each set aside first.
-# It is the program of "10.4.13 alollini.app" (app.sh): double-click it: Install, or Put back. An application and no .command file, for
+# It is the program of "10.4.13 alollini.app" (app.sh): double-click it: one window says each thing it changes,
+# why, and what is done already; nothing is touched before Apply. An application and no .command file, for
 # such a file opens in a text editor where the user has one that takes them (Alex's TextWrangler: p10's never ran there).
-# By hand: sudo sh this-file on|off USER; without sudo: check USER, where, account ADDRESS.
+# By hand: sudo sh this-file on USER ["1 3"]|off USER; without sudo: check USER, where, list USER, account ADDRESS.
 #
 # THE CONTRACT (Alex, 28 Dec 2026: "in the hands of a chimpanzee it breaks nothing"; Coordination, ORCHESTRE 006):
 # 1. It knows where it is, and puts in only what serves there (an emulated Mac: the disk is named Ptolemy; else a real Mac).
@@ -25,6 +26,7 @@ VERSION=/System/Library/CoreServices/SystemVersion.plist
 POWER=/Library/Preferences/SystemConfiguration/com.apple.PowerManagement.plist
 NAME="10.4.13 alollini"
 MAIL="`dirname "$0"`/../Resources/secure-mail"	# Mail with today's services: mail/secure-mail.c; launchd listens, and starts it when Mail calls
+ACCOUNTS="`dirname "$0"`/../Resources/mail-account.py"
 JOB=/Library/LaunchDaemons/com.espacelollini.secure-mail.plist
 WHO=$2; [ "$1" = account ] && WHO=	# an address is no account of this Mac, and goes into no eval
 SCHEDULE="`eval echo "~$WHO"`/Library/Preferences/com.apple.scheduler.plist"
@@ -32,20 +34,76 @@ did=0			# how many things this run has changed
 left=			# something was changed since, and stays
 step=0
 count() { did=`expr $did + 1`; }
-stop() { echo "Stopped: no room to keep what was there. What was done is noted: Put back undoes it."; exit 1; }
-me() { sudo -u "$WHO" "$@"; }
+stop() { t "Arrêté : plus de place pour garder ce qui était là. Ce qui est fait est noté : « Tout remettre » le défait." "Stopped: no room to keep what was there. What was done is noted: Put back undoes it."; exit 1; }
+me() { if [ "`id -un`" = "$WHO" ]; then "$@"; else sudo -u "$WHO" "$@"; fi; }
+L=`{ [ -n "$WHO" ] && [ "\`id -u\`" = 0 ] && sudo -u "$WHO" defaults read -g AppleLanguages || defaults read -g AppleLanguages; } 2> /dev/null | tr -d '( \n"' | cut -c1-2`
+t() { if [ "$L" = fr ]; then echo "$1"; else echo "$2"; fi; }	# in French where the Mac is in French
 # Where: "emulated" (Ptolemy-Ports, Ptolemy, Fusion) or "real". ALOLLINI_WHERE: for the lab alone.
 where() {
 	if [ -n "$ALOLLINI_WHERE" ]; then echo "$ALOLLINI_WHERE"
 	elif ioreg -w0 -c IOMedia 2> /dev/null | grep -q Ptolemy; then echo emulated
 	else echo real; fi
 }
+# THE SEVEN PIECES, by number: what the window says, and in which state each one is: todo, done, no (not for this Mac).
+WANT=${3:-1 2 3 4 5 6 7}
+want() { case " $WANT " in *" $1 "*) return 0;; esac; return 1; }
+quick() { [ "`me defaults read com.apple.dock mineffect 2> /dev/null`" = scale ] && [ "`me defaults read com.apple.dock launchanim 2> /dev/null`" = 0 ] &&
+	[ "`me defaults read com.apple.finder AnimateWindowZoom 2> /dev/null`" = 0 ] && [ "`me defaults read com.apple.finder ZoomRects 2> /dev/null`" = 0 ]; }
+state() {
+	case $1 in 4|5|6|7) [ "$place" = real ] && { echo no; return; };; esac
+	case $1 in
+	1) if [ ! -x /bin/launchctl ] || { [ ! -f $JOB ] && served; }; then echo no; return; fi; cmp -s "$MAIL" "$KEPT/secure-mail" && [ -f $JOB ];;
+	2) ! checks;;
+	3) [ "`shown`" = "$NAME" ];;
+	4) [ "`spotlight`" = -NO- ];;
+	5) awake;;
+	6) quick;;
+	7) ! me defaults read loginwindow AutoLaunchedApplicationDictionary 2> /dev/null | grep -q iTunesHelper;;
+	esac && echo done || echo todo
+}
+name() {
+	case $1 in
+	1) t "Mail" "Mail";;
+	2) t "Mises à jour" "Updates";;
+	3) t "À propos de ce Mac" "About This Mac";;
+	4) t "Spotlight" "Spotlight";;
+	5) t "Veille" "Sleep";;
+	6) t "Effets des fenêtres" "Window effects";;
+	7) t "Aide iTunes pour iPod" "iTunes' iPod helper";;
+	esac
+}
+why() {
+	case $1 in
+	1) t "Ajoute un petit programme qui chiffre le courrier comme Gandi, Gmail et les autres l'exigent aujourd'hui (TLS 1.2). Tiger ne sait pas le faire." \
+		"Adds a small program that encrypts mail the way Gandi, Gmail and the others ask today (TLS 1.2). Tiger cannot.";;
+	2) t "Arrête la recherche automatique : Apple n'envoie plus rien pour Tiger." "Stops the automatic check: Apple sends nothing more for Tiger.";;
+	3) t "Affiche « 10.4.13 alollini ». Le vrai numéro du système ne change pas." "Shows \"10.4.13 alollini\". The system's true number does not change.";;
+	4) t "L'arrête : il relit chaque fichier écrit et ralentit le Mac émulé. En échange, sa recherche ne trouve plus rien." \
+		"Turns it off: it reads again each file that is written, and slows an emulated Mac. In exchange, its search finds nothing.";;
+	5) t "La coupe : c'est votre ordinateur qui se met en veille, pas le Mac émulé." "Turns it off: your computer sleeps, not the emulated Mac.";;
+	6) t "Coupe le génie du Dock et les zooms, pour que tout s'ouvre plus vite." "Turns off the Dock's genie and the zooms, so that all opens faster.";;
+	7) t "Ne le lance plus : un Mac émulé ne voit jamais d'iPod." "No longer starts it: an emulated Mac never sees an iPod.";;
+	esac
+}
+list() {	# a line for each piece; those not for this Mac, in one line at the end
+	place=`where`; not=
+	for n in 1 2 3 4 5 6 7; do
+		case `state $n` in
+		no) not="$not, `name $n`"; continue;;
+		done) echo "✓ `name $n``t " : en place" ": in place"`";;
+		*) echo "○ `name $n``t " : à faire" ": to do"`";;
+		esac
+		[ -n "$SHORT" ] || { why $n; echo; }
+	done
+	[ -n "$not" ] && { echo "`t "Laissés tels quels, inutiles sur un vrai Mac" "Left as they are, of no use on a real Mac"``t " :" ":"` ${not#, }."; }
+	return 0
+}
 # The sentence that refuses, if there is one: nothing has been touched yet.
 check() {
 	v=`sw_vers -productVersion`; free=`df -k / | awk 'NR == 2 { print int($4 / 1024) }'`
-	case $v in 10.4.1[12]) ;; *) echo "Mac OS X 10.4.11 is needed, or the 10.4.12 of Shuriken; this one is $v. Nothing was changed."; return 1;; esac
-	[ "`uname -p`" = powerpc ] || { echo "A Mac with a PowerPC (G3, G4, G5) is needed; this one has another processor. Nothing was changed."; return 1; }
-	[ "$free" -ge 10 ] || { echo "The startup disk is full: $free MB free, 10 are needed. Nothing was changed."; return 1; }
+	case $v in 10.4.1[12]) ;; *) t "Il faut Mac OS X 10.4.11, ou le 10.4.12 de Shuriken ; celui-ci est le $v. Rien n'a été changé." "Mac OS X 10.4.11 is needed, or the 10.4.12 of Shuriken; this one is $v. Nothing was changed."; return 1;; esac
+	[ "`uname -p`" = powerpc ] || { t "Il faut un Mac à PowerPC (G3, G4, G5) ; celui-ci a un autre processeur. Rien n'a été changé." "A Mac with a PowerPC (G3, G4, G5) is needed; this one has another processor. Nothing was changed."; return 1; }
+	[ "$free" -ge 10 ] || { t "Le disque de démarrage est plein : $free Mo libres, il en faut 10. Rien n'a été changé." "The startup disk is full: $free MB free, 10 are needed. Nothing was changed."; return 1; }
 	id "$WHO" > /dev/null 2>&1 || { echo "No such account: \"$WHO\". Nothing was changed."; return 1; }
 }
 was() { [ -f "$NOTE" ] && awk -F'\t' -v k="$1" '$1 == k { print $2; f = 1; exit } END { exit !f }' "$NOTE"; }
@@ -82,7 +140,7 @@ unpref() {	# DOMAIN KEY TYPE SHOWN
 	old=`was "pref $1 $2"` || return
 	now=`me defaults read "$1" "$2" 2> /dev/null` || now="(none)"
 	[ "$now" = "$old" ] && return
-	[ "$now" = "$4" ] || { echo "$2: changed since, left as it is."; left=1; return; }
+	[ "$now" = "$4" ] || { t "$2 : changé depuis, laissé tel quel." "$2: changed since, left as it is."; left=1; return; }
 	case "$3$old" in bool1) old=true;; bool0) old=false;; esac
 	if [ "$old" = "(none)" ]; then me defaults delete "$1" "$2"; else me defaults write "$1" "$2" "-$3" "$old"; fi
 	count
@@ -165,81 +223,203 @@ adopt() {
 case $1 in -psn*) set --;; esac	# what a double click on an application gives it
 case $1 in
 where)	where;;
-account)	# An address in Mail's own settings, as Mail writes them; no password. What is said is why not.
+list)	SHORT=$3; list;;
+state)	place=`where`; state "$3";;
+todo)	place=`where`; for n in 1 2 3 4 5 6 7; do [ "`state $n`" = todo ] && echo "$n. `name $n`"; done; exit 0;;
+say)	# the window's sentences that are not in the list
+	case $3 in
+	head) t "Cliquer sur « Appliquer » fait ce qui est marqué « à faire ». Rien n'est changé avant. Aucun fichier d'Apple n'est remplacé, et « Tout remettre » rend chaque réglage." \
+		"Apply does what is marked \"to do\". Nothing is changed before. No file of Apple's is replaced, and Put back returns each setting.";;
+	all) t "Tout est en place." "All is in place.";;
+	cut) t "La dernière fois, le travail a été coupé avant la fin. « Terminer » le finit." "Last time the work was cut before its end. Finish ends it.";;
+	pick) t "Gardez choisies les lignes à faire (touche Commande pour en ôter une) :" "Keep chosen what is to be done (Command key to take one out):";;
+	after) t "Redémarrez le Mac pour que tout prenne effet." "Restart the Mac for all to take effect.";;
+	ask) t "Votre adresse de courrier complète (Gandi, Gmail...) :
+
+Mail va se fermer puis se rouvrir. Il demandera le mot de passe de cette adresse, deux fois : pour recevoir, puis au premier envoi. Gmail et iCloud veulent un « mot de passe d'application », créé sur leur site." \
+		"Your whole mail address (Gandi, Gmail...):
+
+Mail will close and open again. It will ask for the password of this address, twice: to receive, then at the first sending. Gmail and iCloud want an app password, made on their site.";;
+	buttons) t "Annuler|Choisir...|Appliquer|Tout remettre|Compte Mail...|Terminer|Plus tard|Redémarrer|Fermer" "Cancel|Choose...|Apply|Put back|Mail account...|Finish|Later|Restart|Close";;
+	got) t "Mail est relié : mot de passe accepté, connexion chiffrée, les messages arrivent." "Mail is connected: password accepted, connection encrypted, the messages come.";;
+	nothing) t "Mail n'a encore rien reçu. S'il redemande le mot de passe, c'est que le fournisseur l'a refusé." "Mail has received nothing yet. If it asks for the password again, the provider has refused it.";;
+	esac;;
+# A script that only names Mail waits for its answer before its first line, and Mail does not answer while it shows a window of its
+# own: the first "10.4.13" named it, and showed nothing at all (Alex, 2 Jan). So: never in the window's script, and always aside.
+look)	osascript -e 'tell application "Mail" to check for new mail' > /dev/null 2>&1 &;;
+used)	ls "$HOME/Library/Mail/Envelope Index" 2> /dev/null;;
+linked)	netstat -anf inet | grep '\.993 .*ESTABLISHED';;	# secure-mail stays there only once the password is accepted
+first)	me python "$ACCOUNTS" first 2> /dev/null;;
+account)	# An address in Mail's own settings; no password. First line: OK, or NO. Then what is to be told.
 	a=`echo "$2" | tr -d ' '`; m=${a%%\%*}
 	case $a in *[!A-Za-z0-9._%+@-]*|*@*@*|@*|*@) m=;; *@*.*) ;; *) m=;; esac
-	[ -n "$m" ] || { echo "\"$2\" is not a whole address (me@gmail.com). Nothing was changed."; exit 1; }
-	had=`defaults read com.apple.mail MailAccounts 2> /dev/null`
-	echo "$had" | grep -qF "\"$a\"" && exit 0
-	osascript -e 'tell application "System Events" to (name of processes) contains "Mail"' | grep -q true && {
-		[ -n "$had" ] && { echo "Quit Mail first, then open this again. Nothing was changed."; exit 1; }
-		killall Mail; sleep 2	# its "Welcome to Mail", before any account: it waits there and does not quit
+	[ -n "$m" ] || { echo NO; t "« $2 » n'est pas une adresse complète (moi@exemple.com). Rien n'a été changé." "\"$2\" is not a whole address (me@example.com). Nothing was changed."; exit 1; }
+	said=`"$KEPT/secure-mail" test "$a" 2>&1` || { echo NO; echo "$said."; t "Rien n'a été changé." "Nothing was changed."; exit 1; }
+	opened() { ps -axwwo command | grep -v grep | grep -q "/Mail.app/"; }
+	opened && {
+		osascript -e 'tell application "Mail" to quit' > /dev/null 2>&1 & n=0
+		while opened; do
+			n=`expr $n + 1`
+			[ $n = 5 ] && [ -z "`python "$ACCOUNTS" any 2> /dev/null`" ] && killall Mail	# its "Welcome", before any account, does not quit
+			[ $n = 12 ] && { echo NO; t "Mail n'a pas voulu se fermer. Fermez-le, puis recommencez. Rien n'a été changé." "Mail did not close. Close it, then do this again. Nothing was changed."; exit 1; }
+			sleep 1
+		done
 	}
-	[ -n "$had" ] || { defaults write com.apple.mail TigerImportDone -int 1; defaults write com.apple.mail ReleaseNotesVersion -int 3; }
-	who=`niutil -readprop . "/users/$USER" realname 2> /dev/null | tr -d '"\\\\'`
-	defaults write com.apple.mail DeliveryAccounts -array-add "{AccountType = SMTPAccount; AuthenticationScheme = PLAIN; Hostname = localhost; PortNumber = 25; SSLEnabled = NO; ShouldUseAuthentication = YES; Username = \"$a\"; }"
-	defaults write com.apple.mail MailAccounts -array-add "{AccountName = \"$m\"; AccountPath = \"~/Library/Mail/IMAP-$a@localhost\"; AccountType = IMAPAccount; EmailAddresses = (\"$m\"); FullUserName = \"${who:-$USER}\"; Hostname = localhost; PortNumber = 143; SSLEnabled = NO; SMTPIdentifier = \"localhost:$a\"; Username = \"$a\"; uniqueId = \"`uuidgen`\"; }"
-	;;
+	who=`niutil -readprop . "/users/$USER" realname 2> /dev/null`
+	how=`python "$ACCOUNTS" to "$a" "${who:-$USER}" 2>&1`
+	case $how in
+	turned) w=`t "Le compte que Mail avait déjà pour $m passe maintenant par ce chiffrement." "The account that Mail had for $m now goes through this encryption."`;;
+	made) w=`t "Le compte $m est créé dans Mail." "The account $m is made in Mail."`;;
+	already) w=`t "Le compte $m était déjà réglé." "The account $m was set already."`;;
+	*) echo NO; echo "$how"; exit 1;;
+	esac
+	echo OK; t "$said répond, connexion chiffrée en TLS 1.2, certificat vérifié, pour recevoir et pour envoyer." "$said answers, encrypted by TLS 1.2, its certificate checked, to receive and to send."; echo "$w"
+	[ -f "$HOME/Library/Mail/Envelope Index" ] || t "Mail s'ouvre ici pour la première fois : à sa fenêtre « Importation », cliquez « Continuer »." "Mail opens here for the first time: in its window \"Message Import\", click Continue."
+	t "Mail va s'ouvrir et demander le mot de passe." "Mail will open and ask for the password.";;
 check)	check;;
 "")	# By itself, for Terminal has nothing left that runs: it would hold up the restart.
-	no=`sh "$0" check "$USER"` || { osascript -e 'on run {t}' -e 'tell application "Finder"' -e activate -e 'display dialog t buttons {"OK"} default button 1 with icon stop' -e 'end tell' -e 'end run' "$no" > /dev/null 2>&1; exit 1; }
-	case `cat "$STATE" 2> /dev/null` in on-going) cut=on;; off-going) cut=off;; on) cut=; [ -f $JOB ] && cut=mail;; *) cut=;; esac
-	osascript - "$0" "$USER" "`where`" "$cut" <<'END' > /dev/null 2>&1 &
-on run {us, who, place, cut}
-	set told to "10.4.13 alollini, for Mac OS X 10.4.11 and for Shuriken's 10.4.12." & return & return
-	if place is "emulated" then
-		set told to told & "This Mac is an emulated one (Ptolemy, Ptolemy-Ports). Install: no Spotlight, no sleep, no update check, no slow window effects."
-	else
-		set told to told & "This is a real Mac. Install: no update check; Spotlight, sleep and the window effects stay as they are (changing them serves an emulated Mac only)."
-	end if
-	set told to told & return & "Mail: a helper, so that it works with today's mail services (Gmail, Gandi...)."
-	set told to told & return & "No file of Apple's is replaced." & return & "Put back: each setting as it was before, unless you changed it since."
-	tell application "Finder"
-		activate
-		if cut is "" then
-			set asked to button returned of (display dialog told buttons {"Cancel", "Put back", "Install"} default button "Install" with icon note)
-		else if cut is "mail" then
-			set asked to button returned of (display dialog "10.4.13 alollini is installed." & return & return & "Mail account: gives Mail an address of today (Gmail, Gandi...). Mail itself then asks for its password, twice: to receive, and to send. Gmail wants an app password, made on Google's page of your account." & return & return & "Put back: each setting as it was before." buttons {"Cancel", "Put back", "Mail account"} default button "Mail account" with icon note)
-			if asked is "Mail account" then set who to text returned of (display dialog "The whole address:" default answer "" buttons {"Cancel", "OK"} default button "OK" with icon note)
-		else
-			display dialog "10.4.13 alollini: last time the work was cut before its end. It is finished now." buttons {"Cancel", "Finish"} default button "Finish" with icon note
-			set asked to cut
+	no=`sh "$0" check "$USER"` || { f=`mktemp /tmp/10.4.13-alollini.XXXXXX`; echo "$no" > $f; open -e $f; exit 1; }
+	case `cat "$STATE" 2> /dev/null` in on-going) cut=on;; off-going) cut=off;; on) cut=here;; *) cut=;; esac
+	# The window is a small application of its own, made on the spot by this Mac's osacompile: another application asked to show it
+	# (the Finder, System Events) shows nothing while it waits for something itself.
+	d=`mktemp -d /tmp/10.4.13-alollini.XXXXXX` || exit 1
+	echo "$0" > $d/us; echo "$cut" > $d/cut; echo "property here : \"$d/\"" > $d/window
+	cat >> $d/window <<'END'
+on tell_(us, who, what)
+	return do shell script "sh " & quoted form of us & " " & what & " 2>&1 || true" without altering line endings
+end tell_
+on split_(x, sep)
+	set AppleScript's text item delimiters to sep
+	set y to text items of x
+	set AppleScript's text item delimiters to ""
+	return y
+end split_
+on say_(us, who, what)
+	set x to tell_(us, who, "say " & quoted form of who & " " & what)
+	if x ends with (ASCII character 10) then set x to text 1 thru -2 of x
+	return x
+end say_
+on show_(x, b, main)
+	activate
+	return button returned of (display dialog x buttons b default button main with title "10.4.13 alollini")
+end show_
+on mail_(us, who, b)
+	set x to tell_(us, who, "first " & quoted form of who)
+	if x ends with (ASCII character 10) then set x to text 1 thru -2 of x
+	activate
+	set r to display dialog (my say_(us, who, "ask")) default answer x buttons {item 1 of b, "OK"} default button 2 with title "10.4.13 alollini"
+	if button returned of r is not "OK" then return
+	set x to tell_(us, who, "account " & quoted form of (text returned of r))
+	set good to x starts with "OK"
+	set x to text 4 thru -1 of x
+	show_(x, {"OK"}, 1)
+	if not good then return
+	do shell script "open -a Mail"
+	-- Asked to look at its first moment, or a second time, Mail stops with its own password window unseen. So once, when its index has
+	-- been there for 9 seconds: after the first windows, where Mail was never used.
+	set n to 0
+	set ready to 0
+	repeat 90 times
+		delay 3
+		if ready < 3 then
+			if tell_(us, who, "used") is not "" then set ready to ready + 1
+			if ready is 3 then
+				tell_(us, who, "look")
+			end if
 		end if
-	end tell
-	if asked is "Cancel" then return
-	if asked is "Mail account" then
-		set said to do shell script "sh " & quoted form of us & " account " & quoted form of who & " 2>&1 || true"
-		if said is not "" then
-			tell application "Finder" to display dialog said buttons {"OK"} default button 1 with icon stop
+		if tell_(us, who, "linked") is "" then
+			set n to 0
+		else
+			set n to n + 1
+		end if
+		if n is 3 then exit repeat
+	end repeat
+	if n is 3 then
+		show_(say_(us, who, "got"), {"OK"}, 1)
+	else
+		show_(say_(us, who, "nothing"), {"OK"}, 1)
+	end if
+end mail_
+on run
+	try
+		set us to do shell script "cat " & here & "us"
+		set cut to do shell script "cat " & here & "cut"
+		set who to do shell script "id -un"
+		run_(us, who, cut)
+	on error said number n
+		if n is not -128 then show_(said, {"OK"}, 1) -- never nothing: an error is told too
+	end try
+end run
+on run_(us, who, cut)
+	set b to split_(say_(us, who, "buttons"), "|")
+	set nl to ASCII character 10
+	set pieces to ""
+	if cut is "on" or cut is "off" then
+		if show_(say_(us, who, "cut"), {item 1 of b, item 6 of b}, 2) is item 1 of b then return
+		set what to cut
+	else
+		set l to tell_(us, who, "list " & quoted form of who)
+		set todo to split_(tell_(us, who, "todo " & quoted form of who), nl)
+		if last item of todo is "" then set todo to reverse of rest of reverse of todo
+		if todo is {} then
+			set a to show_(say_(us, who, "all") & nl & nl & l, {item 9 of b, item 4 of b, item 5 of b}, 3)
+		else if cut is "here" then
+			set a to show_(say_(us, who, "head") & nl & nl & l, {item 1 of b, item 4 of b, item 3 of b}, 3)
+		else
+			set a to show_(say_(us, who, "head") & nl & nl & l, {item 1 of b, item 2 of b, item 3 of b}, 3)
+		end if
+		if a is item 1 of b or a is item 9 of b then return
+		if a is item 5 of b then
+			mail_(us, who, b)
 			return
 		end if
-		tell application "Mail"
+		if a is item 2 of b then
 			activate
-			check for new mail
-		end tell
-		return
-	end if
-	set what to " on "
-	if asked is "Put back" or asked is "off" then set what to " off "
-	set said to do shell script "sh " & quoted form of us & what & quoted form of who & " 2>&1 || true" with administrator privileges
-	tell application "Finder"
-		if said ends with "Restart the Mac." then
-			if button returned of (display dialog said buttons {"Later", "Restart"} default button "Restart" with icon note) is "Restart" then restart
-		else
-			display dialog said buttons {"OK"} default button 1 with icon note
+			set c to choose from list todo with prompt (my say_(us, who, "pick")) default items todo OK button name (item 3 of b) cancel button name (item 1 of b) with multiple selections allowed
+			if c is false then return
+			repeat with x in c
+				set pieces to pieces & " " & character 1 of x
+			end repeat
 		end if
-	end tell
-end run
+		set what to "on"
+		if a is item 4 of b then set what to "off"
+	end if
+	set x to "sh " & quoted form of us & " " & what & " " & quoted form of who
+	if pieces is not "" then set x to x & " " & quoted form of pieces
+	set said to do shell script x & " 2>&1 || true" with administrator privileges without altering line endings
+	set again to said ends with ("RESTART" & nl)
+	if again then
+		set AppleScript's text item delimiters to "RESTART" & nl
+		set said to text item 1 of said
+		set AppleScript's text item delimiters to ""
+	end if
+	if said is not "" then set said to said & nl
+	if what is "on" then set said to said & tell_(us, who, "list " & quoted form of who & " short")
+	if again then
+		set said to said & nl & say_(us, who, "after")
+		set a to item 7 of b
+		if what is "on" and tell_(us, who, "state " & quoted form of who & " 1") starts with "done" then
+			set a to show_(said, {item 7 of b, item 8 of b, item 5 of b}, 3)
+		else
+			set a to show_(said, {item 7 of b, item 8 of b}, 2)
+		end if
+		if a is item 5 of b then mail_(us, who, b)
+		if a is item 8 of b then do shell script "osascript -e 'tell application \"System Events\" to restart' > /dev/null 2>&1 &"
+	else
+		show_(said, {"OK"}, 1)
+	end if
+end run_
 END
+	osacompile -o "$d/$NAME.app" $d/window > $d/said 2>&1 && open "$d/$NAME.app" || open -e $d/said
 	;;
 on)
 	check || exit 1
 	[ "`cat "$STATE" 2> /dev/null`" = off-going ] && { sh "$0" off "$WHO" > /dev/null || exit 1; }	# a put back that was cut: ended first
 	st=`cat "$STATE" 2> /dev/null`		# installed already: its state is not even touched
-	[ "$st" = on ] || { mkdir -p "$KEPT" && echo on-going > "$STATE"; } || { echo "Nothing was changed: \"$KEPT\" cannot be written."; exit 1; }
+	[ "$st" = on ] || { mkdir -p "$KEPT" && echo on-going > "$STATE"; } || { t "Rien n'a été changé : impossible d'écrire dans \"$KEPT\"." "Nothing was changed: \"$KEPT\" cannot be written."; exit 1; }
 	adopt
 	place=`where`
-	if [ "$place" = emulated ]; then
+	if [ "$place" = emulated ] && want 4; then
 		# Spotlight reads each file that is written. Off: a sixth less work in the half minute after the start. Its index stays.
 		if [ "`spotlight`" != -NO- ]; then
 			s=`spotlight`; keep "hostconfig SPOTLIGHT" "${s:-(none)}"; aside /etc/hostconfig || stop
@@ -249,6 +429,8 @@ on)
 		next
 		i=`indexed`; keep "spotlight index" "$i"; [ "$i" = 1 ] && { mdutil -i off / > /dev/null 2>&1; count; }
 		next
+	fi
+	if [ "$place" = emulated ] && want 5; then
 		# An emulated Mac does not sleep by itself, nor its disk or its screen: the real computer does that. A Mac asleep cannot
 		# be told from a frozen one. Energy Saver's whole file is set aside: Put back gives it back if it is still as this left it.
 		if ! awake; then
@@ -256,6 +438,8 @@ on)
 			pmset -a sleep 0 disksleep 0 displaysleep 0 > /dev/null 2>&1; mine $POWER; count
 		fi
 		next
+	fi
+	if [ "$place" = emulated ] && want 6; then
 		# Pictures that nobody waits for: windows that grow, the genie of the Dock, icons that jump, sheets that unroll.
 		pref com.apple.dock mineffect string scale scale
 		pref com.apple.dock launchanim bool false 0
@@ -263,6 +447,8 @@ on)
 		pref com.apple.finder ZoomRects bool false 0
 		pref -g NSWindowResizeTime float 0.01 0.01
 		next
+	fi
+	if [ "$place" = emulated ] && want 7; then
 		# iTunes' helper waits for an iPod, which an emulated Mac never sees.
 		p=`helper`
 		[ -n "$p" ] && { keep "login path" "$p"; keep "login hidden" "`hidden`"; me osascript -e 'tell application "System Events" to delete (every login item whose name contains "iTunesHelper")' > /dev/null 2>&1; count; }
@@ -270,11 +456,11 @@ on)
 	fi
 	# Everywhere. Nothing comes any more from Apple's update server for this system, asked each week.
 	# The schedule's whole file is set aside, as Energy Saver's.
-	if checks; then aside "$SCHEDULE" || stop; me softwareupdate --schedule off > /dev/null 2>&1; mine "$SCHEDULE"; count; fi
+	if want 2 && checks; then aside "$SCHEDULE" || stop; me softwareupdate --schedule off > /dev/null 2>&1; mine "$SCHEDULE"; count; fi
 	next
 	# Mail. Nothing waits in memory: launchd starts the helper when Mail calls. New files only.
-	if [ -f "$MAIL" ] && [ -x /bin/launchctl ]; then
-		if [ ! -f $JOB ] && served; then echo "Mail's helper is left out: this Mac is a mail server itself."
+	if want 1 && [ -f "$MAIL" ] && [ -x /bin/launchctl ]; then
+		if [ ! -f $JOB ] && served; then t "Mail : laissé de côté, ce Mac est lui-même un serveur de courrier." "Mail's helper is left out: this Mac is a mail server itself."
 		elif ! cmp -s "$MAIL" "$KEPT/secure-mail" || [ ! -f $JOB ]; then
 			keep "file $JOB" "(none)"
 			cp "$MAIL" "$KEPT/secure-mail.new" && chown root:wheel "$KEPT/secure-mail.new" && chmod 755 "$KEPT/secure-mail.new" && mv "$KEPT/secure-mail.new" "$KEPT/secure-mail" || stop
@@ -284,29 +470,39 @@ on)
 	fi
 	next
 	# The name, in About This Mac only: programs and installers read ProductVersion, which stays as it is.
-	[ "`shown`" != "$NAME" ] && { keep name "`shown`"; aside $VERSION || stop; named "$NAME"; mine $VERSION; count; }
+	want 3 && [ "`shown`" != "$NAME" ] && { keep name "`shown`"; aside $VERSION || stop; named "$NAME"; mine $VERSION; count; }
 	next
 	[ "$st" = on ] || echo on > "$STATE"
-	[ $did = 0 ] && { echo "10.4.13 alollini is installed already: nothing was changed."; exit 0; }
-	[ "$place" = real ] && echo "A real Mac: Spotlight, sleep and the window effects are left as they are."
+	[ $did = 0 ] && exit 0
 	l=`fixed | tr '\n' ' '`
-	[ -n "$l" ] && echo "About This Mac has its version written in its own text in this system (${l% }): it goes on showing that one."
-	echo "Installed. Restart the Mac.";;
+	[ -n "$l" ] && t "« À propos de ce Mac » a son numéro écrit en dur dans ce système (${l% }) : il garde le sien." "About This Mac has its version written in its own text in this system (${l% }): it goes on showing that one."
+	echo RESTART;;
 off)
-	[ -d "$KEPT" ] || { echo "10.4.13 alollini is not here: nothing was changed."; exit 1; }
+	[ -d "$KEPT" ] || { t "10.4.13 alollini n'est pas installé : rien n'a été changé." "10.4.13 alollini is not here: nothing was changed."; exit 1; }
 	echo off-going > "$STATE"
 	adopt
 	if old=`was name`; then
-		if [ "`shown`" = "$NAME" ]; then back $VERSION || named "$old"; elif [ "`shown`" != "$old" ]; then echo "The system's name: changed since, left as it is."; left=1; fi
+		if [ "`shown`" = "$NAME" ]; then back $VERSION || named "$old"; elif [ "`shown`" != "$old" ]; then t "Le nom du système : changé depuis, laissé tel quel." "The system's name: changed since, left as it is."; left=1; fi
 	fi
 	next
 	if [ -f $JOB ]; then
 		launchctl unload $JOB > /dev/null 2>&1
-		back $JOB || { echo "Mail's helper: its settings were changed since, and stay in $JOB."; left=1; }
+		back $JOB || { t "Mail : ses réglages ont changé depuis, ils restent dans $JOB." "Mail's helper: its settings were changed since, and stay in $JOB."; left=1; }
 	fi
 	rm -f "$KEPT/secure-mail" "$KEPT/secure-mail.new" $JOB.alollini
+	# The accounts of Mail that went through it, as they were. Those made here stay, and are named: what they hold is the user's.
+	h=`eval echo "~$WHO"`/Library/Preferences/com.espacelollini.secure-mail.plist
+	if [ -f "$h" ]; then
+		if ps -axwwo command | grep -v grep | grep -q "/Mail.app/"; then
+			t "Mail est ouvert : ses comptes restent comme ils sont. Pour les remettre, quittez Mail et recommencez." "Mail is open: its accounts stay as they are. To put them back, quit Mail and do this again."; left=1
+		else
+			for a in `me python "$ACCOUNTS" back 2> /dev/null`; do
+				t "Le compte $a, créé ici, reste dans Mail mais ne marche plus : à supprimer dans ses préférences." "The account $a, made here, stays in Mail but works no more: to be removed in its preferences."
+			done
+		fi
+	fi
 	next
-	back "$SCHEDULE" || { echo "The update check: changed since, left as it is."; left=1; }
+	back "$SCHEDULE" || { t "La recherche de mises à jour : changée depuis, laissée telle quelle." "The update check: changed since, left as it is."; left=1; }
 	next
 	if old=`was "login path"`; then
 		[ -z "`helper`" ] && me osascript -e 'on run {p, h}' -e 'tell application "System Events" to make new login item at end with properties {path:p, hidden:(h is "true")}' -e 'end run' "$old" "`was 'login hidden'`" > /dev/null 2>&1
@@ -318,14 +514,14 @@ off)
 	unpref com.apple.dock launchanim bool 0
 	unpref com.apple.dock mineffect string scale
 	next
-	back $POWER || { echo "Energy Saver: changed since, left as it is."; left=1; }
+	back $POWER || { t "Économiseur d'énergie : changé depuis, laissé tel quel." "Energy Saver: changed since, left as it is."; left=1; }
 	next
 	[ "`was 'spotlight index'`" = 1 ] && [ "`indexed`" = 0 ] && mdutil -i on / > /dev/null 2>&1
 	next
 	if old=`was "hostconfig SPOTLIGHT"`; then
 		now=`spotlight`
 		if [ "${now:-(none)}" = "$old" ]; then :
-		elif [ "$now" != -NO- ]; then echo "Spotlight: changed since, left as it is."; left=1
+		elif [ "$now" != -NO- ]; then t "Spotlight : changé depuis, laissé tel quel." "Spotlight: changed since, left as it is."; left=1
 		elif [ "$old" = "(none)" ]; then grep -v '^SPOTLIGHT=-NO-$' /etc/hostconfig | put /etc/hostconfig
 		else sed "s/^SPOTLIGHT=.*/SPOTLIGHT=$old/" /etc/hostconfig | put /etc/hostconfig; fi
 	fi
@@ -335,9 +531,10 @@ off)
 	for f in /etc/hostconfig $VERSION $POWER "$SCHEDULE"; do
 		k="$KEPT/`basename "$f"`"; [ -f "$k" ] && [ -f "$f" ] && [ "`sum "$f"`" = "`was "file $f"`" ] && touch -r "$k" "$f"
 	done
-	was adopted > /dev/null && echo "Energy Saver and the update check stay as they are: the earlier version of this program did not keep what they were."
+	was adopted > /dev/null && t "L'économiseur d'énergie et la recherche de mises à jour restent ainsi : la version précédente de ce programme n'avait pas gardé leur état." "Energy Saver and the update check stay as they are: the earlier version of this program did not keep what they were."
 	for f in /etc/hostconfig $VERSION $POWER "$SCHEDULE"; do rm -f "$f.alollini" "$KEPT/`basename "$f"`" "$KEPT/`basename "$f"`.new"; done
 	rm -f "$NOTE" "$NOTE.new" "$STATE"; rmdir "$KEPT" 2> /dev/null
-	if [ -n "$left" ]; then echo "The rest is as before. Restart the Mac."; else echo "As before. Restart the Mac."; fi;;
-*)	echo "on USER | off USER | check USER | where | account ADDRESS"; exit 2;;
+	if [ -n "$left" ]; then t "Le reste est comme avant." "The rest is as before."; else t "Tout est comme avant." "Everything is as before."; fi
+	echo RESTART;;
+*)	echo "on USER [pieces] | off USER | check USER | where | list USER | account ADDRESS"; exit 2;;
 esac
