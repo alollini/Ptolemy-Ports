@@ -111,6 +111,8 @@ static long sys_select(int n, uint32_t *set, long *t) {
 static int sys_reach(uint32_t ip, int port, int datagram) {
     const char *test = getenv(datagram ? "TEST_DNS" : "TEST_PORT"); /* the tests' own servers */
     struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(test ? atoi(test) + (datagram ? 0 : port) : port), .sin_addr.s_addr = htonl(test ? 0x7F000001 : ip)};
+    if (getenv("TEST_SHUT") && atoi(getenv("TEST_SHUT")) == port)
+        return -1;
     int fd = socket(AF_INET, datagram ? SOCK_DGRAM : SOCK_STREAM, 0);
     if (fd >= 0 && connect(fd, (struct sockaddr *)&to, sizeof to) < 0)
         close(fd), fd = -1;

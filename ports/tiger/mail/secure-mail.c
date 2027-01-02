@@ -260,6 +260,7 @@ static int tell(const char *s) { return to(s, strlen(s)); }
 static char why[400];
 static const char *reach(const char *host, int port, int tls) { /* NULL: there; else what to tell Mail */
     uint32_t ip = 0;
+    up.fd = 0;
     if (!*host)
         return "this provider has no such server";
     if (!ask(host, A, &ip, 0, 0))
@@ -483,17 +484,23 @@ static int answer(void) { /* the whole answer of the provider's SMTP in reply; i
     return (reply[0] - '0') * 100 + (reply[1] - '0') * 10 + reply[2] - '0';
 }
 static const char HELLO[] = "EHLO localhost\r\n";
+static const char *smtp_reach(void) { /* 465, TLS from the first byte; where a network lets only 587 through, STARTTLS */
+    const char *no = reach(at.smtp, at.port, at.port == 465);
+    return no && up.fd < 0 && at.port == 465 ? reach(at.smtp, at.port = 587, 0) : no;
+}
+static const char *smtp_secure(void) { /* its greeting, and never a word more in clear */
+    if (answer() != 220 || tell(HELLO) || answer() != 250)
+        return "the provider does not answer";
+    return !up.tls && (tell("STARTTLS\r\n") || answer() != 220 || secure(at.smtp) || tell(HELLO) || answer() != 250)
+                   ? "no secure connection; the password was not sent" : 0;
+}
 static const char *smtp_login(void) { /* NULL: done; "": its own refusal is in reply */
     const char *no = find(user);
     uint8_t both[620];
     size_t n = strlen(user), m = strlen(word_of_pass);
     char b[840];
-    if (no || (no = reach(at.smtp, at.port, at.port == 465)))
+    if (no || (no = smtp_reach()) || (no = smtp_secure()))
         return no;
-    if (answer() != 220 || tell(HELLO) || answer() != 250)
-        return "the provider does not answer";
-    if (!up.tls && (tell("STARTTLS\r\n") || answer() != 220 || secure(at.smtp) || tell(HELLO) || answer() != 250))
-        return "no secure connection; the password was not sent";
     both[0] = 0, memcpy(both + 1, user, n), both[n + 1] = 0, memcpy(both + n + 2, word_of_pass, m);
     to64(b, both, n + m + 2);
     JOIN(request, "AUTH PLAIN ", b, "\r\n");
@@ -547,9 +554,24 @@ static void smtp(void) {
         }
     }
 }
+/* secure-mail test ADDRESS: both servers of this address, reached as for Mail, without a password. One line: who they are, or why not. */
+static int test(const char *who) {
+    const char *no = JOIN(user, who) ? find(user) : "this address is too long";
+    if (!no && !(no = reach(at.imap, 993, 1))) {
+        if (line_from(reply, sizeof reply) < 0)
+            no = "the provider does not answer";
+        sys_close(up.fd);
+    }
+    if (!no && !(no = smtp_reach()))
+        no = smtp_secure();
+    say(no ? no : at.imap), say("\n");
+    return !!no;
+}
 int main(int n, char **a) {
     int port = n < 2 ? sys_port(0) : same(a[1], "imap") ? 143 : same(a[1], "pop") ? 110 : same(a[1], "smtp") ? 25 : 0;
     sys_init();
+    if (n == 3 && same(a[1], "test"))
+        return test(a[2]);
     if (port == 143)
         imap();
     else if (port == 110)
